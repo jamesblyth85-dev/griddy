@@ -208,8 +208,10 @@ canvas#gl.drag{cursor:grabbing}
 .hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
 .hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
 #vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#srcRow{display:flex;align-items:center;gap:10px;margin:2px 4px 4px;font-size:13px;color:var(--t1)}
+#srcRow .seg{flex:0 1 330px}
 #drawBar{position:absolute;left:0;right:0;top:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;background:#161616;border-bottom:2px solid var(--ac);padding:7px 10px 7px 14px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
-#drawBar .dT{font-size:13.5px;color:#fff;line-height:1.35;flex:1 1 300px;min-width:0;min-height:2.7em}
+#drawBar .dT{font-size:13.5px;color:#fff;line-height:1.35;flex:1 1 240px;min-width:0;min-height:2.7em}
 #drawBar .dT b{color:var(--cream)}
 #drawBar .btn{height:30px;font-size:13px;padding:0 10px}
 body.drawing #hudCard,body.drawing #timeBar,body.drawing #legendBox{display:none!important}
@@ -359,7 +361,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <canvas id="gl" tabindex="0"></canvas>
       <svg id="vec" aria-hidden="true"></svg>
       <div id="labels"></div>
-      <div id="drawBar" hidden><span class="dT" id="drawHint"></span><button type="button" class="btn" id="drawLot" title="Rain on the lot that was searched for, and nothing else">Use the lot</button><button type="button" class="btn" id="drawAll" title="Rain on the whole area that was fetched">Use everything shown</button><button type="button" class="btn" id="drawWide" title="Fetch a wider area round the site, for a catchment that runs off the edge">Wider area</button><button type="button" class="btn" id="drawUndo" title="Take off the last point (Backspace)">Undo</button><button type="button" class="btn primary" id="drawDone" title="Close the area and trim to it (Enter, or double-click)">Finish</button></div>
+      <div id="drawBar" hidden><span class="dT" id="drawHint"></span><button type="button" class="btn" id="drawLot" title="Rain on the lot that was searched for, and nothing else">Use the lot</button><button type="button" class="btn" id="drawAll" title="Rain on the whole area that was fetched">Use all shown</button><button type="button" class="btn" id="drawWide" title="Fetch a wider area round the site, for a catchment that runs off the edge">Wider area</button><button type="button" class="btn" id="drawUndo" title="Take off the last point (Backspace)">Undo</button><button type="button" class="btn primary" id="drawDone" title="Close the area and trim to it (Enter, or double-click)">Finish</button></div>
       <svg id="north" viewBox="0 0 44 44" role="button" aria-label="North up"><title>Turn the view so north is up</title><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><g id="northG"><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#111">N</text></g></svg>
       <div id="hudCard" hidden><div class="hT"><span id="hudName">Storm</span><span class="chip idle" id="hudChip">READY</span></div><div class="hS" id="hudTime"></div><div class="hS" id="hudRain"></div><div class="hC"><canvas id="hudChart"></canvas></div></div>
       <div id="legendBox" hidden></div>
@@ -381,7 +383,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
           <button class="ib" type="button" id="heroX" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           <div class="hTop"><span class="gwMark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#a4532c"/><g fill="#f6ead2"><rect x="17" y="17" width="7" height="7" rx="1.2"/><rect x="28.5" y="28.5" width="7" height="7" rx="1.2"/><rect x="40" y="40" width="7" height="7" rx="1.2"/></g><g fill="none" stroke="#f6ead2" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36" rx="3.5"/><path d="M26 14v36M38 14v36M14 26h36M14 38h36"/></g></svg></span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
           <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="37 Glenbrae St, The Gap  (or a lot on plan)" autocomplete="off" spellcheck="false" aria-label="Search for a Queensland address or lot on plan"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
-          <div id="hSearchMsg">Finds the lot, the State's contours and the aerial photo, builds the ground from the contours, then asks you to draw the area to rain on.</div>
+          <div id="hSearchMsg">Finds the lot, the ground there and the aerial photo, then asks you to draw the area to rain on.</div>
+          <div id="srcRow"><span>Ground from</span><div class="seg" id="srcSeg"><button type="button" data-s="dem" title="The State's LiDAR ground model: the levels themselves, 1 m apart, bare earth. A small download. The 30 m SRTM model where there is no LiDAR.">LiDAR ground model</button><button type="button" data-s="contours" title="Built from the State's contour lines, as Groundwork fetches them. A much bigger download, and nothing smaller than the contour interval shows.">Contours</button></div></div>
           <div id="choices"></div>
           <div class="hOr">or</div>
           <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
@@ -403,7 +406,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 5 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 6 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <input type="file" id="fileIn" multiple hidden>
 <script>
@@ -1392,14 +1395,15 @@ function GriddyMaps() {
 }
 
 /* Griddy site search: find a Queensland address the way Groundwork does (the State's address points and land parcels), then fetch what is needed to model it:
- * the lot boundaries, the State's LiDAR contours and the aerial photo, and build a ground surface from the contours.
+ * the lot boundaries, the ground (the State's LiDAR ground model, or a surface built from its contours) and the aerial photo.
  * The look-up, the services and the level-between-contours method are Groundwork's own, so a site reads the same in both. */
 function GriddySite(Core) {
   'use strict';
   const SVC = {
     cad: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/QSCF_LandParcelPropertyFramework/MapServer',
     cont: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Elevation/Contours/MapServer',
-    img: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer'
+    img: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer',
+    dem: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer'   // the State's LiDAR ground models (1 m), with the 30 m SRTM model behind them
   };
   const LYR = { address: 0, lot: 120, road: 145 }, CONTOUR_LAYER = { 1: 30, 5: 20, 10: 10 };
   const TYPES = { ST: 'Street', STREET: 'Street', RD: 'Road', ROAD: 'Road', AVE: 'Avenue', AV: 'Avenue', AVENUE: 'Avenue', TCE: 'Terrace', TERRACE: 'Terrace', DR: 'Drive', DRV: 'Drive', DRIVE: 'Drive', CT: 'Court', COURT: 'Court', PL: 'Place', PLACE: 'Place',
@@ -1477,14 +1481,46 @@ function GriddySite(Core) {
     const feats = await queryAll(SVC.cad + '/' + LYR.lot, { where: '1=1', geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'lotplan', outSR: wkid }, 6);
     return feats.filter(f => f.geometry && f.geometry.rings).map(f => ({ lotplan: f.attributes.lotplan, rings: f.geometry.rings }));
   }
-  // 1 m LiDAR contours where the State has them, otherwise 5 m, otherwise 10 m (and 5 m where the window would bring back an unmanageable number of 1 m lines)
-  async function getContours(box, wkid, pad) {   // (pad: how far past the window to fetch, so that the ground at its edge has a contour on both sides)
+  // 1 m LiDAR contours where the State has them, otherwise 5 m, otherwise 10 m (and the next interval up where the window crosses too many lines to fetch).
+  // The State sends each contour whole, which can be tens of kilometres of line for a few metres of it on the site: so the lines are asked for a few at a time,
+  // thinned a little on the way, and only the parts near the window are kept. (pad: how far past the window to keep, so the ground at its edge has a contour both sides.)
+  function clipPaths(paths, b) {
+    const out = []; for (const p of paths || []) { let run = null, pin = false; for (let i = 0; i < p.length; i++) { const c = p[i], cin = c[0] >= b[0] && c[0] <= b[2] && c[1] >= b[1] && c[1] <= b[3];
+      if (cin || pin) { if (!run) { run = []; if (i > 0) run.push(p[i - 1]); out.push(run); } run.push(c); } else run = null; pin = cin; } }
+    return out.filter(r => r.length > 1);
+  }
+  async function getContours(box, wkid, pad, onProgress) {
+    pad = pad == null ? 5 : pad; const keep = [box[0] - pad - 2, box[1] - pad - 2, box[2] + pad + 2, box[3] + pad + 2], MOST = { 1: 160, 5: 400, 10: 1e9 };
     for (const iv of [1, 5, 10]) {
-      const q = { where: '1=1', geometry: envelope(box, wkid, pad == null ? 5 : pad), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'elevation_m', outSR: wkid }, url = SVC.cont + '/' + CONTOUR_LAYER[iv];
-      if (iv === 1) { try { const c = await getJSON(url + '/query', Object.assign({}, q, { returnCountOnly: true })); if (c.count > 9000) continue; } catch (e) { /* just try the query */ } }
-      const feats = await queryAll(url, q); if (feats.length) return { interval: iv, feats };
+      const url = SVC.cont + '/' + CONTOUR_LAYER[iv] + '/query', ids = (await getJSON(url, { where: '1=1', geometry: envelope(box, wkid, pad), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', returnIdsOnly: true })).objectIds || [];
+      if (!ids.length || ids.length > MOST[iv]) continue;
+      const feats = [], per = 3, batches = []; for (let i = 0; i < ids.length; i += per) batches.push(ids.slice(i, i + per)); let done = 0, next = 0; if (onProgress) onProgress(iv, 0, ids.length);
+      const worker = async () => { while (next < batches.length) { const b = batches[next++], j = await getJSON(url, { objectIds: b.join(','), outFields: 'elevation_m', outSR: wkid, geometryPrecision: 1, maxAllowableOffset: 0.4 });
+        for (const f of j.features || []) { const paths = clipPaths(f.geometry && f.geometry.paths, keep); if (paths.length) feats.push({ attributes: { elevation_m: f.attributes.elevation_m }, geometry: { paths } }); } done += b.length; if (onProgress) onProgress(iv, done, ids.length); } };
+      await Promise.all([worker(), worker(), worker()]); if (feats.length) return { interval: iv, feats, lines: ids.length };
     }
     return { interval: null, feats: [] };
+  }
+  // the LiDAR ground model over a window: which surveys cover it (the service lays the newest LiDAR on top, and the 30 m SRTM model under everything), and the levels themselves
+  async function getDemSurveys(box, wkid) {
+    const j = await getJSON(SVC.dem + '/query', { geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', where: '1=1', outFields: 'objectid,name,year,title,res_value,zorder', returnGeometry: false, orderByFields: 'zorder' });
+    return (j.features || []).map(f => f.attributes).filter(a => a.res_value != null).map(a => ({ id: a.objectid, name: a.name, year: a.year, res: a.res_value, title: a.title }));
+  }
+  const demCell = box => { const w = box[2] - box[0], h = box[3] - box[1]; for (const c of [1, 2, 3, 4, 5, 10, 20, 30]) if (w / c <= 4000 && h / c <= 2000 && w * h / (c * c) <= 2.2e6) return c; return 30; };
+  async function getDem(box, wkid, cell) {   // a grid of levels, cell centred, rows south to north
+    cell = cell || demCell(box); const W = Math.max(2, Math.round((box[2] - box[0]) / cell)), H = Math.max(2, Math.round((box[3] - box[1]) / cell)), b = [box[0], box[1], box[0] + W * cell, box[1] + H * cell];
+    const q = new URLSearchParams({ bbox: b.join(','), bboxSR: String(wkid), imageSR: String(wkid), size: W + ',' + H, format: 'tiff', pixelType: 'F32', noData: '-9999', interpolation: 'RSP_BilinearInterpolation', f: 'image' });
+    let r; try { r = await _fetch(SVC.dem + '/exportImage?' + q.toString()); } catch (e) { throw new Error('could not reach the elevation service'); } if (!r.ok) throw new Error('the elevation service answered ' + r.status);
+    const buf = await r.arrayBuffer(); if (buf.byteLength < 64 || /json|html|text/.test(r.headers.get('content-type') || '')) throw new Error('the elevation service did not send levels');
+    const g = await Core.surfGeoTiff(buf); if (g.W !== W || g.H !== H) throw new Error('the elevation service sent a grid of the wrong size');
+    return Core.gridStats({ x0: b[0] + cell / 2, y0: b[1] + cell / 2, cx: cell, cy: cell, W, H, Z: g.Z, epsg: wkid });   // (placed by what was asked for, not by the tags in the file)
+  }
+  // the part of a grid inside a window, and only where inside(x, y) says so
+  function cropGrid(g, box, inside) {
+    const i0 = Math.max(0, Math.floor((box[0] - (g.x0 - g.cx / 2)) / g.cx)), j0 = Math.max(0, Math.floor((box[1] - (g.y0 - g.cy / 2)) / g.cy)), i1 = Math.min(g.W, Math.ceil((box[2] - (g.x0 - g.cx / 2)) / g.cx)), j1 = Math.min(g.H, Math.ceil((box[3] - (g.y0 - g.cy / 2)) / g.cy)), W = i1 - i0, H = j1 - j0;
+    if (W < 2 || H < 2) throw new Error('that area is smaller than two cells of the ground model'); const Z = new Float32Array(W * H).fill(NaN);
+    for (let j = 0; j < H; j++) { const y = g.y0 + (j0 + j) * g.cy; for (let i = 0; i < W; i++) { const x = g.x0 + (i0 + i) * g.cx; if (!inside || inside(x, y)) Z[j * W + i] = g.Z[(j0 + j) * g.W + i0 + i]; } }
+    return Core.gridStats({ x0: g.x0 + i0 * g.cx, y0: g.y0 + j0 * g.cy, cx: g.cx, cy: g.cy, W, H, Z, epsg: g.epsg || null });
   }
   async function getEpochs(x, y, wkid) {   // the aerial surveys that cover a point, newest first
     const j = await getJSON(SVC.img + '/query', { geometry: { x, y, spatialReference: { wkid } }, geometryType: 'esriGeometryPoint', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', where: '1=1', outFields: 'objectid,name,year,capturestart,res_value', returnGeometry: false, orderByFields: 'capturestart DESC' });
@@ -1551,14 +1587,14 @@ function GriddySite(Core) {
   const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const ringArea = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
   const bboxOf = rings => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return [x0, y0, x1, y1]; };
-  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getEpochs, defaultEpoch, getAerial, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
+  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 5;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 6;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -1578,7 +1614,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   const S = {
     src: null, srcName: '', surfaces: [], sg: null, cell: 'auto', exAuto: true, ex: 1, epsg: null, zone: 56, datum: '20',
     net: null, netName: '', netPrep: null,
-    ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '', hub: null, hubSel: '', hubErr: null, loc: null,
+    ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '', hub: null, hubSel: '', hubErr: null, loc: null, siteFrom: 'dem',
     events: [], cur: 0,
     site: null,
     model: { n: 0.04, fi: 50, ilP: 10, clP: 2.5, ilI: 1, bcOpen: true, bcSlope: 1, runOn: 20, blockage: 50, ku: 1.5, outlets: 'auto' },
@@ -1623,7 +1659,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function shimEngine(onmsg) { const E = { shim: true }, scope = { postMessage: m => setTimeout(() => { if (!E.dead) onmsg(m, E); }, 0), onmessage: null }; Core.workerMain(scope); E.post = m => setTimeout(() => scope.onmessage({ data: m }), 0); E.kill = () => { E.dead = true; scope.onmessage({ data: { type: 'stop' } }); }; return E; }
   const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
   function startRun(e, fast) {
-    if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return; if (DRAW.on) return setStatus('Finish drawing the area to rain on first (or choose Use the lot, or Use everything shown).', 'warn');
+    if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return; if (DRAW.on) return setStatus('Finish drawing the area to rain on first (or choose Use the lot, or Use all shown).', 'warn');
     stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor(72e6 / (6 * N)), 30, 240), outDt = niceStep(tEnd / maxF);
     let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < 330e6) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
     e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now() };
@@ -1778,19 +1814,31 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   /* ================================================================ search for a site: the lot, its neighbours, the contours and the aerial, then draw the area to rain on */
   const haNum = a => a >= 10000 ? fN(a / 1e4, 2) + ' ha' : fN(a, 0) + ' m²';
   const siteMsg = (t, cls) => { const m = $('hSearchMsg'); if (m) { m.textContent = t; m.className = cls || ''; } busy(cls ? '' : t); };
-  const SEARCH_HINT = "Finds the lot, the State's contours and the aerial photo, builds the ground from the contours, then asks you to draw the area to rain on.";
-  async function loadSite(rec, widen) {
-    stopRun(true); endDraw(); siteMsg('Finding the lot for ' + rec.address + '…'); const subj = await Site.getSubject(rec), bb = Site.bboxOf(subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]);
-    let pad = clamp(size, 120, 400) * (widen || 1); pad = Math.min(pad, Math.max(120, (3000 - size) / 2)); const win = [Math.floor(bb[0] - pad), Math.floor(bb[1] - pad), Math.ceil(bb[2] + pad), Math.ceil(bb[3] + pad)], cx = (win[0] + win[2]) / 2, cy = (win[1] + win[3]) / 2;
-    siteMsg('Fetching the lot boundaries, the contours and the aerial surveys…');
-    const [lots, cont, eps] = await Promise.all([Site.getLots(win, subj.wkid).catch(() => []), Site.getContours(win, subj.wkid, 50), Site.getEpochs(cx, cy, subj.wkid).catch(() => [])]);
-    if (!cont.feats.length) throw new Error('The State has no contours here, so a ground surface cannot be built from them. Import a surface for this site instead.');
-    const cell = niceUp(Math.sqrt((win[2] - win[0]) * (win[3] - win[1]) / 45000), [1, 2, 3, 4, 5, 10, 20]);
-    const grid = await Site.contourGrid(cont, win, cell, null, f => siteMsg('Building the ground from the ' + cont.interval + ' m contours… ' + Math.round(f * 100) + '%')); grid.epsg = subj.wkid; grid.fromSite = 'preview';
-    if (!(grid.n > 8)) throw new Error('The contours here are too sparse to build a ground surface from. Import a surface for this site instead.');
-    S.site = { rec, subj, win, lots, cont, eps, epoch: Site.defaultEpoch(eps), widen: widen || 1, name: rec.address, pgrid: grid, poly: null }; S.surfaces = []; S.cintSet = 0;
-    setSurface(grid, rec.address); O.contours = true; O.lots = true; busy(''); startDraw();
-    const nl = cont.feats.length; setStatus(rec.address + (subj.lotplan ? ' (' + subj.lotplan + ')' : '') + ': ' + lots.length + ' lots, ' + fN(nl, 0) + ' contour lines at ' + cont.interval + ' m over ' + fN(win[2] - win[0], 0) + ' × ' + fN(win[3] - win[1], 0) + ' m. Draw the area to rain on.');
+  const SEARCH_HINT = "Finds the lot, the ground there and the aerial photo, then asks you to draw the area to rain on.";
+  // where the ground of a searched site comes from: the State's LiDAR ground model (the levels themselves, 1 m apart), or a surface built from its contours as Groundwork does
+  const groundName = site => site.ground === 'dem' ? (site.dem.lidar ? site.dem.cell + ' m LiDAR ground model' : site.dem.known ? '30 m SRTM ground model' : site.dem.cell + ' m ground model') : site.cont.interval + ' m contours';
+  async function loadSite(rec, widen, from) {
+    stopRun(true); endDraw(); from = from || S.siteFrom || 'dem'; siteMsg('Finding the lot for ' + rec.address + '…'); const subj = await Site.getSubject(rec), bb = Site.bboxOf(subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]);
+    let pad = clamp(size, 120, 400) * (widen || 1); pad = Math.min(pad, Math.max(120, (3000 - size) / 2)); const win = [Math.floor(bb[0] - pad), Math.floor(bb[1] - pad), Math.ceil(bb[2] + pad), Math.ceil(bb[3] + pad)], cx = (win[0] + win[2]) / 2, cy = (win[1] + win[3]) / 2, wk = subj.wkid;
+    siteMsg('Fetching the lot boundaries, the ground and the aerial surveys…'); const lotsP = Site.getLots(win, wk).catch(() => []), epsP = Site.getEpochs(cx, cy, wk).catch(() => []);
+    let ground = null, dem = null, cont = null, grid = null, why = '';
+    if (from !== 'contours') {   // the LiDAR ground model first: it is the levels themselves, and a small download
+      try { const [g, sv] = await Promise.all([Site.getDem(win, wk), Site.getDemSurveys(win, wk).catch(() => [])]); if (!(g.n > 0.5 * g.W * g.H)) throw new Error('it has no levels over most of this area');
+        const top = sv.find(v => v.res <= 2) || null; dem = { cell: g.cx, lidar: !!top, known: sv.length > 0, survey: top || sv[0] || null }; grid = g; ground = 'dem'; }
+      catch (e) { why = String(e && e.message || e); }
+    }
+    if (!grid) {   // the contours, as Groundwork fetches them
+      siteMsg((why ? 'The LiDAR ground model could not be used (' + why + '). ' : '') + 'Fetching the contours…');
+      cont = await Site.getContours(win, wk, 30, (iv, n, of) => siteMsg('Fetching the ' + iv + ' m contours: ' + n + ' of ' + of + ' lines. The State sends each line whole, so this is a big download.'));
+      if (!cont.feats.length) throw new Error('The State has no ' + (why ? 'ground model or ' : '') + 'contours here, so there is no ground to rain on. Import a surface for this site instead.');
+      const cell = niceUp(Math.sqrt((win[2] - win[0]) * (win[3] - win[1]) / 45000), [1, 2, 3, 4, 5, 10, 20]);
+      grid = await Site.contourGrid(cont, win, cell, null, f => siteMsg('Building the ground from the ' + cont.interval + ' m contours… ' + Math.round(f * 100) + '%'));
+      if (!(grid.n > 8)) throw new Error('The contours here are too sparse to build a ground surface from. Import a surface for this site instead.'); ground = 'contours';
+    }
+    grid.epsg = wk; grid.fromSite = 'preview'; const [lots, eps] = await Promise.all([lotsP, epsP]);
+    S.site = { rec, subj, win, lots, ground, dem, cont, demWhy: why, eps, epoch: Site.defaultEpoch(eps), widen: widen || 1, name: rec.address, pgrid: grid, poly: null }; S.surfaces = []; S.cintSet = 0;
+    setSurface(grid, rec.address); O.contours = true; O.lots = true; busy(''); startDraw(); const site = S.site;
+    setStatus(rec.address + (subj.lotplan ? ' (' + subj.lotplan + ')' : '') + ': ' + lots.length + ' lots and the ' + groundName(site) + (ground === 'dem' && dem.survey && dem.survey.name ? ' (' + dem.survey.name.replace(/_/g, ' ') + ')' : ground === 'contours' ? ' (' + fN(cont.lines || cont.feats.length, 0) + ' lines)' : '') + ' over ' + fN(win[2] - win[0], 0) + ' × ' + fN(win[3] - win[1], 0) + ' m.' + (ground === 'contours' && why && from !== 'contours' ? ' The LiDAR ground model could not be used (' + why + ').' : '') + ' Draw the area to rain on.');
   }
   const drawHintSet = () => { const n = DRAW.pts.length, h = $('drawHint'); h.textContent = ''; h.append(el('b', { text: 'Draw the area to rain on. ' }), !n ? 'Click round its edge on the map, then Finish. Drag moves the map.' : n < 3 ? n + ' point' + (n > 1 ? 's' : '') + ' so far: it takes at least three.' : n + ' points, ' + haNum(Site.ringArea(DRAW.pts)) + '. Click on round the edge, or Finish.'); $('drawUndo').disabled = !n; $('drawDone').disabled = n < 3; };
   // the bar sits above the map, not over it, so that no part of the site is hidden while its edge is being clicked
@@ -1808,15 +1856,17 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   async function finishArea(poly) {
     const site = S.site; if (!site) return; const w = site.win, P = poly.map(q => [clamp(q[0], w[0], w[2]), clamp(q[1], w[1], w[3])]), bb0 = Site.bboxOf([P]), bb = [Math.floor(bb0[0]), Math.floor(bb0[1]), Math.ceil(bb0[2]), Math.ceil(bb0[3])], area = Site.ringArea(P);
     if (!(area > 40)) return setStatus('That area is too small to model. Draw a bigger one.', 'warn');
-    const cell = Math.max(site.cont.interval >= 5 ? 2 : 1, niceUp(Math.sqrt((bb[2] - bb[0]) * (bb[3] - bb[1]) / 110000), [1, 2, 3, 4, 5, 10, 20]));
-    try { busy('Trimming to the rainfall area…'); await tickUI(); const grid = await Site.contourGrid(site.cont, bb, cell, (x, y) => Site.inRing(P, x, y), f => busy('Building the ground for the rainfall area… ' + Math.round(f * 100) + '%'));
+    try { busy('Trimming to the rainfall area…'); await tickUI(); const inside = (x, y) => Site.inRing(P, x, y); let grid;
+      if (site.ground === 'dem') grid = Site.cropGrid(site.pgrid, bb, inside);
+      else { const cell = Math.max(site.cont.interval >= 5 ? 2 : 1, niceUp(Math.sqrt((bb[2] - bb[0]) * (bb[3] - bb[1]) / 110000), [1, 2, 3, 4, 5, 10, 20])); grid = await Site.contourGrid(site.cont, bb, cell, inside, f => busy('Building the ground for the rainfall area… ' + Math.round(f * 100) + '%')); }
       if (!(grid.n > 8)) throw new Error('no ground levels came out inside that area'); grid.epsg = site.subj.wkid; grid.fromSite = 'area'; site.poly = P; endDraw(); setSurface(grid, site.name + ' – rainfall area', true); View.setPlan(false); View.V.cam.az = -28; View.V.cam.el = 38; View.fit(); busy('');
-      setStatus('Rainfall area ' + haNum(area) + ', trimmed out of the ' + site.cont.interval + ' m contours as ' + fN(S.sg.nAct, 0) + ' cells of ' + S.sg.dx + ' m. Water reaching its edge leaves the model. Press Run.'); uiAll(); }
+      setStatus('Rainfall area ' + haNum(area) + ', trimmed out of the ' + groundName(site) + ' as ' + fN(S.sg.nAct, 0) + ' cells of ' + S.sg.dx + ' m. Water reaching its edge leaves the model. Press Run.'); uiAll(); }
     catch (e) { busy(''); setStatus('The rainfall area could not be built: ' + (e && e.message || e), 'err'); }
   }
   function redrawArea() { const site = S.site; if (!site) return; clearResults(); site.poly = null; setSurface(site.pgrid, site.name, true); startDraw(); setStatus('Draw the area to rain on again.'); }
-  function widerArea() { const site = S.site; if (!site) return; const rec = site.rec, k = site.widen * 1.8; loadSite(rec, k).catch(e => { busy(''); setStatus('The wider area could not be fetched: ' + (e && e.message || e), 'err'); }); }
-  function openSearch() { $('hero').hidden = false; $('heroX').hidden = !S.sg; $('choices').textContent = ''; siteMsg(SEARCH_HINT, ''); busy(''); const a = $('addr'); setTimeout(() => { a.focus(); a.select(); }, 30); }
+  function otherGround() { const site = S.site; if (!site) return; const to = site.ground === 'dem' ? 'contours' : 'dem'; loadSite(site.rec, site.widen, to).catch(e => { busy(''); setStatus('The ground could not be fetched that way: ' + (e && e.message || e), 'err'); }); }
+  function widerArea() { const site = S.site; if (!site) return; const rec = site.rec, k = site.widen * 1.8; loadSite(rec, k, site.ground).catch(e => { busy(''); setStatus('The wider area could not be fetched: ' + (e && e.message || e), 'err'); }); }
+  function openSearch() { $('hero').hidden = false; document.querySelectorAll('#srcSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === S.siteFrom)); $('heroX').hidden = !S.sg; $('choices').textContent = ''; siteMsg(SEARCH_HINT, ''); busy(''); const a = $('addr'); setTimeout(() => { a.focus(); a.select(); }, 30); }
   // the lot boundaries (and, once trimmed, the edge of the rainfall area) as lines lying on the ground
   function buildOverlay() {
     OV.lines = []; labelsDirty = true; const site = S.site, sg = S.sg; if (!site || !sg || !S.src || !S.src.fromSite) return; const step = Math.max(sg.dx * 1.5, 2), x0 = sg.x0 - sg.dx, y0 = sg.y0 - sg.dx, x1 = sg.x0 + sg.W * sg.dx, y1 = sg.y0 + sg.H * sg.dx;
@@ -1854,6 +1904,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     inp.addEventListener('blur', () => setTimeout(hide, 150));
     inp.addEventListener('input', () => { picked = null; clearTimeout(timer); const v = inp.value; if (v.trim().length < 4) return hide(); const my = ++seq; timer = setTimeout(async () => { try { const list = await Site.suggestAddresses(v); if (my === seq && document.activeElement === inp) show(list); } catch (e) { if (my === seq) hide(); } }, 250); });
     $('heroX').addEventListener('click', () => { if (S.sg) $('hero').hidden = true; });
+    const seg = () => document.querySelectorAll('#srcSeg button').forEach(b => { b.classList.toggle('on', b.dataset.s === S.siteFrom); b.setAttribute('aria-pressed', b.dataset.s === S.siteFrom); }); document.querySelectorAll('#srcSeg button').forEach(b => b.addEventListener('click', () => { S.siteFrom = b.dataset.s; seg(); })); seg();
     $('drawLot').addEventListener('click', () => { const R = S.site && S.site.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0]; if (R) finishArea(R.slice(0, R.length > 3 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1] ? -1 : undefined)); });
     $('drawAll').addEventListener('click', () => { const w = S.site && S.site.win; if (w) finishArea([[w[0], w[1]], [w[2], w[1]], [w[2], w[3]], [w[0], w[3]]]); });
     $('drawWide').addEventListener('click', widerArea); $('drawUndo').addEventListener('click', () => { DRAW.pts.pop(); drawHintSet(); labelsDirty = true; }); $('drawDone').addEventListener('click', finishDraw);
@@ -1967,13 +2018,14 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   const paneFns = {
     surface(b) {
-      b.append(sub('Ground surface'), big('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', 'Search for a site', 'A Queensland address or lot on plan: the lot, the contours and the aerial are fetched, and the ground is built from the contours', openSearch),
+      b.append(sub('Ground surface'), big('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', 'Search for a site', 'A Queensland address or lot on plan: the lot boundaries, the State\'s LiDAR ground model (or its contours) and the aerial are fetched', openSearch),
         big(IMP, 'Import a surface or a project', 'GeoTIFF, ASCII grid (.asc), XYZ points, LandXML or DXF 3D-face TIN, or a Sandpit / Groundwork project', () => pickFiles('surface')));
       const g = S.src, sg = S.sg, site = g && g.fromSite ? S.site : null;
-      if (site) { const ep = site.epoch; b.append(sub('Site'), kv([['Address', site.rec.address], site.subj.lotplan ? ['Lot on plan', site.subj.lotplan + (site.subj.area ? '  (' + haNum(+site.subj.area) + ')' : '')] : null, ['Contours', site.cont.interval + ' m, ' + fN(site.cont.feats.length, 0) + ' lines (Queensland Government)'], ['Area fetched', fN(site.win[2] - site.win[0], 0) + ' × ' + fN(site.win[3] - site.win[1], 0) + ' m, ' + site.lots.length + ' lots'],
+      if (site) { const ep = site.epoch; b.append(sub('Site'), kv([['Address', site.rec.address], site.subj.lotplan ? ['Lot on plan', site.subj.lotplan + (site.subj.area ? '  (' + haNum(+site.subj.area) + ')' : '')] : null, ['Ground', site.ground === 'dem' ? groundName(site) + (site.dem.survey && site.dem.survey.name ? ', ' + site.dem.survey.name.replace(/_/g, ' ') : '') : groundName(site) + ', ' + fN(site.cont.lines || site.cont.feats.length, 0) + ' lines'], ['Area fetched', fN(site.win[2] - site.win[0], 0) + ' × ' + fN(site.win[3] - site.win[1], 0) + ' m, ' + site.lots.length + ' lots'],
           ['Aerial', site.aerialOk === false ? 'could not be fetched' : ep ? (ep.name || ep.year || 'survey') + (ep.res ? ', ' + ep.res + ' cm' : '') : 'latest available'], ['Rainfall area', site.poly && g.fromSite === 'area' ? haNum(Site.ringArea(site.poly)) : 'not drawn yet']]),
-          el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: g.fromSite === 'area' ? 'Draw the rainfall area again' : 'Start the area again', onclick: redrawArea }), el('button', { type: 'button', class: 'btn small', text: 'Fetch a wider area', onclick: widerArea })]),
-          el('p', { class: 'hint', style: 'margin-top:2px', text: 'The ground is interpolated between the ' + site.cont.interval + ' m contours, so it cannot show anything smaller than that: kerbs, low bunds, drains and buildings are not in it, and a hilltop or the floor of a hollow is left flat at its last contour. For those, import a survey or design surface.' })); }
+          el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: g.fromSite === 'area' ? 'Draw the rainfall area again' : 'Start the area again', onclick: redrawArea }), el('button', { type: 'button', class: 'btn small', text: 'Fetch a wider area', onclick: widerArea }), el('button', { type: 'button', class: 'btn small', text: site.ground === 'dem' ? 'Build the ground from the contours instead' : 'Use the LiDAR ground model instead', title: site.ground === 'dem' ? 'As Groundwork does. A much bigger download, and nothing smaller than the contour interval shows' : 'The State\'s 1 m LiDAR levels, where it has them', onclick: otherGround })]),
+          el('p', { class: 'hint', style: 'margin-top:2px', text: site.ground === 'dem' ? (site.dem.lidar || !site.dem.known ? 'The ground is the State\'s LiDAR ground model: bare earth, with the buildings and trees taken off, so roofs and walls do not turn the water. Kerbs and narrow drains are only partly in it at ' + site.dem.cell + ' m.' : 'The State has no LiDAR here, so the ground is the 30 m SRTM model: a broad shape only. Import a survey or design surface for anything finer.') + (site.dem.survey && site.dem.survey.year ? ' Flown ' + site.dem.survey.year + ': check for earthworks since.' : '')
+            : 'The ground is interpolated between the ' + site.cont.interval + ' m contours, so it cannot show anything smaller than that: kerbs, low bunds, drains and buildings are not in it, and a hilltop or the floor of a hollow is left flat at its last contour.' + (site.demWhy ? ' (The LiDAR ground model could not be used: ' + site.demWhy + '.)' : '') })); }
       if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
         if (S.surfaces.length > 1) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, field('Surface in the project', select(S.surfaces.map((s, i) => [i, s.name]), S.surfaces.indexOf(g), v => setSurface(S.surfaces[+v], S.srcName.split(' – ')[0] + ' – ' + S.surfaces[+v].name, true)), true)));
         const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m)']].concat([0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50].filter(c => c >= Math.min(g.cx, g.cy) * 0.5 && (g.W * g.cx / c) * (g.H * g.cy / c) <= 450000 && (g.W * g.cx / c) >= 3).map(c => [c, c + ' m  (' + fN((g.W * g.cx / c) * (g.H * g.cy / c), 0) + ' cells)']));
@@ -2090,8 +2142,8 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no buildings, kerbs or walls beyond what the surface itself shows. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
         + '<div class="wsSub">Keys and mouse</div><p><kbd>Space</kbd> run, pause or play &nbsp; <kbd>F</kbd> fit &nbsp; <kbd>V</kbd> plan or 3D &nbsp; <kbd>1</kbd>–<kbd>9</kbd> storm event &nbsp; <kbd>M</kbd> maximum &nbsp; <kbd>H</kbd> heat maps<br>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. Two fingers pan and pinch on a touch screen. Click the map to plot the depth at a point.</p>'
-        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, then fetches the lot boundaries, the LiDAR contours (1 m where the State has them, otherwise 5 m or 10 m) and the aerial photo. The ground is interpolated between the contours either side of each point, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed. It holds nothing smaller than the contour interval: a hilltop or the floor of a hollow is flat at its last contour. You draw the area to rain on; everything outside is trimmed off, water reaching the edge leaves the model, and nothing runs on from outside.</p>'
-        + '<div class="wsSub">Data</div><p>Addresses, lot boundaries and contours for a searched site: © State of Queensland (Department of Resources), CC BY. Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. IFD tables for other places: ARR Data Hub (data.arr-software.org); BoM IFD (2016) © Commonwealth of Australia (Bureau of Meteorology), CC BY 4.0; the enveloped and rebaselined tables are the Data Hub’s adaptations, not endorsed by the Bureau. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
+        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, then fetches the lot boundaries, the ground and the aerial photo. The ground is the State’s LiDAR ground model where it has one (bare-earth levels 1 m apart; the 30 m SRTM model elsewhere). Or choose <i>Contours</i> to build it from the State’s contour lines as Groundwork fetches them (1 m, otherwise 5 m or 10 m): the level at each point is taken between the contours either side, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed, but nothing smaller than the contour interval shows and a hilltop or the floor of a hollow is flat at its last contour. The contours are a far bigger download, because the State sends each line whole. You draw the area to rain on; everything outside is trimmed off, water reaching the edge leaves the model, and nothing runs on from outside.</p>'
+        + '<div class="wsSub">Data</div><p>Addresses, lot boundaries, ground model and contours for a searched site: © State of Queensland (Department of Resources), CC BY; the ground model includes material © Commonwealth of Australia (Geoscience Australia). Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. IFD tables for other places: ARR Data Hub (data.arr-software.org); BoM IFD (2016) © Commonwealth of Australia (Bureau of Meteorology), CC BY 4.0; the enveloped and rebaselined tables are the Data Hub’s adaptations, not endorsed by the Bureau. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
         + '<p style="color:#9a9a9a">Created by James Blyth using Claude.</p>';
     }
   };

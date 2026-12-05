@@ -19,10 +19,13 @@ brand mark style.
 ## What it does
 
 - **Search for a site:** type a Queensland address or a lot on plan. Griddy finds it in the
-  State's address points, the way Groundwork does, then fetches the lot boundaries, the LiDAR
-  contours (1 m where the State has them, otherwise 5 m or 10 m) and the aerial photo, and
-  builds the ground from the contours. You then draw the area to rain on; everything outside
-  it is trimmed off and the storm is run on what is left.
+  State's address points, the way Groundwork does, then fetches the lot boundaries, the ground
+  and the aerial photo. The ground is the State's LiDAR ground model where it has one (bare-earth
+  levels 1 m apart, a small download; the 30 m SRTM model elsewhere). Choose **Contours** to
+  build it from the State's contour lines instead, as Groundwork fetches them (1 m, otherwise
+  5 m or 10 m): a far bigger download, because the State sends each contour line whole. You
+  then draw the area to rain on; everything outside it is trimmed off and the storm is run on
+  what is left.
 - **Surface:** a DEM as GeoTIFF, ESRI ASCII grid (.asc) or XYZ points; a TIN as LandXML or DXF
   3D faces; or a Sandpit (.spt) or Groundwork project with its surface.
 - **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
@@ -63,9 +66,10 @@ brand mark style.
 
 Griddy is for a first look at how a site behaves. It is not a design model: there is no
 hydraulic grade line through the network, no storage or travel time in the pipes, and one
-roughness and one loss setting for the whole surface. Ground built from contours holds nothing
-smaller than the contour interval: no kerbs, low bunds, drains or buildings, and a hilltop or
-the floor of a hollow is flat at its last contour. Water reaching the edge of the rainfall
+roughness and one loss setting for the whole surface. The LiDAR ground model is bare earth at
+1 m: buildings are not in it, and kerbs and narrow drains only partly. Ground built from
+contours holds nothing smaller than the contour interval, and a hilltop or the floor of a
+hollow is flat at its last contour. Water reaching the edge of the rainfall
 area leaves the model, and nothing runs on from outside it. Check anything that matters in DRAINS,
 TUFLOW or HEC-RAS.
 
@@ -75,7 +79,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 5    # writes ../index.html, stamped with the iteration number given
+python3 build.py 6    # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
@@ -84,8 +88,9 @@ Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane
 IFD tables for other places: ARR Data Hub (data.arr-software.org). BoM IFD (2016) © Commonwealth of
 Australia (Bureau of Meteorology), CC BY 4.0. The enveloped and rebaselined tables are the Data Hub's
 adaptations and are not endorsed by the Bureau.
-Addresses, lot boundaries, contours and aerial imagery, when a site is searched for:
-© State of Queensland (Department of Resources), CC BY.
+Addresses, lot boundaries, ground model, contours and aerial imagery, when a site is searched
+for: © State of Queensland (Department of Resources), CC BY. The ground model includes material
+© Commonwealth of Australia (Geoscience Australia).
 
 ---
 

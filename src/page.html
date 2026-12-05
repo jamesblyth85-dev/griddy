@@ -208,8 +208,10 @@ canvas#gl.drag{cursor:grabbing}
 .hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
 .hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
 #vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#srcRow{display:flex;align-items:center;gap:10px;margin:2px 4px 4px;font-size:13px;color:var(--t1)}
+#srcRow .seg{flex:0 1 330px}
 #drawBar{position:absolute;left:0;right:0;top:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;background:#161616;border-bottom:2px solid var(--ac);padding:7px 10px 7px 14px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
-#drawBar .dT{font-size:13.5px;color:#fff;line-height:1.35;flex:1 1 300px;min-width:0;min-height:2.7em}
+#drawBar .dT{font-size:13.5px;color:#fff;line-height:1.35;flex:1 1 240px;min-width:0;min-height:2.7em}
 #drawBar .dT b{color:var(--cream)}
 #drawBar .btn{height:30px;font-size:13px;padding:0 10px}
 body.drawing #hudCard,body.drawing #timeBar,body.drawing #legendBox{display:none!important}
@@ -359,7 +361,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <canvas id="gl" tabindex="0"></canvas>
       <svg id="vec" aria-hidden="true"></svg>
       <div id="labels"></div>
-      <div id="drawBar" hidden><span class="dT" id="drawHint"></span><button type="button" class="btn" id="drawLot" title="Rain on the lot that was searched for, and nothing else">Use the lot</button><button type="button" class="btn" id="drawAll" title="Rain on the whole area that was fetched">Use everything shown</button><button type="button" class="btn" id="drawWide" title="Fetch a wider area round the site, for a catchment that runs off the edge">Wider area</button><button type="button" class="btn" id="drawUndo" title="Take off the last point (Backspace)">Undo</button><button type="button" class="btn primary" id="drawDone" title="Close the area and trim to it (Enter, or double-click)">Finish</button></div>
+      <div id="drawBar" hidden><span class="dT" id="drawHint"></span><button type="button" class="btn" id="drawLot" title="Rain on the lot that was searched for, and nothing else">Use the lot</button><button type="button" class="btn" id="drawAll" title="Rain on the whole area that was fetched">Use all shown</button><button type="button" class="btn" id="drawWide" title="Fetch a wider area round the site, for a catchment that runs off the edge">Wider area</button><button type="button" class="btn" id="drawUndo" title="Take off the last point (Backspace)">Undo</button><button type="button" class="btn primary" id="drawDone" title="Close the area and trim to it (Enter, or double-click)">Finish</button></div>
       <svg id="north" viewBox="0 0 44 44" role="button" aria-label="North up"><title>Turn the view so north is up</title><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><g id="northG"><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#111">N</text></g></svg>
       <div id="hudCard" hidden><div class="hT"><span id="hudName">Storm</span><span class="chip idle" id="hudChip">READY</span></div><div class="hS" id="hudTime"></div><div class="hS" id="hudRain"></div><div class="hC"><canvas id="hudChart"></canvas></div></div>
       <div id="legendBox" hidden></div>
@@ -381,7 +383,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
           <button class="ib" type="button" id="heroX" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
           <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="37 Glenbrae St, The Gap  (or a lot on plan)" autocomplete="off" spellcheck="false" aria-label="Search for a Queensland address or lot on plan"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
-          <div id="hSearchMsg">Finds the lot, the State's contours and the aerial photo, builds the ground from the contours, then asks you to draw the area to rain on.</div>
+          <div id="hSearchMsg">Finds the lot, the ground there and the aerial photo, then asks you to draw the area to rain on.</div>
+          <div id="srcRow"><span>Ground from</span><div class="seg" id="srcSeg"><button type="button" data-s="dem" title="The State's LiDAR ground model: the levels themselves, 1 m apart, bare earth. A small download. The 30 m SRTM model where there is no LiDAR.">LiDAR ground model</button><button type="button" data-s="contours" title="Built from the State's contour lines, as Groundwork fetches them. A much bigger download, and nothing smaller than the contour interval shows.">Contours</button></div></div>
           <div id="choices"></div>
           <div class="hOr">or</div>
           <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>

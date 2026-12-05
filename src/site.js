@@ -1,12 +1,13 @@
 /* Griddy site search: find a Queensland address the way Groundwork does (the State's address points and land parcels), then fetch what is needed to model it:
- * the lot boundaries, the State's LiDAR contours and the aerial photo, and build a ground surface from the contours.
+ * the lot boundaries, the ground (the State's LiDAR ground model, or a surface built from its contours) and the aerial photo.
  * The look-up, the services and the level-between-contours method are Groundwork's own, so a site reads the same in both. */
 function GriddySite(Core) {
   'use strict';
   const SVC = {
     cad: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/QSCF_LandParcelPropertyFramework/MapServer',
     cont: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Elevation/Contours/MapServer',
-    img: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer'
+    img: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer',
+    dem: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer'   // the State's LiDAR ground models (1 m), with the 30 m SRTM model behind them
   };
   const LYR = { address: 0, lot: 120, road: 145 }, CONTOUR_LAYER = { 1: 30, 5: 20, 10: 10 };
   const TYPES = { ST: 'Street', STREET: 'Street', RD: 'Road', ROAD: 'Road', AVE: 'Avenue', AV: 'Avenue', AVENUE: 'Avenue', TCE: 'Terrace', TERRACE: 'Terrace', DR: 'Drive', DRV: 'Drive', DRIVE: 'Drive', CT: 'Court', COURT: 'Court', PL: 'Place', PLACE: 'Place',
@@ -84,14 +85,46 @@ function GriddySite(Core) {
     const feats = await queryAll(SVC.cad + '/' + LYR.lot, { where: '1=1', geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'lotplan', outSR: wkid }, 6);
     return feats.filter(f => f.geometry && f.geometry.rings).map(f => ({ lotplan: f.attributes.lotplan, rings: f.geometry.rings }));
   }
-  // 1 m LiDAR contours where the State has them, otherwise 5 m, otherwise 10 m (and 5 m where the window would bring back an unmanageable number of 1 m lines)
-  async function getContours(box, wkid, pad) {   // (pad: how far past the window to fetch, so that the ground at its edge has a contour on both sides)
+  // 1 m LiDAR contours where the State has them, otherwise 5 m, otherwise 10 m (and the next interval up where the window crosses too many lines to fetch).
+  // The State sends each contour whole, which can be tens of kilometres of line for a few metres of it on the site: so the lines are asked for a few at a time,
+  // thinned a little on the way, and only the parts near the window are kept. (pad: how far past the window to keep, so the ground at its edge has a contour both sides.)
+  function clipPaths(paths, b) {
+    const out = []; for (const p of paths || []) { let run = null, pin = false; for (let i = 0; i < p.length; i++) { const c = p[i], cin = c[0] >= b[0] && c[0] <= b[2] && c[1] >= b[1] && c[1] <= b[3];
+      if (cin || pin) { if (!run) { run = []; if (i > 0) run.push(p[i - 1]); out.push(run); } run.push(c); } else run = null; pin = cin; } }
+    return out.filter(r => r.length > 1);
+  }
+  async function getContours(box, wkid, pad, onProgress) {
+    pad = pad == null ? 5 : pad; const keep = [box[0] - pad - 2, box[1] - pad - 2, box[2] + pad + 2, box[3] + pad + 2], MOST = { 1: 160, 5: 400, 10: 1e9 };
     for (const iv of [1, 5, 10]) {
-      const q = { where: '1=1', geometry: envelope(box, wkid, pad == null ? 5 : pad), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'elevation_m', outSR: wkid }, url = SVC.cont + '/' + CONTOUR_LAYER[iv];
-      if (iv === 1) { try { const c = await getJSON(url + '/query', Object.assign({}, q, { returnCountOnly: true })); if (c.count > 9000) continue; } catch (e) { /* just try the query */ } }
-      const feats = await queryAll(url, q); if (feats.length) return { interval: iv, feats };
+      const url = SVC.cont + '/' + CONTOUR_LAYER[iv] + '/query', ids = (await getJSON(url, { where: '1=1', geometry: envelope(box, wkid, pad), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', returnIdsOnly: true })).objectIds || [];
+      if (!ids.length || ids.length > MOST[iv]) continue;
+      const feats = [], per = 3, batches = []; for (let i = 0; i < ids.length; i += per) batches.push(ids.slice(i, i + per)); let done = 0, next = 0; if (onProgress) onProgress(iv, 0, ids.length);
+      const worker = async () => { while (next < batches.length) { const b = batches[next++], j = await getJSON(url, { objectIds: b.join(','), outFields: 'elevation_m', outSR: wkid, geometryPrecision: 1, maxAllowableOffset: 0.4 });
+        for (const f of j.features || []) { const paths = clipPaths(f.geometry && f.geometry.paths, keep); if (paths.length) feats.push({ attributes: { elevation_m: f.attributes.elevation_m }, geometry: { paths } }); } done += b.length; if (onProgress) onProgress(iv, done, ids.length); } };
+      await Promise.all([worker(), worker(), worker()]); if (feats.length) return { interval: iv, feats, lines: ids.length };
     }
     return { interval: null, feats: [] };
+  }
+  // the LiDAR ground model over a window: which surveys cover it (the service lays the newest LiDAR on top, and the 30 m SRTM model under everything), and the levels themselves
+  async function getDemSurveys(box, wkid) {
+    const j = await getJSON(SVC.dem + '/query', { geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', where: '1=1', outFields: 'objectid,name,year,title,res_value,zorder', returnGeometry: false, orderByFields: 'zorder' });
+    return (j.features || []).map(f => f.attributes).filter(a => a.res_value != null).map(a => ({ id: a.objectid, name: a.name, year: a.year, res: a.res_value, title: a.title }));
+  }
+  const demCell = box => { const w = box[2] - box[0], h = box[3] - box[1]; for (const c of [1, 2, 3, 4, 5, 10, 20, 30]) if (w / c <= 4000 && h / c <= 2000 && w * h / (c * c) <= 2.2e6) return c; return 30; };
+  async function getDem(box, wkid, cell) {   // a grid of levels, cell centred, rows south to north
+    cell = cell || demCell(box); const W = Math.max(2, Math.round((box[2] - box[0]) / cell)), H = Math.max(2, Math.round((box[3] - box[1]) / cell)), b = [box[0], box[1], box[0] + W * cell, box[1] + H * cell];
+    const q = new URLSearchParams({ bbox: b.join(','), bboxSR: String(wkid), imageSR: String(wkid), size: W + ',' + H, format: 'tiff', pixelType: 'F32', noData: '-9999', interpolation: 'RSP_BilinearInterpolation', f: 'image' });
+    let r; try { r = await _fetch(SVC.dem + '/exportImage?' + q.toString()); } catch (e) { throw new Error('could not reach the elevation service'); } if (!r.ok) throw new Error('the elevation service answered ' + r.status);
+    const buf = await r.arrayBuffer(); if (buf.byteLength < 64 || /json|html|text/.test(r.headers.get('content-type') || '')) throw new Error('the elevation service did not send levels');
+    const g = await Core.surfGeoTiff(buf); if (g.W !== W || g.H !== H) throw new Error('the elevation service sent a grid of the wrong size');
+    return Core.gridStats({ x0: b[0] + cell / 2, y0: b[1] + cell / 2, cx: cell, cy: cell, W, H, Z: g.Z, epsg: wkid });   // (placed by what was asked for, not by the tags in the file)
+  }
+  // the part of a grid inside a window, and only where inside(x, y) says so
+  function cropGrid(g, box, inside) {
+    const i0 = Math.max(0, Math.floor((box[0] - (g.x0 - g.cx / 2)) / g.cx)), j0 = Math.max(0, Math.floor((box[1] - (g.y0 - g.cy / 2)) / g.cy)), i1 = Math.min(g.W, Math.ceil((box[2] - (g.x0 - g.cx / 2)) / g.cx)), j1 = Math.min(g.H, Math.ceil((box[3] - (g.y0 - g.cy / 2)) / g.cy)), W = i1 - i0, H = j1 - j0;
+    if (W < 2 || H < 2) throw new Error('that area is smaller than two cells of the ground model'); const Z = new Float32Array(W * H).fill(NaN);
+    for (let j = 0; j < H; j++) { const y = g.y0 + (j0 + j) * g.cy; for (let i = 0; i < W; i++) { const x = g.x0 + (i0 + i) * g.cx; if (!inside || inside(x, y)) Z[j * W + i] = g.Z[(j0 + j) * g.W + i0 + i]; } }
+    return Core.gridStats({ x0: g.x0 + i0 * g.cx, y0: g.y0 + j0 * g.cy, cx: g.cx, cy: g.cy, W, H, Z, epsg: g.epsg || null });
   }
   async function getEpochs(x, y, wkid) {   // the aerial surveys that cover a point, newest first
     const j = await getJSON(SVC.img + '/query', { geometry: { x, y, spatialReference: { wkid } }, geometryType: 'esriGeometryPoint', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', where: '1=1', outFields: 'objectid,name,year,capturestart,res_value', returnGeometry: false, orderByFields: 'capturestart DESC' });
@@ -158,6 +191,6 @@ function GriddySite(Core) {
   const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const ringArea = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
   const bboxOf = rings => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return [x0, y0, x1, y1]; };
-  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getEpochs, defaultEpoch, getAerial, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
+  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;
