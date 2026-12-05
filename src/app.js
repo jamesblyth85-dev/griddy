@@ -21,7 +21,7 @@
   const S = {
     src: null, srcName: '', surfaces: [], sg: null, cell: 'auto', exAuto: true, ex: 1, epsg: null, zone: 56, datum: '20',
     net: null, netName: '', netPrep: null,
-    ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '',
+    ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '', hub: null, hubSel: '', hubErr: null, loc: null,
     events: [], cur: 0,
     model: { n: 0.04, fi: 50, ilP: 10, clP: 2.5, ilI: 1, bcOpen: true, bcSlope: 1, runOn: 20, blockage: 50, ku: 1.5, outlets: 'auto' },
     pane: 'surface', probes: [], playSecs: 28
@@ -115,7 +115,7 @@
 
   /* ================================================================ the surface, the grid and the network */
   function setSurface(g, name, keepNet) {
-    if (!(g.n > 8)) throw new Error('that surface has no levels'); S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = [];
+    if (!(g.n > 8)) throw new Error('that surface has no levels'); S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && !netFits(S.net, g)) { S.net = null; S.netName = ''; }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
@@ -135,7 +135,43 @@
     if (!net || !net.pits.length) throw new Error('no pits found in that file'); S.net = net; S.netName = name; clearResults('The network changed'); prepNetwork();
     const on = S.netPrep ? S.netPrep.pits.filter(p => p.cell >= 0).length : 0; setStatus(name + ': ' + net.pits.length + ' pits and ' + net.pipes.length + ' pipes' + (S.sg ? (on ? ', ' + on + ' on the surface.' : '. None of the pits is on the surface: check that both use the same coordinates.') : '. Import a surface to use it.'), S.sg && !on ? 'warn' : ''); uiAll();
   }
-  function setIfd(ifd, name) { if (ifd !== Core.BRIS_IFD) ifd = Object.assign({}, ifd, { builtIn: false }); S.ifd = ifd; S.ifdName = name; for (const e of S.events) if (e.kind === 'ifd') { refreshStorm(e); } clearResults('The rainfall changed'); setStatus(name + ': IFD table with ' + ifd.durs.length + ' durations and ' + ifd.aeps.length + ' AEPs' + (ifd.lat ? ' at ' + ifd.lat + ', ' + ifd.lon : '') + '. The storm events now use it.'); uiAll(); }
+  function setIfd(ifd, name, fromHub) { if (ifd !== Core.BRIS_IFD) ifd = Object.assign({}, ifd, { builtIn: false }); if (!fromHub) { S.hub = null; S.hubSel = ''; } S.hubErr = null; S.ifd = ifd; S.ifdName = name; for (const e of S.events) if (e.kind === 'ifd') { refreshStorm(e); } clearResults('The rainfall changed'); setStatus(name + ': IFD table with ' + ifd.durs.length + ' durations and ' + ifd.aeps.length + ' AEPs' + (ifd.lat ? ' at ' + ifd.lat + ', ' + ifd.lon : '') + '. The storm events now use it.'); uiAll(); }
+  /* ================================================================ IFD for a location: the ARR Data Hub */
+  const BNE_LL = [-27.4698, 153.0251], llOk = (la, lo) => la <= -9 && la >= -44.5 && lo >= 110 && lo <= 155, fLL = v => (+v).toFixed(4);
+  const ifdLabel = () => S.ifd.builtIn ? 'Brisbane CBD – BoM 2016 IFD (built in)' : S.ifdName;
+  // where the surface is, in degrees, when it is in MGA coordinates: the point the Data Hub is asked about
+  function siteLL() {
+    const sg = S.sg; if (!sg) return null; const x = sg.x0 + (sg.W - 1) * sg.dx / 2, y = sg.y0 + (sg.H - 1) * sg.dx / 2; if (!(x > 100000 && x < 900000 && y > 6000000 && y < 9000000)) return null;
+    const zone = S.epsg >= 28348 && S.epsg <= 28358 ? S.epsg - 28300 : S.epsg >= 7846 && S.epsg <= 7859 ? S.epsg - 7800 : +S.zone, ll = Core.tmInv(x, y, zone); return llOk(ll[0], ll[1]) ? ll : null;
+  }
+  function locNow() {   // the place: typed in, else the middle of the surface, else where the table in use is from, else Brisbane CBD
+    if (S.loc) return { lat: S.loc.lat, lon: S.loc.lon, from: 'typed' }; const ll = siteLL(); if (ll) return { lat: +ll[0].toFixed(5), lon: +ll[1].toFixed(5), from: 'surface' };
+    if (!S.ifd.builtIn && S.ifd.lat != null && S.ifd.lon != null && llOk(S.ifd.lat, S.ifd.lon)) return { lat: S.ifd.lat, lon: S.ifd.lon, from: 'ifd' }; return { lat: BNE_LL[0], lon: BNE_LL[1], from: 'bne' };
+  }
+  function hubUse(name, quiet) {   // one of the Data Hub's tables becomes the IFD table the storms are built from
+    const H = S.hub; if (!H) return; const t = H.tables.find(x => x.name === name) || H.tables[0]; S.hubSel = t.name; setIfd(Core.arrIfdTable(t, H.lat, H.lon), 'ARR Data Hub – ' + t.name, true);
+    if (!quiet) setStatus('Using ' + t.name + ' from the ARR Data Hub (1 hour, 1% AEP: ' + fN(Core.arrIfdAt(t, 60, 1), 1) + ' mm). The storm events now use it.');
+  }
+  function setHub(T, name, lat, lon, url) {
+    S.hub = { tables: T, name, url: url || '', lat: T[0].lat != null ? T[0].lat : lat, lon: T[0].lon != null ? T[0].lon : lon }; S.pane = 'rain'; hubUse(T[0].name, true); const t = T[0], H = S.hub;
+    setStatus(name + ': ' + T.length + ' IFD table' + (T.length > 1 ? 's' : '') + (H.lat != null ? ' at ' + fLL(H.lat) + ', ' + fLL(H.lon) : '') + '. Using ' + t.name + ' (1 hour, 1% AEP: ' + fN(Core.arrIfdAt(t, 60, 1), 1) + ' mm)' + (T.length > 1 ? '; the others are in the list under Rainfall.' : '.') + ' Check which table the council or the job asks for.');
+  }
+  async function hubFetch() {
+    const L = locNow(); if (!llOk(L.lat, L.lon)) { setStatus('Type the latitude (-9 to -44, south is negative) and the longitude (110 to 155) of the place in decimal degrees.', 'warn'); return; }
+    const url = Core.arrIfdUrl(L.lat, L.lon); let txt = null; try { txt = sessionStorage.getItem('griddy.arrifd:' + url); } catch (e) { /* no storage here */ }
+    S.hubErr = null;
+    if (!txt) {
+      busy('Asking the ARR Data Hub for the IFD tables at ' + fLL(L.lat) + ', ' + fLL(L.lon) + '…'); await tickUI();
+      try { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000); let r; try { r = await fetch(url, { signal: ac.signal }); } finally { clearTimeout(to); } if (!r.ok) throw new Error('it answered ' + r.status); txt = await r.text(); }
+      catch (e) { busy(''); S.hubErr = { url, lat: L.lat, lon: L.lon, why: e && e.name === 'AbortError' ? 'no answer in 45 seconds' : navigator.onLine === false ? 'there is no internet connection' : (e && /^it answered/.test(e.message) ? e.message : 'the browser could not get an answer from it') };
+        setStatus('The ARR Data Hub could not be reached from this page (' + S.hubErr.why + '). Open its results in a new tab instead, save them and import the file: see under Rainfall.', 'warn'); S.pane = 'rain'; uiAll(); return; }
+      busy('');
+    }
+    const T = Core.arrIfdTables(txt);
+    if (!T.length) { S.hubErr = { url, lat: L.lat, lon: L.lon, why: 'it answered, but with no IFD table for that place' }; setStatus('The ARR Data Hub answered, but there was no IFD table in what it sent for ' + fLL(L.lat) + ', ' + fLL(L.lon) + '. Check the place is on land in Australia.', 'warn'); S.pane = 'rain'; uiAll(); return; }
+    try { sessionStorage.setItem('griddy.arrifd:' + url, txt); } catch (e) { /* no storage here */ }
+    setHub(T, 'ARR Data Hub', L.lat, L.lon, url);
+  }
   function loadDemo() { const d = Core.demoSite(); S.surfaces = []; S.net = null; setSurface(d.grid, 'Demonstration catchment'); setNetwork(d.net, 'Demonstration network'); selectEvent(Math.min(1, S.events.length - 1)); setStatus('Demonstration catchment loaded: press Run to start the storm.'); }
 
   /* ================================================================ import */
@@ -150,7 +186,9 @@
     if (ext === 'asc' || /^\s*ncols\s/i.test(head)) return setSurface(Core.surfAsciiGrid(txt), name);
     if (ext === 'dxf') return setSurface(Core.surfDxfFaces(txt), name);
     if (ext === 'xml' || /<LandXML/i.test(head)) { let did = false; if (/<Surface\b/.test(txt) && hint !== 'net') { setSurface(Core.surfLandXml(txt), name, true); did = true; } if (/<PipeNetwork/.test(txt)) { setNetwork(Core.parseLandXmlPipes(txt), name); did = true; } if (!did) throw new Error('no surface or pipe network was found in that LandXML'); return; }
-    if (h0[0] === '{') { let obj; try { obj = JSON.parse(txt); } catch (e) { throw new Error('not a readable project file'); } return setProject(Core.parseProject(obj), name, hint); }
+    if (h0[0] === '{') { let obj; try { obj = JSON.parse(txt); } catch (e) { throw new Error('not a readable project file'); } const T = hint !== 'surface' && hint !== 'net' && obj && obj.layers ? Core.arrIfdTables(obj) : []; if (T.length) return setHub(T, name);
+      if (obj && obj.layers && obj.datahub_version) throw new Error('that ARR Data Hub file has no IFD tables in it: tick “Default IFD Depths” on the Data Hub'); return setProject(Core.parseProject(obj), name, hint); }
+    if (hint !== 'surface' && hint !== 'net') { const T = Core.arrIfdTables(txt); if (T.length) return setHub(T, name); }
     if (/EventID\s*,\s*Duration\s*,\s*TimeStep/i.test(head)) { const P = Core.parseArrPatterns(txt); if (!P.length) throw new Error('no temporal patterns were found'); S.arr = P; S.arrName = name; setStatus(name + ': ' + P.length + ' ARR temporal patterns (' + (P[0].region || 'region not named') + '). Pick one under Pattern for a storm event.'); S.pane = 'rain'; return uiAll(); }
     if (hint !== 'surface' && /\d\s*%|AEP|\bEY\b/i.test(head)) { const r = Core.ifdParse(txt); if (!r.err) return setIfd(r, name); if (hint === 'ifd') throw new Error(r.err); }
     const rows = h0.split(/\r?\n/).filter(l => /^\s*[-+]?\d/.test(l)).slice(0, 5), nc = rows.length ? Math.min(...rows.map(l => l.trim().split(/[\s,;]+/).length)) : 0;
@@ -163,7 +201,7 @@
     const what = []; S.surfaces = p.surfaces; if (p.epsg) S.zone = p.epsg >= 7846 && p.epsg <= 7859 ? p.epsg - 7800 : S.zone;
     if (p.surfaces.length && hint !== 'net') { const g = p.surfaces[0]; if (!g.epsg && p.epsg) g.epsg = p.epsg; setSurface(g, name + ' – ' + g.name, true); what.push(p.surfaces.length > 1 ? p.surfaces.length + ' surfaces (using ' + g.name + ')' : 'the surface'); }
     if (p.net) { setNetwork(p.net, name); what.push(p.net.pits.length + ' pits and ' + p.net.pipes.length + ' pipes'); }
-    if (p.ifd && hint !== 'net') { setIfd(p.ifd, name + (p.address ? ' (' + p.address + ')' : '')); what.push('the site IFD table'); }
+    if (p.ifd && hint !== 'net') { setIfd(p.ifd, (p.ifd.hub && p.ifd.hub.table ? 'ARR Data Hub – ' + p.ifd.hub.table + ', from ' : '') + name + (p.address ? ' (' + p.address + ')' : '')); what.push('the site IFD table'); }
     if (!what.length) throw new Error('no surface, pit and pipe network or IFD table was found in that project' + (p.app ? ' (' + p.app + ')' : ''));
     const none = S.netPrep && !S.netPrep.pits.some(q => q.cell >= 0); setStatus(name + (p.app ? ' (' + p.app + ')' : '') + ': read ' + what.join(', ') + '.' + (none ? ' None of the pits is on the surface: check that both use the same coordinates.' : '') + (!S.sg ? ' Import a surface as well: this project does not hold one.' : ''), none || !S.sg ? 'warn' : ''); uiAll();
   }
@@ -185,7 +223,7 @@
   const evName = e => (e.name + '_' + e.sub.split(' · ')[0]).replace(/[^A-Za-z0-9.]+/g, '_').replace(/^_|_$/g, '');
   function exportAsc() { const e = cur(), r = e && e.res, sg = S.sg; if (!r || !r.maxH) return setStatus('Run the storm first: there is no maximum depth to export yet.', 'warn'); const L = ['ncols ' + sg.W, 'nrows ' + sg.H, 'xllcorner ' + (sg.x0 - sg.dx / 2), 'yllcorner ' + (sg.y0 - sg.dx / 2), 'cellsize ' + sg.dx, 'NODATA_value -9999'];
     for (let j = sg.H - 1; j >= 0; j--) { const row = []; for (let i = 0; i < sg.W; i++) { const k = j * sg.W + i; row.push(sg.act[k] ? r.maxH[k].toFixed(3) : '-9999'); } L.push(row.join(' ')); } download(new Blob([L.join('\n') + '\n'], { type: 'text/plain' }), baseName() + '_' + evName(e) + '_max_depth_' + TAG + '.asc'); setStatus('Maximum depth grid saved (ESRI ASCII grid, metres, same coordinates as the surface). The version and iteration are in the file name: this format has no place for a note.'); }
-  function exportCsv() { const e = cur(), r = e && e.res; if (!r || !r.stats) return setStatus('Run the storm first: there are no results to export yet.', 'warn'); const s = r.stats, q = v => '"' + String(v).replace(/"/g, '""') + '"', L = [['Griddy results'], ['Version', VERSION], ['Iteration', ITER], ['Exported', new Date().toLocaleString('en-AU')], [], ['Surface', S.srcName], ['Storm', e.name + ', ' + e.sub], ['Simulation grid (m)', S.sg.dx], ['Cells', S.sg.nAct], [], ['Volume balance', 'm3'], ['Rain', s.rain.toFixed(1)], ['Losses', s.loss.toFixed(1)], ['On the surface at the end', s.store.toFixed(1)], ['Left at the edges', s.out.toFixed(1)], ['Into pits', s.cap.toFixed(1)], ['Back up at pits', s.sur.toFixed(1)], ['Out of outlets onto the surface', s.toSurf.toFixed(1)], ['Out of the model through the network', s.left.toFixed(1)], ['Balance error', s.err.toFixed(3)], [], ['Peak depth (m)', peakOf(r.maxH).toFixed(3)], ['Peak speed (m/s)', peakOf(r.maxV).toFixed(2)]];
+  function exportCsv() { const e = cur(), r = e && e.res; if (!r || !r.stats) return setStatus('Run the storm first: there are no results to export yet.', 'warn'); const s = r.stats, q = v => '"' + String(v).replace(/"/g, '""') + '"', L = [['Griddy results'], ['Version', VERSION], ['Iteration', ITER], ['Exported', new Date().toLocaleString('en-AU')], [], ['Surface', S.srcName], ['Storm', e.name + ', ' + e.sub], e.kind === 'ifd' ? ['Rainfall table', ifdLabel() + (!S.ifd.builtIn && S.ifd.lat != null ? ' (' + S.ifd.lat + ', ' + S.ifd.lon + ')' : '')] : ['Rainfall table', 'the storm file'], ['Simulation grid (m)', S.sg.dx], ['Cells', S.sg.nAct], [], ['Volume balance', 'm3'], ['Rain', s.rain.toFixed(1)], ['Losses', s.loss.toFixed(1)], ['On the surface at the end', s.store.toFixed(1)], ['Left at the edges', s.out.toFixed(1)], ['Into pits', s.cap.toFixed(1)], ['Back up at pits', s.sur.toFixed(1)], ['Out of outlets onto the surface', s.toSurf.toFixed(1)], ['Out of the model through the network', s.left.toFixed(1)], ['Balance error', s.err.toFixed(3)], [], ['Peak depth (m)', peakOf(r.maxH).toFixed(3)], ['Peak speed (m/s)', peakOf(r.maxV).toFixed(2)]];
     const np = S.netPrep, pk = r.peaks; if (np && pk) { L.push([], ['Pit', 'Type', 'Surface level (m)', 'Peak inflow (L/s)', 'Volume in (m3)', 'Peak surcharge (L/s)', 'Volume surcharged (m3)']); np.pits.forEach((p, i) => L.push([p.name, p.type, p.zs === p.zs ? p.zs.toFixed(3) : '', (pk.pkCap[i] * 1000).toFixed(1), pk.vCap[i].toFixed(1), (pk.pkSur[i] * 1000).toFixed(1), pk.vSur[i].toFixed(1)]));
       L.push([], ['Pipe', 'Diameter (mm)', 'Length (m)', 'Grade (%)', 'Full-bore capacity at grade (L/s)', 'Peak flow (L/s)']); np.pipes.forEach((p, k) => L.push([np.pits[p.us].name + ' to ' + np.pits[p.ds].name, p.dia, p.L.toFixed(1), (p.S * 100).toFixed(2), (p.Qfull * 1000).toFixed(1), (pk.pkPipe[k] * 1000).toFixed(1)])); }
     download(new Blob([L.map(r2 => r2.map(q).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }), baseName() + '_' + evName(e) + '_results_' + TAG + '.csv'); setStatus('Results saved as a CSV file, with the version and iteration at the top.'); }
@@ -316,9 +354,19 @@
       b.append(sub('Pits'), t1, sub('Pipes'), t2, el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the network', onclick: () => { S.net = null; S.netName = ''; clearResults('The network was removed'); prepNetwork(); uiAll(); } })));
     },
     rain(b) {
-      const ifd = S.ifd; b.append(sub('Design rainfall'), kv([['IFD table', ifd.builtIn ? 'Brisbane CBD – BoM 2016 IFD (built in)' : S.ifdName], ['Durations', Core.durLabel(ifd.durs[0]) + ' to ' + Core.durLabel(ifd.durs[ifd.durs.length - 1])], S.arr.length ? ['ARR patterns', S.arr.length + ' from ' + S.arrName] : null]),
-        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Import IFD table', title: 'The CSV from the BoM design rainfall page or the ARR Data Hub, for another site', onclick: () => pickFiles('ifd') }), el('button', { type: 'button', class: 'btn small', text: 'Import ARR patterns', title: 'The …_Increments.csv temporal patterns file from the ARR Data Hub', onclick: () => pickFiles('rain') }), el('button', { type: 'button', class: 'btn small', text: 'Import a storm', title: 'A recorded or custom storm: CSV of time and rainfall depth (mm) or intensity (mm/h)', onclick: () => pickFiles('rain') }),
+      const ifd = S.ifd; b.append(sub('Design rainfall'), kv([['IFD table', ifdLabel()], !ifd.builtIn && ifd.lat != null && ifd.lon != null ? ['Place', fLL(ifd.lat) + ', ' + fLL(ifd.lon)] : null, ['Durations', Core.durLabel(ifd.durs[0]) + ' to ' + Core.durLabel(ifd.durs[ifd.durs.length - 1])], S.arr.length ? ['ARR patterns', S.arr.length + ' from ' + S.arrName] : null]),
+        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Import IFD table', title: 'The CSV from the BoM design rainfall page, or the results saved from the ARR Data Hub (.txt or .json), for another site', onclick: () => pickFiles('ifd') }), el('button', { type: 'button', class: 'btn small', text: 'Import ARR patterns', title: 'The …_Increments.csv temporal patterns file from the ARR Data Hub', onclick: () => pickFiles('rain') }), el('button', { type: 'button', class: 'btn small', text: 'Import a storm', title: 'A recorded or custom storm: CSV of time and rainfall depth (mm) or intensity (mm/h)', onclick: () => pickFiles('rain') }),
           !ifd.builtIn ? el('button', { type: 'button', class: 'btn small', text: 'Back to Brisbane', onclick: () => setIfd(Core.BRIS_IFD, 'Brisbane CBD') }) : null]));
+      {   // the IFD tables for a place, straight from the ARR Data Hub
+        const L = locNow(), H = S.hub, setLoc = (k, v) => { const c = locNow(); S.loc = { lat: c.lat, lon: c.lon }; S.loc[k] = v; uiPane(); };
+        b.append(sub('IFD for a location'), el('div', { class: 'grid' }, [field('Latitude', num(L.lat, { id: 'hubLat', min: -44.5, max: -9, step: 0.0001, title: 'Decimal degrees: south is negative' }, v => setLoc('lat', v))), field('Longitude', num(L.lon, { id: 'hubLon', min: 110, max: 155, step: 0.0001, title: 'Decimal degrees' }, v => setLoc('lon', v)))]),
+          el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small primary', id: 'hubGet', text: 'Get the IFD from the ARR Data Hub', title: 'Asks the ARR Data Hub (data.arr-software.org) for the IFD depth tables at this place. Needs an internet connection.', onclick: hubFetch }),
+            S.loc && siteLL() ? el('button', { type: 'button', class: 'btn small', text: 'Use the surface', title: 'Go back to the middle of the surface', onclick: () => { S.loc = null; uiPane(); } }) : null]));
+        if (H) { b.append(field('Data Hub table · 1 hour, 1% AEP depth', select(H.tables.map(t => [t.name, t.name + ' – ' + fN(Core.arrIfdAt(t, 60, 1), 1) + ' mm']), S.hubSel, v => { hubUse(v); uiAll(); }, { id: 'hubSel', title: 'Each table with its 1 hour, 1% AEP depth' }), true));
+          const t = H.tables.find(x => x.name === S.hubSel); if (t) b.append(el('p', { class: 'hint', id: 'hubNote', text: Core.arrIfdNote(t) + '. The Data Hub tables start at 5 minutes. Check which table the council or the job asks for.' })); }
+        else b.append(el('p', { class: 'hint', text: (L.from === 'surface' ? 'The middle of the surface.' : L.from === 'typed' ? 'The place you typed in.' : L.from === 'ifd' ? 'Where the IFD table in use is from.' : 'Brisbane CBD, until a surface in MGA coordinates is loaded or you type a place (decimal degrees, south is negative).') + ' The Data Hub gives its default table for the place and each dataset behind it (BoM 2016, and QRA SEQ 2025 in south-east Queensland): you choose which to use.' }));
+        if (S.hubErr) b.append(el('div', { class: 'note', id: 'hubErr' }, ['The Data Hub could not be reached from this page (' + S.hubErr.why + '). ', el('a', { href: S.hubErr.url, target: '_blank', rel: 'noopener', style: 'color:inherit;font-weight:600', text: 'Open its IFD results in a new tab ↗' }), ', save that page as a text file (Ctrl + S), then press Import IFD table: every table in it is read.']));
+      }
       b.append(sub('Storm events'));
       S.events.forEach((e, i) => b.append(el('div', { class: 'evRow' + (i === S.cur ? ' on' : ''), onclick: () => selectEvent(i) }, [el('span', { class: 'n', text: String(i + 1) }), el('span', { class: 't' }, [el('b', { text: e.name }), el('small', { text: e.sub + (e.res && e.res.status === 'done' ? ' · simulated' : '') })]), S.events.length > 1 ? el('button', { type: 'button', class: 'x', title: 'Remove this storm event', text: '×', onclick: ev => { ev.stopPropagation(); if (RUN.ev === e) stopRun(true); S.events.splice(i, 1); S.cur = Math.min(S.cur, S.events.length - 1); DISP.dirty = true; uiAll(); } }) : null])));
       b.append(el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: '+ Add a storm event', onclick: addEventClick })));
@@ -382,16 +430,16 @@
     about(b) {
       const a = el('div', { class: 'about' }); b.append(a);
       a.innerHTML = '<div class="abHd"><span class="gwMark">' + $('wsBrand').querySelector('.gwMark').innerHTML + '</span><b>GRID<i>DY</i></b></div>'
-        + '<p>Griddy ' + VERSION + ', iteration ' + ITER + '. Rain on a grid, in the browser: nothing is uploaded, and it works offline (only the aerial photo needs a connection).</p>'
+        + '<p>Griddy ' + VERSION + ', iteration ' + ITER + '. Rain on a grid, in the browser: nothing is uploaded, and it works offline (only the aerial photo and the IFD look-up need a connection).</p>'
         + '<div class="wsSub">How it works</div><ul><li><b>Surface flow.</b> The surface is cut into square cells. Each time step moves water between neighbouring cells with the local inertial form of the shallow water equations (Bates et al. 2010; de Almeida et al. 2012), with Manning friction and a time step that shortens as the water deepens. Volume is conserved, and the balance is reported under Results.</li>'
-        + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share.</li>'
+        + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share. Under Rainfall, <i>Get the IFD from the ARR Data Hub</i> asks the Data Hub for the IFD depth tables at the middle of the surface (or a latitude and longitude you type): its default table for the place on the 2030 and 1961–1990 baselines, and each dataset behind it. You choose which the storms use; the results file records it.</li>'
         + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet.</li>'
         + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored.</li>'
         + '<li><b>Heat maps.</b> Plan maps of depth, velocity or depth × velocity at the critical times of the storm (peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, end of the rain, end of the run) and the maximum over the storm, in colour bands whose limits you can set.</li>'
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no buildings, kerbs or walls beyond what the surface itself shows. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
         + '<div class="wsSub">Keys and mouse</div><p><kbd>Space</kbd> run, pause or play &nbsp; <kbd>F</kbd> fit &nbsp; <kbd>V</kbd> plan or 3D &nbsp; <kbd>1</kbd>–<kbd>9</kbd> storm event &nbsp; <kbd>M</kbd> maximum &nbsp; <kbd>H</kbd> heat maps<br>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. Two fingers pan and pinch on a touch screen. Click the map to plot the depth at a point.</p>'
-        + '<div class="wsSub">Data</div><p>Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
+        + '<div class="wsSub">Data</div><p>Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. IFD tables for other places: ARR Data Hub (data.arr-software.org); BoM IFD (2016) © Commonwealth of Australia (Bureau of Meteorology), CC BY 4.0; the enveloped and rebaselined tables are the Data Hub’s adaptations, not endorsed by the Bureau. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
         + '<p style="color:#9a9a9a">Created by James Blyth using Claude.</p>';
     }
   };
@@ -495,7 +543,7 @@
   /* ================================================================ menus */
   let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
   const MENUS = {
-    file: () => [['Import a surface or project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
+    file: () => [['Import a surface or project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], ['Get the IFD for a location…', 'ARR Data Hub', () => { openPaneForce('rain'); const i = $('hubLat'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
     view: () => [['3D', 'V', () => viewClick('3d')], ['Plan', 'V', () => viewClick('plan')], ['Heat maps at the critical times', 'H', () => viewClick('maps')], ['Fit the surface', 'F', () => viewClick('fit')], ['North up', '', () => viewClick('north')], null, [(O.water ? '✓ ' : '') + 'Water', '', () => viewClick('water')], [(O.flow ? '✓ ' : '') + 'Flow tracers', '', () => viewClick('flow')], [(O.rain ? '✓ ' : '') + 'Falling rain', '', () => viewClick('rain')], [(O.net ? '✓ ' : '') + 'Pits and pipes', '', () => viewClick('net')], [(O.max ? '✓ ' : '') + 'Maximum over the storm', 'M', () => { O.max = !O.max; DISP.dirty = true; uiTools(); }]],
     sim: () => [['Run, pause or resume this storm', 'Space', runClick], ['Run every storm event', '', runAll], ['Clear the results of this storm', '', resetClick], ['Clear all results', '', () => { clearResults(); setStatus('All results cleared.'); uiAll(); }], null, ['Add a storm event', '', addEventClick]],
     help: () => [['How Griddy works, and its limits', '', () => openPaneForce('about')], ['Keys and mouse', '', () => openPaneForce('about')]]

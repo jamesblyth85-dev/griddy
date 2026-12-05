@@ -5,7 +5,8 @@
 Griddy rains a storm onto a ground surface and shows what the runoff does over time: it fills
 the low points, spills, and runs across the site. Add a pit and pipe network and part of the
 flow goes underground. It is a single page that runs in the browser: nothing is uploaded
-anywhere, and it works offline once loaded (only the optional aerial photo needs a connection).
+anywhere, and it works offline once loaded (only the optional aerial photo and the IFD look-up need a
+connection).
 
 **Live tool:** open `index.html` (on GitHub Pages it is the page at this folder's URL).
 Press **Try the demonstration catchment**, then **Run**, to see it working.
@@ -21,8 +22,13 @@ brand mark style.
 - **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
   pits take water from the surface, pipes carry it on up to their capacity, and it comes back
   out at the outlets.
-- **Rainfall:** Brisbane design storms are built in (BoM 2016 IFD, Brisbane CBD). Import another
-  site's IFD table, the ARR Data Hub temporal patterns, or a recorded storm as CSV.
+- **Rainfall:** Brisbane design storms are built in (BoM 2016 IFD, Brisbane CBD). For another site,
+  **Get the IFD from the ARR Data Hub** fetches the IFD depth tables at the middle of the surface
+  (or a latitude and longitude you type): the Data Hub's default table for the place on the 2030 and
+  1961-1990 baselines, and each dataset behind it (BoM 2016, and QRA SEQ 2025 in south-east
+  Queensland). You choose which one the storms use. If the Data Hub cannot be reached from the page,
+  open its results in a new tab, save them and import the file. You can also import a BoM IFD CSV,
+  the ARR Data Hub temporal patterns, or a recorded storm as CSV.
 - **Storm events:** keep several, each with its own results, and toggle between them.
 - **3D and plan views:** depth, velocity, water level and ARR flood hazard, at a time or as the
   maximum over the storm; flow tracers, falling rain, a time slider, and the depth over time at
@@ -56,12 +62,15 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 3    # writes ../index.html, stamped with the iteration number given
+python3 build.py 4    # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
 
 Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD.
+IFD tables for other places: ARR Data Hub (data.arr-software.org). BoM IFD (2016) © Commonwealth of
+Australia (Bureau of Meteorology), CC BY 4.0. The enveloped and rebaselined tables are the Data Hub's
+adaptations and are not endorsed by the Bureau.
 Aerial imagery, when used: © State of Queensland (Department of Resources), CC BY.
 
 ---
