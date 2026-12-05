@@ -79,7 +79,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 6    # writes ../index.html, stamped with the iteration number given
+python3 build.py 7    # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

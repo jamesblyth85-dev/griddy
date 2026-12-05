@@ -254,7 +254,8 @@
   function endDraw() { if (!DRAW.on) return; DRAW.on = false; DRAW.pts = []; DRAW.hover = null; document.body.classList.remove('drawing'); $('drawBar').hidden = true; drawBarFit(); }
   const screenOf = en => { const q = View.worldXY(en[0], en[1]), z = View.groundAt(q[0], q[1]); return View.projectRaw(q[0], q[1], View.wz((z == null ? S.sg.zmin : z) + 0.25)); };
   function drawClick(x, y) {
-    const p = View.pickXY(x, y); if (!p) return setStatus('Click on the ground: that point is off the area that was fetched. Use Wider area if the catchment runs past the edge.', 'warn'); const en = View.sceneToMap(p[0], p[1]), n = DRAW.pts.length, r = $('gl').getBoundingClientRect();
+    let p = View.pickXY(x, y), off = false; if (!p) { p = View.pickPlane(x, y); off = true; } if (!p) return setStatus('Click on the map to add a point.', 'warn'); const w = S.site.win, en0 = View.sceneToMap(p[0], p[1]), en = [clamp(en0[0], w[0], w[2]), clamp(en0[1], w[1], w[3])], n = DRAW.pts.length, r = $('gl').getBoundingClientRect();
+    if (off && (en[0] !== en0[0] || en[1] !== en0[1])) setStatus('That point is past the edge of what was fetched, so it has been put on the edge. Use Wider area if the catchment runs further.', 'warn');
     if (n) { const a = screenOf(DRAW.pts[n - 1]); if (a && Math.hypot(a[0] - (x - r.left), a[1] - (y - r.top)) < 6) return; }
     if (n >= 3) { const a = screenOf(DRAW.pts[0]); if (a && Math.hypot(a[0] - (x - r.left), a[1] - (y - r.top)) < 13) return finishDraw(); }
     DRAW.pts.push(en); drawHintSet(); labelsDirty = true;

@@ -86,9 +86,12 @@ function GriddyView(canvas, Core) {
     const Wt = V.water = { n: m, hsArr: new Float32Array(N * 2), vao: gl.createVertexArray() }; Wt.hs = buf(Wt.hsArr, gl.DYNAMIC_DRAW); gl.bindVertexArray(Wt.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, T.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, Wt.hs); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
     Wt.idx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, Wt.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, m), gl.STATIC_DRAW);
-    // the sides of the block, where the surface reaches the edge of the grid
+    // the sides of the block, where the surface ends
     const F = [], sc = [0.2, 0.19, 0.18, 1], side = (k1, k2, nx, ny) => { if (!act[k1] || !act[k2]) return; const p = k => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]], a = p(k1), b = p(k2), q = (x, y, z) => F.push(x, y, z, nx, ny, 0, sc[0], sc[1], sc[2], 1); q(a[0], a[1], a[2]); q(b[0], b[1], b[2]); q(b[0], b[1], V.zBase); q(a[0], a[1], a[2]); q(b[0], b[1], V.zBase); q(a[0], a[1], V.zBase); };
-    for (let i = 0; i < W - 1; i++) { side(i, i + 1, 0, -1); side((H - 1) * W + i, (H - 1) * W + i + 1, 0, 1); } for (let j = 0; j < H - 1; j++) { side(j * W, (j + 1) * W, -1, 0); side(j * W + W - 1, (j + 1) * W + W - 1, 1, 0); }
+    // (every edge of the surface gets a side, so an area trimmed to a polygon stands on its own block and not on a few odd walls)
+    const full = (i, j) => i >= 0 && j >= 0 && i < W - 1 && j < H - 1 && act[j * W + i] && act[j * W + i + 1] && act[(j + 1) * W + i] && act[(j + 1) * W + i + 1];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W - 1; i++) { const up = full(i, j), dn = full(i, j - 1); if (up !== dn) side(j * W + i, j * W + i + 1, 0, up ? -1 : 1); }
+    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W; i++) { const rt = full(i, j), lf = full(i - 1, j); if (rt !== lf) side(j * W + i, (j + 1) * W + i, rt ? -1 : 1, 0); }
     V.skirt = flatMesh(new Float32Array(F));
     gl.bindVertexArray(null); P.n = 0; fit(); V.dirty = true;
   }
@@ -181,6 +184,8 @@ function GriddyView(canvas, Core) {
     return -1;
   }
   // the ground point under the pointer, in scene metres [x, y] (or null off the surface): for drawing on the map
+  // where a ray through the screen point meets the level plane through the middle of the ground: for a point that is not over the surface
+  function pickPlane(cx, cy) { const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return null; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1), dz = b[2] - a[2]; if (Math.abs(dz) < 1e-9) return null; const t = (wz((sg.zmin + sg.zmax) / 2) - a[2]) / dz; return t > 0 && isFinite(t) ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : null; }
   function pickXY(cx, cy) {
     const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return null; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1);
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), n = Math.min(6000, Math.ceil(len / (sg.dx * 0.5))), W = sg.W, H = sg.H;
@@ -221,5 +226,5 @@ function GriddyView(canvas, Core) {
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }
