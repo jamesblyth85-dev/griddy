@@ -406,7 +406,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 7 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 8 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <input type="file" id="fileIn" multiple hidden>
 <script>
@@ -1070,8 +1070,8 @@ function GriddyView(canvas, Core) {
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
-      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), l1 = lv * (1.0 - smoothstep(0.0, 1.1, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
-        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0) : vec3(0.1), max(l1 * 0.3 * dense, l5 * 0.55 * dense5) * uCon); }
+      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, l1 = lv * (1.0 - smoothstep(0.0, 1.1 + 0.6 * ae, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7 + 0.7 * ae, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
+        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0, 0.98, 0.9) : vec3(0.1), max(l1 * (0.3 + 0.32 * ae) * dense, l5 * (0.55 + 0.37 * ae) * dense5) * uCon); }   /* (on the aerial the lines are wider and stronger, or they are lost in the picture) */
       o = vec4(c, 1.0); }`);
   const pWat = prog(`layout(location=0) in vec3 aPos; layout(location=2) in vec2 aHS; uniform mat4 uMVP; uniform float uEx, uZ0, uBias; out float vH; out float vS; out vec3 vW;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z + aHS.x - uZ0) * uEx + uBias); vH = aHS.x; vS = aHS.y; vW = p; gl_Position = uMVP * vec4(p, 1.0); }`,
@@ -1599,7 +1599,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 7;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 8;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';

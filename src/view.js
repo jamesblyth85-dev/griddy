@@ -38,8 +38,8 @@ function GriddyView(canvas, Core) {
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
-      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), l1 = lv * (1.0 - smoothstep(0.0, 1.1, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
-        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0) : vec3(0.1), max(l1 * 0.3 * dense, l5 * 0.55 * dense5) * uCon); }
+      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, l1 = lv * (1.0 - smoothstep(0.0, 1.1 + 0.6 * ae, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7 + 0.7 * ae, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
+        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0, 0.98, 0.9) : vec3(0.1), max(l1 * (0.3 + 0.32 * ae) * dense, l5 * (0.55 + 0.37 * ae) * dense5) * uCon); }   /* (on the aerial the lines are wider and stronger, or they are lost in the picture) */
       o = vec4(c, 1.0); }`);
   const pWat = prog(`layout(location=0) in vec3 aPos; layout(location=2) in vec2 aHS; uniform mat4 uMVP; uniform float uEx, uZ0, uBias; out float vH; out float vS; out vec3 vW;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z + aHS.x - uZ0) * uEx + uBias); vH = aHS.x; vS = aHS.y; vW = p; gl_Position = uMVP * vec4(p, 1.0); }`,
