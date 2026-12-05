@@ -186,6 +186,36 @@ canvas#gl.drag{cursor:grabbing}
 #hero h1{margin:0;font-size:24px;letter-spacing:.02em}
 #hero .hLead{margin:4px 0 0;font-size:14px;color:#c8c8c8;line-height:1.45}
 #hero .hDrop{margin:12px 0 0;font-size:12.5px;color:var(--t2);text-align:center}
+#hero .hBox{position:relative}
+#heroX{position:absolute;top:8px;right:8px;width:30px;height:30px}
+#heroX svg{width:16px;height:16px}
+.hSearch{position:relative;display:flex;gap:8px;margin:0 0 6px}
+.hSearch .ic{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--t2);pointer-events:none}
+.hSearch .ic svg{width:20px;height:20px}
+#addr{flex:1;min-width:0;height:42px;font-size:16px;padding:6px 16px 6px 44px;border:2px solid #bdbdbd;border-radius:21px;background:#121212;color:var(--t0);outline:none}
+#addr:focus{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.12)}
+#go{height:42px;padding:0 24px;font-size:15px;font-weight:700;border-radius:21px;border:0;background:#fff;color:#000;cursor:pointer}
+#go:disabled{opacity:.5;cursor:wait}
+.sugg{position:absolute;left:0;right:70px;top:100%;margin-top:4px;background:var(--c2);border:1px solid var(--c4);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:30;overflow:hidden}
+.sugg .sg{padding:8px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid var(--c3);color:var(--t0)}
+.sugg .sg:last-child{border-bottom:0}
+.sugg .sg:hover,.sugg .sg.on{background:var(--c4)}
+#hSearchMsg{font-size:13px;color:var(--t1);min-height:18px;margin:0 4px 8px;line-height:1.4}
+#hSearchMsg.err{color:var(--err)}
+#choices{display:flex;flex-direction:column;gap:5px;margin:0 0 10px}
+#choices .choice{background:var(--c3);color:var(--t0);border:1px solid var(--c5);border-radius:6px;padding:8px 12px;text-align:left;cursor:pointer;font-size:14px}
+#choices .choice:hover{background:var(--c4)}
+.hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
+.hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
+#vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#drawBar{position:absolute;left:0;right:0;top:0;z-index:7;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;background:#161616;border-bottom:2px solid var(--ac);padding:7px 10px 7px 14px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#drawBar .dT{font-size:13.5px;color:#fff;line-height:1.35;flex:1 1 300px;min-width:0;min-height:2.7em}
+#drawBar .dT b{color:var(--cream)}
+#drawBar .btn{height:30px;font-size:13px;padding:0 10px}
+body.drawing #hudCard,body.drawing #timeBar,body.drawing #legendBox{display:none!important}
+body.drawing canvas#gl{cursor:crosshair}
+body.drawing canvas#gl,body.drawing #vec,body.drawing #labels{top:var(--drawH,0px);bottom:0;height:calc(100% - var(--drawH,0px))}
+body.drawing #north{top:calc(var(--drawH,0px) + 12px)}
 #hudCard{position:absolute;left:10px;top:10px;z-index:6;width:250px;background:rgba(27,27,27,.9);border:1px solid #555;border-radius:8px;padding:8px 10px;pointer-events:none}
 #hudCard .hT{font-size:15px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:8px}
 #hudCard .hT .chip{font-size:10.5px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:4px;background:var(--ac);color:#fff}
@@ -327,7 +357,9 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <aside id="wsPanel"><div id="wsPanelHd"><span id="wsPanelT">Surface</span><button class="ib" type="button" id="wsPanelX" title="Close the side panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="wsTabs"></div><div id="wsPanelBd"></div></aside>
     <main id="wsCanvas">
       <canvas id="gl" tabindex="0"></canvas>
+      <svg id="vec" aria-hidden="true"></svg>
       <div id="labels"></div>
+      <div id="drawBar" hidden><span class="dT" id="drawHint"></span><button type="button" class="btn" id="drawLot" title="Rain on the lot that was searched for, and nothing else">Use the lot</button><button type="button" class="btn" id="drawAll" title="Rain on the whole area that was fetched">Use everything shown</button><button type="button" class="btn" id="drawWide" title="Fetch a wider area round the site, for a catchment that runs off the edge">Wider area</button><button type="button" class="btn" id="drawUndo" title="Take off the last point (Backspace)">Undo</button><button type="button" class="btn primary" id="drawDone" title="Close the area and trim to it (Enter, or double-click)">Finish</button></div>
       <svg id="north" viewBox="0 0 44 44" role="button" aria-label="North up"><title>Turn the view so north is up</title><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><g id="northG"><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#111">N</text></g></svg>
       <div id="hudCard" hidden><div class="hT"><span id="hudName">Storm</span><span class="chip idle" id="hudChip">READY</span></div><div class="hS" id="hudTime"></div><div class="hS" id="hudRain"></div><div class="hC"><canvas id="hudChart"></canvas></div></div>
       <div id="legendBox" hidden></div>
@@ -346,7 +378,12 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
         <div class="hBox">
-          <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Start with a surface</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Add a pit and pipe network from Sandpit and part of the flow goes underground.</p></div></div>
+          <button class="ib" type="button" id="heroX" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
+          <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="37 Glenbrae St, The Gap  (or a lot on plan)" autocomplete="off" spellcheck="false" aria-label="Search for a Queensland address or lot on plan"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
+          <div id="hSearchMsg">Finds the lot, the State's contours and the aerial photo, builds the ground from the contours, then asks you to draw the area to rain on.</div>
+          <div id="choices"></div>
+          <div class="hOr">or</div>
           <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
           <button type="button" class="stBig" id="heroDemo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/></svg><span><b>Try the demonstration catchment</b><small>A hillside with a road embankment, a culvert, three inlet pits and a basin, under a Brisbane 1% AEP storm</small></span></button>
           <p class="hDrop">or drop files anywhere on the page</p>

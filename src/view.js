@@ -33,12 +33,12 @@ function GriddyView(canvas, Core) {
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; return { p, u: n => (n in U ? U[n] : (U[n] = gl.getUniformLocation(p, n))) }; };
   const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
-    `in vec3 vN; in float vZ; in vec2 vUV; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon; out vec4 o;
+    `in vec3 vN; in float vZ; in vec2 vUV; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
     void main(){ vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
-      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), l1 = 1.0 - smoothstep(0.0, 1.1, abs(fract(f - 0.5) - 0.5) / w), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = 1.0 - smoothstep(0.0, 1.7, abs(fract(f5 - 0.5) - 0.5) / w5);
+      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), l1 = lv * (1.0 - smoothstep(0.0, 1.1, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
         float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0) : vec3(0.1), max(l1 * 0.3 * dense, l5 * 0.55 * dense5) * uCon); }
       o = vec4(c, 1.0); }`);
   const pWat = prog(`layout(location=0) in vec3 aPos; layout(location=2) in vec2 aHS; uniform mat4 uMVP; uniform float uEx, uZ0, uBias; out float vH; out float vS; out vec3 vW;
@@ -180,11 +180,23 @@ function GriddyView(canvas, Core) {
     for (let s = 0; s <= n; s++) { const t = s / n, x = a[0] + d[0] * t, y = a[1] + d[1] * t, z = a[2] + d[2] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H) continue; const k = j * W + i; if (!sg.act[k]) continue; if (z <= wz(sg.zb[k] + (V.D && V.opt.water ? V.D.h[k] : 0))) return k; }
     return -1;
   }
+  // the ground point under the pointer, in scene metres [x, y] (or null off the surface): for drawing on the map
+  function pickXY(cx, cy) {
+    const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return null; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), n = Math.min(6000, Math.ceil(len / (sg.dx * 0.5))), W = sg.W, H = sg.H;
+    const under = t => { const x = a[0] + d[0] * t, y = a[1] + d[1] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H || !sg.act[j * W + i]) return 0; return a[2] + d[2] * t <= wz(sg.zb[j * W + i]) ? 1 : 0; };
+    for (let s = 1; s <= n; s++) { if (!under(s / n)) continue; let lo = (s - 1) / n, hi = s / n; for (let k = 0; k < 8; k++) { const mid = (lo + hi) / 2; if (under(mid)) hi = mid; else lo = mid; } return [a[0] + d[0] * hi, a[1] + d[1] * hi]; }
+    return null;
+  }
+  function projectRaw(x, y, z) { const m = V.mats; if (!m) return null; const p = M4.pt(m.MVP, x, y, z); if (p[3] <= 0) return null; return [(p[0] + 1) / 2 * canvas.clientWidth, (1 - p[1]) / 2 * canvas.clientHeight]; }
+  const sceneToMap = (x, y) => { const sg = V.sg; return [x + sg.x0 + (sg.W - 1) / 2 * sg.dx, y + sg.y0 + (sg.H - 1) / 2 * sg.dx]; };
+  const groundAt = (x, y) => { const sg = V.sg, i = Math.round(x / sg.dx + (sg.W - 1) / 2), j = Math.round(y / sg.dx + (sg.H - 1) / 2); return i < 0 || j < 0 || i >= sg.W || j >= sg.H || !sg.act[j * sg.W + i] ? null : sg.zb[j * sg.W + i]; };   // ground level at a scene point, or null off the surface
   function project(x, y, z) { const m = V.mats; if (!m) return null; const p = M4.pt(m.MVP, x, y, z); if (p[3] <= 0 || Math.abs(p[0]) > 1.05 || Math.abs(p[1]) > 1.05) return null; return [(p[0] + 1) / 2 * canvas.clientWidth, (1 - p[1]) / 2 * canvas.clientHeight]; }
   const cellXYZ = k => { const sg = V.sg, i = k % sg.W, j = (k / sg.W) | 0; return [wx(i), wy(j), wz(sg.zb[k] + (V.D ? V.D.h[k] : 0))]; };
   const worldXY = (E, N) => { const sg = V.sg; return [E - (sg.x0 + (sg.W - 1) / 2 * sg.dx), N - (sg.y0 + (sg.H - 1) / 2 * sg.dx)]; };
 
-  function setAerial(bmp) { if (V.aerial) gl.deleteTexture(V.aerial); const t = V.aerial = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bmp); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); V.dirty = true; }
+  function setAerial(bmp) { if (V.aerial) gl.deleteTexture(V.aerial); const t = V.aerial = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); const cv = document.createElement('canvas'), mx = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)), k = Math.min(1, mx / Math.max(bmp.width, bmp.height)); cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k)); cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);   /* through a canvas: a picture handed over as an ImageBitmap is not flipped by UNPACK_FLIP_Y, and north has to be at the top of t */
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, cv); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); V.dirty = true; }
 
   /* ---------- drawing */
   function draw() {
@@ -209,5 +221,5 @@ function GriddyView(canvas, Core) {
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, project, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }
