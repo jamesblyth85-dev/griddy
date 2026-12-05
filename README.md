@@ -1,0 +1,69 @@
+# Griddy v1.0
+
+**Rain on a grid, in 3D: see where the runoff goes.**
+
+Griddy rains a storm onto a ground surface and shows what the runoff does over time: it fills
+the low points, spills, and runs across the site. Add a pit and pipe network and part of the
+flow goes underground. It is a single page that runs in the browser: nothing is uploaded
+anywhere, and it works offline once loaded (only the optional aerial photo needs a connection).
+
+**Live tool:** open `index.html` (on GitHub Pages it is the page at this folder's URL).
+Press **Try the demonstration catchment**, then **Run**, to see it working.
+
+Griddy shares Groundwork's workspace, so it reads as part of the same suite as Groundwork,
+Sandpit, Mosh Pit and Crosscut: the same dark palette, terracotta accent, narrow type and
+brand mark style.
+
+## What it does
+
+- **Surface:** a DEM as GeoTIFF, ESRI ASCII grid (.asc) or XYZ points; a TIN as LandXML or DXF
+  3D faces; or a Sandpit (.spt) or Groundwork project with its surface.
+- **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
+  pits take water from the surface, pipes carry it on up to their capacity, and it comes back
+  out at the outlets.
+- **Rainfall:** Brisbane design storms are built in (BoM 2016 IFD, Brisbane CBD). Import another
+  site's IFD table, the ARR Data Hub temporal patterns, or a recorded storm as CSV.
+- **Storm events:** keep several, each with its own results, and toggle between them.
+- **3D and plan views:** depth, velocity, water level and ARR flood hazard, at a time or as the
+  maximum over the storm; flow tracers, falling rain, a time slider, and the depth over time at
+  any point you click.
+- **Heat maps:** flat plan maps of depth, velocity or depth × velocity at the critical times of
+  the storm, in hard colour bands with the legend down the side, on a sheet you can save.
+- **Exports:** maximum depth grid (.asc), results (.csv), a picture of the view and the heat map
+  sheet (.png). Each carries the version and iteration.
+
+## How it works
+
+- **Surface flow:** square cells, with the local inertial form of the shallow water equations
+  (Bates et al. 2010; de Almeida et al. 2012), Manning friction and an adaptive time step.
+  Volume is conserved, and the balance is reported with the results.
+- **Losses:** initial and continuing loss on the pervious share of the surface.
+- **Pits:** weir or orifice, whichever is less, reduced by a blockage factor.
+- **Pipes:** each carries what arrives up to its full-bore Manning capacity under the head
+  available; what will not fit stays on the surface or comes back up at the pit.
+- **Hazard:** H1 to H6 by the combined curves of ARR 2019 Book 6 Chapter 7.
+
+## What it is not
+
+Griddy is for a first look at how a site behaves. It is not a design model: there is no
+hydraulic grade line through the network, no storage or travel time in the pipes, and one
+roughness and one loss setting for the whole surface. Check anything that matters in DRAINS,
+TUFLOW or HEC-RAS.
+
+## Rebuilding from source
+
+The sources are in `src/`. No libraries are used. With Python 3:
+
+```
+cd src
+python3 build.py 3    # writes ../index.html, stamped with the iteration number given
+```
+
+## Data
+
+Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD.
+Aerial imagery, when used: © State of Queensland (Department of Resources), CC BY.
+
+---
+
+Created by James Blyth using Claude.

@@ -1,0 +1,538 @@
+/* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
+(function () {
+  'use strict';
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), VERSION = 'v1.0', ITER = /*__ITERN__*/1;
+  const $ = id => document.getElementById(id);
+  const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
+  const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  const fT = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); };
+  const fN = (v, d) => v == null || !isFinite(v) ? '–' : (+v).toLocaleString('en-AU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const fVol = v => fN(v, Math.abs(v) < 10 ? 1 : 0) + ' m³', fQ = q => q >= 1 ? fN(q, 2) + ' m³/s' : fN(q * 1000, q * 1000 < 10 ? 1 : 0) + ' L/s';
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v, niceUp = (v, L) => { for (const x of L) if (x >= v * 0.999) return x; return L[L.length - 1]; };
+  const phone = window.matchMedia('(max-width:760px)');
+  const setStatus = (msg, cls) => { const s = $('status'); s.textContent = msg; s.className = cls || ''; };
+  const busy = msg => { const b = $('busy'); b.hidden = !msg; if (msg) b.textContent = msg; };
+  const tickUI = () => new Promise(r => setTimeout(r, 30));
+
+  const View = GriddyView($('gl'), Core);
+  if (!View) { $('hero').querySelector('.hLead').textContent = 'This browser cannot show the 3D view (WebGL 2 is not available). Griddy needs a current version of Chrome, Edge, Firefox or Safari.'; $('heroImport').disabled = $('heroDemo').disabled = true; return; }
+
+  /* ================================================================ state */
+  const S = {
+    src: null, srcName: '', surfaces: [], sg: null, cell: 'auto', exAuto: true, ex: 1, epsg: null, zone: 56, datum: '20',
+    net: null, netName: '', netPrep: null,
+    ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '',
+    events: [], cur: 0,
+    model: { n: 0.04, fi: 50, ilP: 10, clP: 2.5, ilI: 1, bcOpen: true, bcSlope: 1, runOn: 20, blockage: 50, ku: 1.5, outlets: 'auto' },
+    pane: 'surface', probes: [], playSecs: 28
+  };
+  const O = View.V.opt;   // what the view shows
+  const RUN = { ev: null, state: 'idle', queue: [], eng: null };
+  const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
+  const cur = () => S.events[S.cur] || null;
+  const HM = { on: false, q: 'depth', pal: 'spectrum', bands: { depth: Maps.QTY.depth.bands.slice(), vel: Maps.QTY.vel.bands.slice(), dv: Maps.QTY.dv.bands.slice() }, off: new Set(), custom: [], single: -1, shade: true, net: true, dirty: true, rects: [], data: null, np: 0 };   // the heat map sheet
+  let evSeq = 0;
+
+  /* ================================================================ storm events */
+  const PATTERNS = [['nested', 'Nested burst, peak in the middle'], ['front', 'Nested burst, peak early'], ['rear', 'Nested burst, peak late'], ['uniform', 'Uniform (constant intensity)']];
+  function refreshStorm(e) {
+    if (e.kind === 'file') { e.name = e.fileName; e.sub = Core.durLabel(Math.round(e.storm.durMin)) + ' · ' + fN(e.storm.total, 0) + ' mm'; return; }
+    const A = S.ifd.aeps; if (!A.some(a => Math.abs(a - e.aep) < 0.01)) e.aep = A.reduce((b, a) => Math.abs(Math.log(a / e.aep)) < Math.abs(Math.log(b / e.aep)) ? a : b, A[0]);
+    const arr = /^arr/.test(e.pattern) ? S.arr.find(p => p.id === e.arrId && p.dur === e.dur) : null; if (/^arr/.test(e.pattern) && !arr) e.pattern = 'nested';
+    e.storm = Core.makeStorm(S.ifd, { aep: e.aep, dur: e.dur, pattern: arr ? 'arr' : e.pattern === 'uniform' ? 'uniform' : 'nested', peak: e.pattern === 'front' ? 0.25 : e.pattern === 'rear' ? 0.75 : 0.5, uplift: e.uplift, arr });
+    e.name = Core.aepLabel(e.aep); e.sub = Core.durLabel(e.dur) + ' · ' + fN(e.storm.total, 0) + ' mm' + (e.uplift ? ' (+' + e.uplift + '%)' : '');
+  }
+  function addEvent(o) { const e = Object.assign({ id: ++evSeq, kind: 'ifd', aep: 1, dur: 30, pattern: 'nested', arrId: null, uplift: 0, res: null }, o); refreshStorm(e); S.events.push(e); return e; }
+  function selectEvent(i) { if (i < 0 || i >= S.events.length) return; S.cur = i; DISP.playing = false; const r = cur().res; DISP.live = !!(r && r.status !== 'done'); DISP.pos = r && r.frames.length ? r.frames.length - 1 : 0; DISP.dirty = true; uiAll(); }
+  function renderEvents() {
+    const box = $('evBtns'); box.textContent = '';
+    S.events.forEach((e, i) => box.append(el('button', { type: 'button', class: 'wsModeB' + (i === S.cur ? ' on' : '') + (e.res && e.res.status === 'done' ? ' done' : ''), title: e.name + ', ' + e.sub + (e.res && e.res.status === 'done' ? ' – simulated' : ''), role: 'tab', 'aria-selected': i === S.cur, onclick: () => selectEvent(i) },
+      [el('span', { class: 'mN', text: e.res && e.res.status === 'done' && i !== S.cur ? '✓' : String(i + 1) }), el('span', { class: 'mT' }, [el('b', null, [e.name, el('span', { class: 'sh', text: ' · ' + e.sub.split(' · ')[0] })]), el('small', { text: e.sub })])])));
+    const on = box.querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  const rainAt = (e, t) => { const st = e && e.storm; if (!st) return 0; const k = Math.floor(t / 60 / st.stepMin); return k >= 0 && k < st.mm.length ? st.mm[k] / st.stepMin * 60 : 0; };
+
+  /* ================================================================ the simulation engine: a Web Worker (or, where those are not allowed, the page itself in small slices) */
+  function spawnEngine(onmsg) {
+    try {
+      const url = URL.createObjectURL(new Blob(['const Core=(' + GriddyCoreFactory.toString() + ')();Core.workerMain(self);'], { type: 'text/javascript' })), w = new Worker(url); let ok = false;
+      const E = { shim: false, post: (m) => w.postMessage(m), kill: () => { w.terminate(); URL.revokeObjectURL(url); } };
+      w.onmessage = e => { ok = true; onmsg(e.data, E); }; w.onerror = () => { if (!ok && RUN.eng === E) { w.terminate(); RUN.eng = shimEngine(onmsg); if (RUN.last) { RUN.eng.post(Object.assign({}, RUN.last, { budget: 20, gap: 1 })); RUN.eng.post({ type: 'run' }); } } };
+      return E;
+    } catch (e) { return shimEngine(onmsg); }
+  }
+  function shimEngine(onmsg) { const E = { shim: true }, scope = { postMessage: m => setTimeout(() => { if (!E.dead) onmsg(m, E); }, 0), onmessage: null }; Core.workerMain(scope); E.post = m => setTimeout(() => scope.onmessage({ data: m }), 0); E.kill = () => { E.dead = true; scope.onmessage({ data: { type: 'stop' } }); }; return E; }
+  const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
+  function startRun(e, fast) {
+    if (!S.sg) return setStatus('Import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return;
+    stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor(72e6 / (6 * N)), 30, 240), outDt = niceStep(tEnd / maxF);
+    let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < 330e6) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
+    e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now() };
+    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: sg.zb, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: S.netPrep, blockage: M.blockage, ku: M.ku };
+    RUN.ev = e; RUN.state = 'running'; RUN.eng = spawnEngine(onEngine); RUN.last = { type: 'init', cfg, outDt, budget: RUN.eng.shim ? 20 : 28, gap: RUN.eng.shim ? 1 : 0, rate: fast ? 0 : tEnd / S.playSecs };
+    RUN.eng.post(RUN.last); RUN.eng.post({ type: 'run' });
+    if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus('Simulating ' + e.name + ', ' + e.sub + ' on ' + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…'); uiAll();
+  }
+  function onEngine(m, E) {
+    if (E !== RUN.eng) return; const e = RUN.ev; if (!e || !e.res) return; const r = e.res;
+    if (m.type === 'frame') { const f = { t: m.t, h: m.h, u: m.u, v: m.v, stats: m.stats, net: m.net }; r.live = f; r.t = m.t; r.stats = m.stats; if (m.k >= 0) r.frames.push(f); if (m.maxH) { r.maxH = m.maxH; r.maxV = m.maxV; r.maxDV = m.maxDV; r.maxHz = m.maxHz; r.peaks = m.peaks; r.rng = null; } if (HM.on && e === cur() && m.k >= 0 && m.k % 12 === 0) HM.dirty = true; if (e === cur() && (DISP.live || O.max)) DISP.dirty = true; uiRun(); if (S.pane === 'results' && e === cur() && m.k >= 0 && performance.now() - lastRes > 1200 && $('wsPanelBd').scrollTop < 40) { lastRes = performance.now(); uiPane(); } }
+    else if (m.type === 'done') { r.status = 'done'; r.live = null; r.wall = (performance.now() - r.wall) / 1000; RUN.eng.kill(); RUN.eng = null; RUN.ev = null; RUN.state = 'idle';
+      const s = r.stats; setStatus(e.name + ', ' + e.sub + ': done in ' + fN(r.wall, 1) + ' s (' + fN(s.steps, 0) + ' steps). Peak depth ' + fN(peakOf(r.maxH), 2) + ' m; volume balance within ' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%.');
+      if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; }
+      const nx = RUN.queue.shift(); if (nx) startRun(nx, true); uiAll(); }
+    else if (m.type === 'error') { setStatus('The simulation stopped: ' + m.msg, 'err'); stopRun(true); uiAll(); }
+  }
+  let lastRes = 0;
+  const peakOf = a => { let m = 0; if (a) for (let k = 0; k < a.length; k++) if (a[k] > m) m = a[k]; return m; };
+  function stopRun(drop) { if (RUN.eng) { RUN.eng.kill(); RUN.eng = null; } if (RUN.ev && RUN.ev.res && RUN.ev.res.status !== 'done' && drop) RUN.ev.res = null; RUN.ev = null; RUN.state = 'idle'; }
+  function pauseRun() { if (RUN.state === 'running' && RUN.eng) { RUN.eng.post({ type: 'pause' }); RUN.state = 'paused'; RUN.ev.res.status = 'paused'; uiAll(); } }
+  function resumeRun() { if (RUN.state === 'paused' && RUN.eng) { RUN.eng.post({ type: 'run' }); RUN.state = 'running'; RUN.ev.res.status = 'running'; if (RUN.ev === cur()) DISP.live = true; uiAll(); } }
+  function clearResults(why) { RUN.queue = []; stopRun(true); let had = false; for (const e of S.events) { if (e.res) had = true; e.res = null; } DISP.live = true; DISP.pos = 0; DISP.playing = false; DISP.dirty = true; if (had && why) setStatus(why + ': the results were cleared. Run the storm again.', 'warn'); }
+  function runClick() { const e = cur(); if (!e) return; if (RUN.ev === e && RUN.state === 'running') return pauseRun(); if (RUN.ev === e && RUN.state === 'paused') return resumeRun(); RUN.queue = []; startRun(e, false); }
+  function runAll() { if (!S.sg) return setStatus('Import a surface first.', 'warn'); const todo = S.events.filter(e => !(e.res && e.res.status === 'done') && e !== RUN.ev); if (!todo.length) return setStatus('Every storm event already has results.'); if (RUN.ev) RUN.queue = todo; else { RUN.queue = todo.slice(1); S.cur = S.events.indexOf(todo[0]); startRun(todo[0], true); } uiAll(); }
+
+  /* ================================================================ what is on show: the frame for the current time, as depths and colours */
+  function showFrame() {
+    const e = cur(), sg = S.sg; if (!sg) return; const r = e && e.res, N = sg.W * sg.H;
+    if (!DISP.h || DISP.h.length !== N) { DISP.h = new Float32Array(N); DISP.s = new Float32Array(N); DISP.zero = new Int16Array(N); }
+    if (!r || (!r.live && !r.frames.length)) { View.clearWater(); View.setNetState(null); View.V.rainI = 0; DISP.t = 0; DISP.stats = null; DISP.net = null; return; }
+    const h = DISP.h, s = DISP.s, zb = sg.zb, ly = O.layer; let D, fv;
+    if (r.status !== 'done' && DISP.live && r.live) { fv = r.live; DISP.t = fv.t; const H = fv.h; for (let k = 0; k < N; k++) h[k] = H[k] * 0.001; }
+    else { const n = r.frames.length, p = clamp(DISP.pos, 0, n - 1), i0 = Math.min(n - 1, Math.floor(p)), fa = r.frames[i0], fb = r.frames[Math.min(n - 1, i0 + 1)], t = p - i0, A = fa.h, B = fb.h; fv = t < 0.5 ? fa : fb; DISP.t = fa.t + (fb.t - fa.t) * t; for (let k = 0; k < N; k++) h[k] = (A[k] + (B[k] - A[k]) * t) * 0.001; }
+    DISP.stats = fv.stats; DISP.net = fv.net;
+    if (O.max && r.maxH) { const mh = r.maxH; if (ly === 'depth') for (let k = 0; k < N; k++) s[k] = mh[k]; else if (ly === 'vel') s.set(r.maxV); else if (ly === 'haz') for (let k = 0; k < N; k++) s[k] = r.maxHz[k]; else for (let k = 0; k < N; k++) s[k] = sg.act[k] ? zb[k] + mh[k] : 0; h.set(mh); D = { h, u: DISP.zero, v: DISP.zero }; }
+    else { const U = fv.u, Vv = fv.v; if (ly === 'depth') s.set(h); else if (ly === 'wse') for (let k = 0; k < N; k++) s[k] = sg.act[k] ? zb[k] + h[k] : 0; else for (let k = 0; k < N; k++) s[k] = Math.hypot(U[k], Vv[k]) * 0.001; D = { h, u: U, v: Vv }; }
+    O.range = rangeFor(r); View.setWater(h, s, D); View.setNetState(DISP.net); View.V.rainI = O.max ? 0 : rainAt(e, DISP.t);
+  }
+  const D_LIST = [0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10], V_LIST = [0.25, 0.5, 1, 1.5, 2, 3, 5, 10];
+  function rangeFor(r) {
+    const ly = O.layer, sg = S.sg; if (ly === 'wse') return [sg.zmin, sg.zmax]; if (ly === 'haz') return [0, 6]; const sel = $('rangeSel').value; if (sel !== 'auto' && +sel > 0) return [0, +sel];
+    if (!r.rng) r.rng = {}; if (r.rng[ly]) return r.rng[ly]; const src = ly === 'depth' ? r.maxH : r.maxV; let top;
+    if (src) { const v = []; for (let k = 0; k < src.length; k += 3) if (src[k] > (ly === 'depth' ? 0.02 : 0.05)) v.push(src[k]); v.sort((a, b) => a - b); top = v.length ? v[Math.floor(v.length * 0.985)] : 0.3; if (r.status === 'done') { const R = [0, niceUp(top, ly === 'depth' ? D_LIST : V_LIST)]; r.rng[ly] = R; return R; } }
+    else top = ly === 'depth' ? (r.stats ? r.stats.hmax * 0.6 : 0.3) : 1;
+    const nu = niceUp(top, ly === 'depth' ? D_LIST : V_LIST); r.hold[ly] = Math.max(r.hold[ly] || 0, nu); return [0, r.hold[ly]];
+  }
+
+  /* ================================================================ the surface, the grid and the network */
+  function setSurface(g, name, keepNet) {
+    if (!(g.n > 8)) throw new Error('that surface has no levels'); S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = [];
+    if (!keepNet && S.net && !netFits(S.net, g)) { S.net = null; S.netName = ''; }
+    rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
+  }
+  const netFits = (net, g) => net.pits.some(p => p.x >= g.x0 - g.cx && p.x <= g.x0 + g.W * g.cx && p.y >= g.y0 - g.cy && p.y <= g.y0 + g.H * g.cy);
+  // the cell size Griddy picks: the finest that keeps a storm to a watchable run time (smaller cells also need shorter time steps)
+  function autoDx(g) { const k = phone.matches ? 0.5 : 1, wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy); for (const c of [0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50, 100]) { if (c < src * 0.999) continue; if ((wid / c) * (hei / c) <= Math.min(120000, 30000 * c) * k) return c; } return Core.niceCell(Math.sqrt(wid * hei / (120000 * k))); }
+  function rebuildGrid() {
+    clearResults('The grid changed'); const g = S.src; if (!g) return; let dx = S.cell === 'auto' ? autoDx(g) : +S.cell;
+    while ((g.W * g.cx / dx) * (g.H * g.cy / dx) > 450000) dx = Core.niceCell(dx * 1.5);
+    S.sg = Core.makeSimGrid(g, dx); const sg = S.sg, rel = Math.max(0.1, sg.zmax - sg.zmin), ext = Math.max(sg.W, sg.H) * sg.dx, ratio = rel / ext;
+    if (S.exAuto) S.ex = ratio > 0.12 ? 1 : ratio > 0.06 ? 1.5 : ratio > 0.03 ? 2 : ratio > 0.012 ? 3 : 5;
+    O.cint = niceUp(rel / 22, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]); if (S.cintSet) O.cint = S.cintSet;
+    if (O.terrain === 'aerial') O.terrain = 'clay'; View.setGrid(sg, S.ex); prepNetwork(); DISP.dirty = true; uiAll();
+  }
+  function prepNetwork() { S.netPrep = S.net && S.sg ? Core.prepNet(S.net, S.sg, { outlets: S.model.outlets }) : null; View.setNet(S.netPrep); labelsDirty = true; }
+  function setNetwork(net, name) {
+    if (!net || !net.pits.length) throw new Error('no pits found in that file'); S.net = net; S.netName = name; clearResults('The network changed'); prepNetwork();
+    const on = S.netPrep ? S.netPrep.pits.filter(p => p.cell >= 0).length : 0; setStatus(name + ': ' + net.pits.length + ' pits and ' + net.pipes.length + ' pipes' + (S.sg ? (on ? ', ' + on + ' on the surface.' : '. None of the pits is on the surface: check that both use the same coordinates.') : '. Import a surface to use it.'), S.sg && !on ? 'warn' : ''); uiAll();
+  }
+  function setIfd(ifd, name) { if (ifd !== Core.BRIS_IFD) ifd = Object.assign({}, ifd, { builtIn: false }); S.ifd = ifd; S.ifdName = name; for (const e of S.events) if (e.kind === 'ifd') { refreshStorm(e); } clearResults('The rainfall changed'); setStatus(name + ': IFD table with ' + ifd.durs.length + ' durations and ' + ifd.aeps.length + ' AEPs' + (ifd.lat ? ' at ' + ifd.lat + ', ' + ifd.lon : '') + '. The storm events now use it.'); uiAll(); }
+  function loadDemo() { const d = Core.demoSite(); S.surfaces = []; S.net = null; setSurface(d.grid, 'Demonstration catchment'); setNetwork(d.net, 'Demonstration network'); selectEvent(Math.min(1, S.events.length - 1)); setStatus('Demonstration catchment loaded: press Run to start the storm.'); }
+
+  /* ================================================================ import */
+  let importHint = null;
+  function pickFiles(hint, accept) { importHint = hint; const f = $('fileIn'); f.value = ''; f.accept = accept || ''; f.click(); }
+  async function handleFiles(list, hint) { for (const f of list) { busy('Reading ' + f.name + '…'); await tickUI(); try { await importFile(f, hint); } catch (e) { setStatus(f.name + ': ' + (e && e.message || e), 'err'); } } busy(''); }
+  async function importFile(f, hint) {
+    const name = f.name, ext = (name.split('.').pop() || '').toLowerCase();
+    if (ext === 'tif' || ext === 'tiff') return setSurface(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name);
+    if (/^(png|jpg|jpeg|pdf|dwg|nwd|zip|xlsx|docx)$/.test(ext)) throw new Error('that kind of file cannot be read here. Surfaces: GeoTIFF, .asc, .xyz, LandXML, DXF 3D faces. Networks: Sandpit or Groundwork project, LandXML. Rainfall: CSV.');
+    const txt = await f.text(), head = txt.slice(0, 6000), h0 = head.trim();
+    if (ext === 'asc' || /^\s*ncols\s/i.test(head)) return setSurface(Core.surfAsciiGrid(txt), name);
+    if (ext === 'dxf') return setSurface(Core.surfDxfFaces(txt), name);
+    if (ext === 'xml' || /<LandXML/i.test(head)) { let did = false; if (/<Surface\b/.test(txt) && hint !== 'net') { setSurface(Core.surfLandXml(txt), name, true); did = true; } if (/<PipeNetwork/.test(txt)) { setNetwork(Core.parseLandXmlPipes(txt), name); did = true; } if (!did) throw new Error('no surface or pipe network was found in that LandXML'); return; }
+    if (h0[0] === '{') { let obj; try { obj = JSON.parse(txt); } catch (e) { throw new Error('not a readable project file'); } return setProject(Core.parseProject(obj), name, hint); }
+    if (/EventID\s*,\s*Duration\s*,\s*TimeStep/i.test(head)) { const P = Core.parseArrPatterns(txt); if (!P.length) throw new Error('no temporal patterns were found'); S.arr = P; S.arrName = name; setStatus(name + ': ' + P.length + ' ARR temporal patterns (' + (P[0].region || 'region not named') + '). Pick one under Pattern for a storm event.'); S.pane = 'rain'; return uiAll(); }
+    if (hint !== 'surface' && /\d\s*%|AEP|\bEY\b/i.test(head)) { const r = Core.ifdParse(txt); if (!r.err) return setIfd(r, name); if (hint === 'ifd') throw new Error(r.err); }
+    const rows = h0.split(/\r?\n/).filter(l => /^\s*[-+]?\d/.test(l)).slice(0, 5), nc = rows.length ? Math.min(...rows.map(l => l.trim().split(/[\s,;]+/).length)) : 0;
+    if (nc >= 3 && hint !== 'rain') return setSurface(Core.surfXYZ(txt), name);
+    const hy = Core.parseHyetograph(txt); if (hy.err) throw new Error(nc ? hy.err : 'the file was not recognised as a surface, a network or rainfall');
+    const e = addEvent({ kind: 'file', fileName: name.replace(/\.[^.]+$/, ''), storm: { stepMin: hy.stepMin, mm: hy.mm, total: hy.total, durMin: hy.stepMin * hy.mm.length, peakI: Math.max(...hy.mm) / hy.stepMin * 60 } });
+    S.cur = S.events.indexOf(e); S.pane = 'rain'; setStatus(name + ': a storm of ' + fN(hy.total, 1) + ' mm over ' + Core.durLabel(Math.round(e.storm.durMin)) + ' in ' + hy.stepMin + ' min steps (read as ' + hy.kind + '). Added as a storm event.'); DISP.dirty = true; uiAll();
+  }
+  function setProject(p, name, hint) {
+    const what = []; S.surfaces = p.surfaces; if (p.epsg) S.zone = p.epsg >= 7846 && p.epsg <= 7859 ? p.epsg - 7800 : S.zone;
+    if (p.surfaces.length && hint !== 'net') { const g = p.surfaces[0]; if (!g.epsg && p.epsg) g.epsg = p.epsg; setSurface(g, name + ' – ' + g.name, true); what.push(p.surfaces.length > 1 ? p.surfaces.length + ' surfaces (using ' + g.name + ')' : 'the surface'); }
+    if (p.net) { setNetwork(p.net, name); what.push(p.net.pits.length + ' pits and ' + p.net.pipes.length + ' pipes'); }
+    if (p.ifd && hint !== 'net') { setIfd(p.ifd, name + (p.address ? ' (' + p.address + ')' : '')); what.push('the site IFD table'); }
+    if (!what.length) throw new Error('no surface, pit and pipe network or IFD table was found in that project' + (p.app ? ' (' + p.app + ')' : ''));
+    const none = S.netPrep && !S.netPrep.pits.some(q => q.cell >= 0); setStatus(name + (p.app ? ' (' + p.app + ')' : '') + ': read ' + what.join(', ') + '.' + (none ? ' None of the pits is on the surface: check that both use the same coordinates.' : '') + (!S.sg ? ' Import a surface as well: this project does not hold one.' : ''), none || !S.sg ? 'warn' : ''); uiAll();
+  }
+  async function loadAerial() {
+    const sg = S.sg; if (!sg) return; const wk = S.epsg && ((S.epsg >= 28348 && S.epsg <= 28358) || (S.epsg >= 7846 && S.epsg <= 7859)) ? S.epsg : (S.datum === '94' ? 28300 : 7800) + (+S.zone);
+    const x0 = sg.x0 - sg.dx / 2, y0 = sg.y0 - sg.dx / 2, x1 = x0 + sg.W * sg.dx, y1 = y0 + sg.H * sg.dx, k = Math.min(1, 2048 / Math.max(sg.W * sg.dx, sg.H * sg.dx) / 8), w = Math.round(clamp(sg.W * sg.dx * 8 * k, 256, 2048)), h = Math.round(clamp(sg.H * sg.dx * 8 * k, 256, 2048));
+    if (!(x0 > 100000 && x1 < 900000 && y0 > 6000000 && y1 < 9000000)) return setStatus('The surface is not in MGA coordinates, so the Queensland aerial cannot be laid on it.', 'warn');
+    busy('Fetching the Queensland aerial…');
+    try { const q = new URLSearchParams({ bbox: [x0, y0, x1, y1].join(','), bboxSR: String(wk), imageSR: String(wk), size: w + ',' + h, format: 'jpgpng', interpolation: 'RSP_BilinearInterpolation', f: 'image' }), r = await fetch('https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer/exportImage?' + q); if (!r.ok) throw new Error('the image service answered ' + r.status);
+      const bmp = await createImageBitmap(await r.blob()); View.setAerial(bmp); O.terrain = 'aerial'; setStatus('Aerial imagery © State of Queensland (Department of Resources), CC BY. Laid on the surface as EPSG:' + wk + '.'); }
+    catch (e) { setStatus('The aerial could not be fetched (' + (e && e.message || e) + '). It needs an internet connection and a surface in Queensland MGA coordinates.', 'warn'); }
+    busy(''); uiAll();
+  }
+
+  /* ================================================================ export */
+  const STAMP = 'Griddy ' + VERSION + ' · iteration ' + ITER, TAG = 'Griddy_' + VERSION + '_i' + ITER;   // on every export: in the content where the format has room, otherwise in the file name
+  const download = (blob, name) => { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+  const baseName = () => (S.srcName || 'griddy').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'griddy';
+  const evName = e => (e.name + '_' + e.sub.split(' · ')[0]).replace(/[^A-Za-z0-9.]+/g, '_').replace(/^_|_$/g, '');
+  function exportAsc() { const e = cur(), r = e && e.res, sg = S.sg; if (!r || !r.maxH) return setStatus('Run the storm first: there is no maximum depth to export yet.', 'warn'); const L = ['ncols ' + sg.W, 'nrows ' + sg.H, 'xllcorner ' + (sg.x0 - sg.dx / 2), 'yllcorner ' + (sg.y0 - sg.dx / 2), 'cellsize ' + sg.dx, 'NODATA_value -9999'];
+    for (let j = sg.H - 1; j >= 0; j--) { const row = []; for (let i = 0; i < sg.W; i++) { const k = j * sg.W + i; row.push(sg.act[k] ? r.maxH[k].toFixed(3) : '-9999'); } L.push(row.join(' ')); } download(new Blob([L.join('\n') + '\n'], { type: 'text/plain' }), baseName() + '_' + evName(e) + '_max_depth_' + TAG + '.asc'); setStatus('Maximum depth grid saved (ESRI ASCII grid, metres, same coordinates as the surface). The version and iteration are in the file name: this format has no place for a note.'); }
+  function exportCsv() { const e = cur(), r = e && e.res; if (!r || !r.stats) return setStatus('Run the storm first: there are no results to export yet.', 'warn'); const s = r.stats, q = v => '"' + String(v).replace(/"/g, '""') + '"', L = [['Griddy results'], ['Version', VERSION], ['Iteration', ITER], ['Exported', new Date().toLocaleString('en-AU')], [], ['Surface', S.srcName], ['Storm', e.name + ', ' + e.sub], ['Simulation grid (m)', S.sg.dx], ['Cells', S.sg.nAct], [], ['Volume balance', 'm3'], ['Rain', s.rain.toFixed(1)], ['Losses', s.loss.toFixed(1)], ['On the surface at the end', s.store.toFixed(1)], ['Left at the edges', s.out.toFixed(1)], ['Into pits', s.cap.toFixed(1)], ['Back up at pits', s.sur.toFixed(1)], ['Out of outlets onto the surface', s.toSurf.toFixed(1)], ['Out of the model through the network', s.left.toFixed(1)], ['Balance error', s.err.toFixed(3)], [], ['Peak depth (m)', peakOf(r.maxH).toFixed(3)], ['Peak speed (m/s)', peakOf(r.maxV).toFixed(2)]];
+    const np = S.netPrep, pk = r.peaks; if (np && pk) { L.push([], ['Pit', 'Type', 'Surface level (m)', 'Peak inflow (L/s)', 'Volume in (m3)', 'Peak surcharge (L/s)', 'Volume surcharged (m3)']); np.pits.forEach((p, i) => L.push([p.name, p.type, p.zs === p.zs ? p.zs.toFixed(3) : '', (pk.pkCap[i] * 1000).toFixed(1), pk.vCap[i].toFixed(1), (pk.pkSur[i] * 1000).toFixed(1), pk.vSur[i].toFixed(1)]));
+      L.push([], ['Pipe', 'Diameter (mm)', 'Length (m)', 'Grade (%)', 'Full-bore capacity at grade (L/s)', 'Peak flow (L/s)']); np.pipes.forEach((p, k) => L.push([np.pits[p.us].name + ' to ' + np.pits[p.ds].name, p.dia, p.L.toFixed(1), (p.S * 100).toFixed(2), (p.Qfull * 1000).toFixed(1), (pk.pkPipe[k] * 1000).toFixed(1)])); }
+    download(new Blob([L.map(r2 => r2.map(q).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }), baseName() + '_' + evName(e) + '_results_' + TAG + '.csv'); setStatus('Results saved as a CSV file, with the version and iteration at the top.'); }
+  function exportPng() {
+    const gl = $('gl'); View.draw(); const cv = document.createElement('canvas'), w = gl.width, h = gl.height, k = Math.max(1, w / 1300), bar = Math.round(30 * k); cv.width = w; cv.height = h + bar; const c = cv.getContext('2d'); c.drawImage(gl, 0, 0);   // (copied straight after drawing, before the browser clears the 3D canvas)
+    const e = cur(), r = e && e.res, LY = { depth: 'depth (m)', vel: 'velocity (m/s)', haz: 'flood hazard (ARR)', wse: 'water level (m)' }[O.layer]; let cap = S.srcName || '';
+    if (e) cap += (cap ? '  ·  ' : '') + e.name + ', ' + e.sub + (r ? '  ·  ' + (O.max && r.maxH ? 'maximum ' + LY : 'time ' + fT(DISP.t) + ' of ' + fT(r.tEnd) + '  ·  ' + LY) : '');
+    c.fillStyle = '#1b1b1b'; c.fillRect(0, h, w, bar); c.textBaseline = 'middle'; c.font = '600 ' + Math.round(13 * k) + 'px "Arial Narrow","Liberation Sans Narrow",Arial,Helvetica,sans-serif'; c.fillStyle = '#f6ead2'; c.textAlign = 'right'; c.fillText(STAMP, w - 10 * k, h + bar / 2 + 1); const sw = c.measureText(STAMP).width;
+    c.font = '400 ' + Math.round(13 * k) + 'px "Arial Narrow","Liberation Sans Narrow",Arial,Helvetica,sans-serif'; c.fillStyle = '#e6e6e6'; c.textAlign = 'left'; let t = cap; const room = w - sw - 40 * k; while (t.length > 4 && c.measureText(t).width > room) t = t.slice(0, -2); c.fillText(t === cap ? cap : t + '…', 10 * k, h + bar / 2 + 1);
+    cv.toBlob(b => { if (b) { download(b, baseName() + '_' + (e ? evName(e) : 'view') + '_' + TAG + '.png'); setStatus('Picture of the view saved, with the storm, the time and ' + STAMP + ' along the bottom.'); } }, 'image/png');
+  }
+
+  /* ================================================================ charts (canvas): one measure a chart, hover for the values */
+  const CH = { grid: '#3e3e3e', text: '#9c9c9c', ink: '#efefef', s: ['#338ced', '#e76624', '#00a888'] };
+  function prep(cv) { const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return null; if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); } const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h); return { c, w, h }; }
+  function drawHyeto(cv, e, tNow, axes) {
+    const p = prep(cv); if (!p || !e || !e.storm) return null; const { c, w, h } = p, st = e.storm, tEnd = (e.res ? e.res.tEnd : (st.durMin + S.model.runOn) * 60), pl = axes ? 34 : 0, pb = axes ? 16 : 0, pt = axes ? 6 : 1, W = w - pl - (axes ? 14 : 4), H = h - pb - pt, n = st.mm.length, pk = Math.max(1e-6, ...st.mm) / st.stepMin * 60, top = axes ? niceUp(pk, [10, 20, 30, 50, 75, 100, 150, 200, 300, 400, 500, 750, 1000]) : pk, X = t => pl + t / tEnd * W, Y = v => pt + H - v / top * H;
+    if (axes) { c.font = '11px Helvetica,Arial,sans-serif'; c.fillStyle = CH.text; c.strokeStyle = CH.grid; c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle'; for (const v of [0, top / 2, top]) { c.beginPath(); c.moveTo(pl, Math.round(Y(v)) + 0.5); c.lineTo(pl + W, Math.round(Y(v)) + 0.5); c.stroke(); c.fillText(String(+v.toFixed(0)), pl - 4, Y(v)); }
+      c.textAlign = 'center'; c.textBaseline = 'top'; const tm = tEnd / 60, stp = niceUp(tm / 5, [5, 10, 15, 20, 30, 60, 120, 180, 360]); for (let m = 0; m <= tm + 0.01; m += stp) c.fillText(m < 60 || stp < 60 ? m + (m === 0 ? ' min' : '') : m / 60 + ' h', X(m * 60), pt + H + 3); }
+    const gap = (X(st.stepMin * 60) - X(0)) > 4 ? 1 : 0;
+    for (let k = 0; k < n; k++) { const t0 = k * st.stepMin * 60, x0 = X(t0), x1 = X(t0 + st.stepMin * 60), y = Y(st.mm[k] / st.stepMin * 60); c.fillStyle = tNow == null || t0 < tNow ? CH.s[0] : '#1f4d80'; c.fillRect(x0, y, Math.max(1, x1 - x0 - gap), pt + H - y); }
+    if (tNow != null) { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X(Math.min(tNow, tEnd)), pt); c.lineTo(X(Math.min(tNow, tEnd)), pt + H); c.stroke(); }
+    return { X, pl, W, tEnd, st };
+  }
+  function hoverTip(box, cv, fn) { let tip = null; const off = () => { if (tip) { tip.remove(); tip = null; } };
+    cv.addEventListener('pointermove', ev => { const r = cv.getBoundingClientRect(), txt = fn(ev.clientX - r.left, ev.clientY - r.top); if (!txt) return off(); if (!tip) { tip = el('div', { class: 'ctip' }); box.append(tip); } tip.textContent = txt; const tw = tip.offsetWidth; tip.style.left = clamp(ev.clientX - r.left + 10, 2, r.width - tw - 2) + 'px'; tip.style.top = '4px'; }); cv.addEventListener('pointerleave', off); }
+  function probeSeries() { const e = cur(), r = e && e.res; if (!r || r.frames.length < 2 || !S.probes.length) return null; return { ts: r.frames.map(f => f.t), ys: S.probes.map(p => r.frames.map(f => f.h[p.k] / 1000)), tEnd: r.tEnd }; }
+  let probeGeo = null;
+  function drawProbe() {
+    const cv = $('probeCv'); if (!cv) return; const p = prep(cv); if (!p) return; const { c, w, h } = p, d = probeSeries(); probeGeo = null; if (!d) return;
+    const pl = 34, pb = 16, pt = 8, W = w - pl - 6, H = h - pb - pt, top = niceUp(Math.max(0.02, ...d.ys.map(y => Math.max(...y))), [0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10]), X = t => pl + t / d.tEnd * W, Y = v => pt + H - v / top * H;
+    c.font = '11px Helvetica,Arial,sans-serif'; c.fillStyle = CH.text; c.strokeStyle = CH.grid; c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle'; for (const v of [0, top / 2, top]) { c.beginPath(); c.moveTo(pl, Math.round(Y(v)) + 0.5); c.lineTo(pl + W, Math.round(Y(v)) + 0.5); c.stroke(); c.fillText(String(+v.toFixed(2)), pl - 4, Y(v)); }
+    c.textAlign = 'center'; c.textBaseline = 'top'; const tm = d.tEnd / 60, stp = niceUp(tm / 4, [5, 10, 15, 20, 30, 60, 120, 180, 360]); for (let m = 0; m <= tm + 0.01; m += stp) c.fillText(m + (m === 0 ? ' min' : ''), X(m * 60), pt + H + 3);
+    d.ys.forEach((y, i) => { c.strokeStyle = CH.s[i]; c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath(); y.forEach((v, k) => k ? c.lineTo(X(d.ts[k]), Y(v)) : c.moveTo(X(d.ts[k]), Y(v))); c.stroke(); });
+    c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X(Math.min(DISP.t, d.tEnd)), pt); c.lineTo(X(Math.min(DISP.t, d.tEnd)), pt + H); c.stroke(); probeGeo = { d, pl, W };
+  }
+  function renderProbe() {
+    const box = $('probe'); box.textContent = ''; if (!S.probes.length) { box.append(el('p', { class: 'mhint', style: 'margin:0', text: 'Click the map to plot the depth there over the storm. Up to three points.' })); return; }
+    const ch = el('div', { class: 'chart', style: 'height:130px' }), cv = el('canvas', { id: 'probeCv' }); ch.append(cv); box.append(el('div', { class: 'chartT' }, [el('span', { text: 'Depth (m)' }), el('i', { text: 'time from the start of the storm' })]), ch);
+    const lg = el('div', { class: 'lgd' }); S.probes.forEach((p, i) => { const sg = S.sg, x = sg.x0 + (p.k % sg.W) * sg.dx, y = sg.y0 + ((p.k / sg.W) | 0) * sg.dx; lg.append(el('span', { title: 'E ' + x.toFixed(1) + '  N ' + y.toFixed(1) + '  ground ' + sg.zb[p.k].toFixed(2) + ' m' }, [el('b', { style: 'background:' + CH.s[i] }), 'Point ' + 'ABC'[i] + ' (ground ' + sg.zb[p.k].toFixed(2) + ')'])); }); box.append(lg);
+    box.append(el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Clear points', onclick: () => { S.probes = []; labelsDirty = true; renderProbe(); View.V.dirty = true; } })));
+    if (!probeSeries()) box.append(el('p', { class: 'mhint', text: 'Run the storm to see the depth at these points.' }));
+    hoverTip(ch, cv, x => { const g = probeGeo; if (!g) return ''; const t = clamp((x - g.pl) / g.W, 0, 1) * g.d.tEnd; let k = 0; for (let i = 1; i < g.d.ts.length; i++) if (Math.abs(g.d.ts[i] - t) < Math.abs(g.d.ts[k] - t)) k = i; return fT(g.d.ts[k]) + '   ' + g.d.ys.map((y, i) => 'ABC'[i] + ' ' + y[k].toFixed(3) + ' m').join('   '); });
+    drawProbe();
+  }
+
+  /* ================================================================ heat maps: banded plan maps at the critical times, on a sheet with the legend at the side */
+  function hmSet(on) { if (on && !S.sg) return setStatus('Import a surface first (or try the demonstration catchment).', 'warn'); HM.on = !!on; $('mapSheet').hidden = !HM.on; document.body.classList.toggle('mapsOn', HM.on); $('mapTip').hidden = true; HM.dirty = true; View.V.dirty = true; if (HM.on) DISP.playing = false; uiTools(); uiRun(); }
+  function hmData() {
+    const e = cur(), r = e && e.res, sg = S.sg, Q = Maps.QTY[HM.q], D = { sg, q: HM.q, pal: HM.pal, edges: HM.bands[HM.q], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, single: false };
+    D.heading = Q.title + ' (' + Q.unit + ') AT THE CRITICAL TIMES OF THE STORM'; D.sub = e ? 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : '') : ''; D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
+    D.foot = STAMP + ' · rain on grid · a first look at how the site behaves, not a design model · ' + new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    HM.np = 0; if (!r || r.status !== 'done') { D.empty = r ? 'The heat maps are drawn when the storm has finished (' + Math.round(r.t / r.tEnd * 100) + '% so far).' : 'Press Run to simulate this storm. Its heat maps are drawn here.'; return D; }
+    let P = Maps.critical(e, r, { off: HM.off, custom: HM.custom }).panels; HM.np = P.length; if (HM.single >= P.length) HM.single = -1; if (HM.single >= 0) { P = [P[HM.single]]; D.single = true; }
+    D.cint = HM.shade ? niceUp(O.cint * (D.single ? 1 : 2), [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]) : 0;
+    D.panels = P.map(p => { const src = p.max ? { max: true, maxH: r.maxH, maxV: r.maxV, maxDV: r.maxDV } : r.frames[p.i], f = Maps.field(sg, HM.q, src); return { title: p.max ? 'MAXIMUM' : fT(p.t), labels: p.max ? ['over the whole storm'] : p.labels, F: f.F, max: f.max, src, t: p.max ? null : p.t }; });
+    D.storm = { stepMin: e.storm.stepMin, mm: e.storm.mm, tEnd: r.tEnd };
+    if (D.single) D.heading = Q.title + ' (' + Q.unit + ') – ' + (P[0].max ? 'MAXIMUM OVER THE STORM' : P[0].labels[0].toUpperCase() + ', ' + fT(P[0].t));
+    if (!D.panels.length) D.empty = 'Tick at least one time under Heat maps.'; return D;
+  }
+  function hmDraw() {
+    HM.dirty = false; const wrap = $('mapWrap'), cv = $('mapCv'), w = Math.floor(wrap.clientWidth - 20), h = Math.floor(wrap.clientHeight - 12); if (w < 80 || h < 80 || !S.sg) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1); cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    const D = hmData(); D.u = dpr * clamp(w / 1250, 0.9, 1.3); HM.data = D; HM.rects = Maps.drawSheet(cv.getContext('2d'), cv.width, cv.height, D);
+    $('mapPrev').hidden = $('mapNext').hidden = $('mapAll').hidden = !D.single; $('mapHint').textContent = D.single ? 'Click the map to go back to them all' : HM.np > 1 ? 'Click a map to enlarge it' : ''; $('mapTip').hidden = true;
+  }
+  function hmSave() {
+    if (!S.sg) return; const e = cur(), sg = S.sg, D = hmData(), port = D.single && sg.W / sg.H < 0.8, cv = document.createElement('canvas'); cv.width = port ? 2121 : 3000; cv.height = port ? 3000 : 2121; D.u = port ? 2121 / 1000 : 3000 / 1400; busy('Drawing the sheet…');
+    setTimeout(() => { try { Maps.drawSheet(cv.getContext('2d'), cv.width, cv.height, D); cv.toBlob(b => { busy(''); if (b) { download(b, baseName() + '_' + (e ? evName(e) : 'storm') + '_heat_map_' + HM.q + (D.single ? '_' + D.panels[0].title.replace(/[^0-9A-Za-z]+/g, '') : '') + '_' + TAG + '.png'); setStatus('Heat map sheet saved as a picture (A3 ' + (port ? 'portrait' : 'landscape') + ', ' + cv.width + ' × ' + cv.height + ' px).'); } }, 'image/png'); } catch (err) { busy(''); setStatus('The sheet could not be drawn: ' + (err && err.message || err), 'err'); } }, 40);
+  }
+  function hmHover(ev) {
+    const cv = $('mapCv'), tip = $('mapTip'), b = cv.getBoundingClientRect(), k = cv.width / Math.max(1, b.width), x = (ev.clientX - b.left) * k, y = (ev.clientY - b.top) * k, R = HM.rects.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h), D = HM.data; if (!R || !D) { tip.hidden = true; return null; }
+    const sg = S.sg, i = clamp(Math.floor((x - R.x) / R.w * sg.W), 0, sg.W - 1), j = clamp(Math.floor((1 - (y - R.y) / R.h) * sg.H), 0, sg.H - 1), c = j * sg.W + i, p = D.panels[R.k], s = p.src; if (!sg.act[c]) { tip.hidden = true; return R; }
+    let d, v, dv; if (s.max) { d = s.maxH[c]; v = s.maxV[c]; dv = s.maxDV ? s.maxDV[c] : 0; } else { d = s.h[c] / 1000; v = Math.hypot(s.u[c], s.v[c]) / 1000; dv = d * v; }
+    tip.textContent = ''; tip.append(el('b', { text: p.title + (s.max ? ' over the storm' : '') }), '   ground ' + sg.zb[c].toFixed(2) + ' m', el('br'), 'depth ' + d.toFixed(3) + ' m  ·  ' + v.toFixed(2) + ' m/s  ·  D × V ' + dv.toFixed(3) + ' m²/s'); tip.hidden = false;
+    const wr = $('mapWrap').getBoundingClientRect(); tip.style.left = clamp(ev.clientX - wr.left + 14, 4, wr.width - tip.offsetWidth - 4) + 'px'; tip.style.top = clamp(ev.clientY - wr.top + 16, 4, wr.height - tip.offsetHeight - 4) + 'px'; return R;
+  }
+  function hmStep(d) { if (HM.np < 1) return; HM.single = ((HM.single < 0 ? 0 : HM.single) + d + HM.np) % HM.np; HM.dirty = true; }
+  function parseBands(txt) { const v = [...new Set(String(txt).split(/[\s,;]+/).map(Number).filter(x => isFinite(x) && x > 0))].sort((a, b) => a - b); return v.length >= 2 && v.length <= 12 ? v : null; }
+
+  /* ================================================================ interface: rail and panes */
+  const IC = { surface: '<path d="M2.5 17 9 8.5l4 5 3-3.5 5.5 7z"/><path d="M2.5 20.5h19"/>', network: '<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="15" y="14" width="6" height="6" rx="1"/><path d="M6 10v4a3 3 0 003 3h6"/>', rain: '<path d="M7 15a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 15"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>', model: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>', results: '<path d="M4 20V4M4 20h16"/><path d="M7.5 16l4-5 3 2.5 4.5-7"/>', maps: '<rect x="3" y="4" width="13" height="16" rx="1"/><path d="M3 10c3-2 5 2 8 0s3-1 5-1M3 15c3-2 5 2 8 0s3-1 5-1"/><path d="M19 5h2M19 9h2M19 13h2M19 17h2"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>', view: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>' };
+  const PANES = [['surface', 'Surface'], ['network', 'Network'], ['rain', 'Rainfall'], ['model', 'Model'], ['results', 'Results'], ['maps', 'Heat maps'], null, ['about', 'About']];
+  function buildRail() { const rail = $('wsRail'), tabs = $('wsTabs'); rail.textContent = ''; tabs.textContent = '';
+    for (const p of PANES) { if (!p) { rail.append(el('span', { class: 'wsRsp' }), el('span', { class: 'wsRsep' })); continue; } rail.append(el('button', { type: 'button', class: 'ib', 'data-p': p[0], title: p[1], html: svg(IC[p[0]]) + '<span class="rl">' + p[1] + '</span>', onclick: () => openPane(p[0]) })); tabs.append(el('button', { type: 'button', 'data-p': p[0], text: p[1], onclick: () => openPane(p[0]) })); }
+    tabs.append(el('button', { type: 'button', 'data-p': 'view', text: 'View', onclick: () => openPane('view') })); }
+  function openPane(k) { if (k === 'maps' && !HM.on && S.sg) hmSet(true); if (S.pane === k && !document.body.classList.contains('wsNoPanel') && !phone.matches) { document.body.classList.add('wsNoPanel'); View.V.dirty = true; return uiPane(); } S.pane = k; document.body.classList.remove('wsNoPanel'); uiPane(); View.V.dirty = true; }
+  const sub = t => el('div', { class: 'wsSub', text: t });
+  const kv = rows => el('table', { class: 'kv' }, rows.filter(Boolean).map(r => el('tr', null, [el('td', { text: r[0] }), el('td', { text: r[1] })])));
+  const field = (label, input, wide) => el('div', { class: 'f' + (wide ? ' wide' : '') }, [el('label', { text: label }), input]);
+  const num = (v, a, on) => { const i = el('input', Object.assign({ type: 'number', value: v }, a)); i.addEventListener('change', () => { let x = parseFloat(i.value); if (!isFinite(x)) x = v; if (a && a.min != null) x = Math.max(+a.min, x); if (a && a.max != null) x = Math.min(+a.max, x); i.value = x; on(x); }); return i; };
+  const select = (opts, v, on, a) => { const s = el('select', a || null, opts.map(o => el('option', { value: o[0], text: o[1], selected: String(o[0]) === String(v) }))); s.addEventListener('change', () => on(s.value)); return s; };
+  const big = (icon, title, text, on) => el('button', { type: 'button', class: 'stBig', onclick: on, html: svg(icon) }, el('span', null, [el('b', { text: title }), el('small', { text })]));
+  const IMP = '<path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/>', DL = '<path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/>';
+  const setModel = (k, v, why) => { S.model[k] = v; clearResults(why || 'The model settings changed'); uiAll(); };
+
+  const paneFns = {
+    surface(b) {
+      b.append(sub('Ground surface'), big(IMP, 'Import a surface or a project', 'GeoTIFF, ASCII grid (.asc), XYZ points, LandXML or DXF 3D-face TIN, or a Sandpit / Groundwork project', () => pickFiles('surface')));
+      const g = S.src, sg = S.sg;
+      if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
+        if (S.surfaces.length > 1) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, field('Surface in the project', select(S.surfaces.map((s, i) => [i, s.name]), S.surfaces.indexOf(g), v => setSurface(S.surfaces[+v], S.srcName.split(' – ')[0] + ' – ' + S.surfaces[+v].name, true)), true)));
+        const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m)']].concat([0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50].filter(c => c >= Math.min(g.cx, g.cy) * 0.5 && (g.W * g.cx / c) * (g.H * g.cy / c) <= 450000 && (g.W * g.cx / c) >= 3).map(c => [c, c + ' m  (' + fN((g.W * g.cx / c) * (g.H * g.cy / c), 0) + ' cells)']));
+        b.append(sub('Simulation grid'), el('div', { class: 'grid' }, [field('Cell size', select(opts, S.cell, v => { S.cell = v; rebuildGrid(); })), field('Cells in use', el('input', { type: 'text', value: fN(sg.nAct, 0) + ' at ' + sg.dx + ' m', disabled: true }))]),
+          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: halving the cell size takes about eight times as long. Levels are averaged into each cell.' }));
+        const exL = el('label', { text: 'Vertical exaggeration  ' + S.ex + '×' }), exI = el('input', { type: 'range', min: 1, max: 10, step: 0.5, value: S.ex }); exI.addEventListener('input', () => { S.ex = +exI.value; S.exAuto = false; exL.textContent = 'Vertical exaggeration  ' + S.ex + '×'; View.setEx(S.ex); labelsDirty = true; });
+        const terr = el('div', { class: 'seg' }, [['clay', 'Plain'], ['tint', 'Tinted'], ['aerial', 'Aerial']].map(o => el('button', { type: 'button', class: O.terrain === o[0] ? 'on' : '', text: o[1], onclick: () => { if (o[0] === 'aerial' && !View.V.aerial) return loadAerial(); O.terrain = o[0]; View.V.dirty = true; uiPane(); } })));
+        b.append(sub('Look'), el('div', { class: 'grid' }, [el('div', { class: 'f wide' }, [exL, exI]), el('div', { class: 'f wide' }, [el('label', { text: 'Ground' }), terr]),
+          el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: O.contours, onchange: ev => { O.contours = ev.target.checked; View.V.dirty = true; } }), 'Contours']), field('Contour interval', select([0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50].map(c => [c, c + ' m']), O.cint, v => { O.cint = +v; S.cintSet = +v; View.V.dirty = true; }))]));
+        if (!S.epsg) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, [field('For the aerial: datum', select([['20', 'GDA2020'], ['94', 'GDA94']], S.datum, v => { S.datum = v; })), field('MGA zone', select([54, 55, 56].map(z => [z, 'Zone ' + z]), S.zone, v => { S.zone = +v; }))]));
+        b.append(el('p', { class: 'hint', text: 'Aerial lays the Queensland Government aerial photo on the surface. It needs an internet connection and a surface in MGA coordinates.' }));
+      } else b.append(el('p', { class: 'hint', text: 'A surface is the only thing Griddy needs. Everything else has a starting value you can change.' }));
+      b.append(sub('Demonstration'), big('<path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/>', 'Load the demonstration catchment', 'A hillside, a road embankment with a culvert, three inlet pits and a basin', loadDemo));
+    },
+    network(b) {
+      b.append(sub('Pits and pipes'), big(IMP, 'Import a pit and pipe network', 'A Sandpit project (.spt), a Groundwork project, or a LandXML pipe network (as Sandpit, Civil 3D and 12d export)', () => pickFiles('net')));
+      const np = S.netPrep, net = S.net;
+      if (!net) { b.append(el('p', { class: 'hint', text: 'Without a network all the runoff stays on the surface. With one, inlet pits take water from the cell they sit in, the pipes carry it on up to their capacity, and it comes out at the outlets.' })); return; }
+      if (!np) { b.append(kv([['File', S.netName], ['Pits', String(net.pits.length)], ['Pipes', String(net.pipes.length)]]), el('div', { class: 'note', text: 'Import a surface to place this network on.' })); return; }
+      const on = np.pits.filter(p => p.cell >= 0).length, inl = np.pits.filter(p => p.inlet).length, outs = np.pits.filter(p => p.terminal && p.inn.length).length, ass = np.pipes.filter(q => q.assumed).length;
+      b.append(kv([['File', S.netName], ['Pits', np.pits.length + '  (' + inl + ' take water in)'], ['Pipes', String(np.pipes.length)], ['Outlets', String(outs)]]));
+      if (on < np.pits.length) b.append(el('div', { class: 'note' + (on ? '' : ' err'), text: on ? (np.pits.length - on) + ' of the pits are outside the surface: they take no water in, and flow reaching them leaves the model.' : 'None of the pits is on the surface. Check that the surface and the network use the same coordinates.' }));
+      if (ass) b.append(el('div', { class: 'note', text: ass + ' pipe' + (ass > 1 ? 's have' : ' has') + ' no invert levels in the file: 0.6 m of cover and at least 0.5% grade were assumed.' }));
+      b.append(sub('How the network behaves'), el('div', { class: 'grid' }, [field('Grated inlet blockage (%)', num(S.model.blockage, { min: 0, max: 95, step: 5 }, v => setModel('blockage', v, 'The network settings changed'))), field('Pit loss factor Ku', num(S.model.ku, { min: 0, max: 10, step: 0.1 }, v => setModel('ku', v, 'The network settings changed'))),
+        field('Outlets', select([['auto', 'Headwalls discharge onto the surface; other ends leave the model'], ['surface', 'Every outlet discharges onto the surface'], ['leave', 'Every outlet leaves the model']], S.model.outlets, v => { S.model.outlets = v; clearResults('The network settings changed'); prepNetwork(); uiAll(); }), true)]));
+      const t1 = el('table', { class: 'tbl' }, [el('tr', null, ['Pit', 'Type', 'Level', 'Takes water'].map(h => el('th', { text: h })))].concat(np.pits.map(p => el('tr', null, [el('td', { text: p.name }), el('td', { text: p.type + (p.size ? ' ' + String(p.size).replace(' lintel', '') : '') }), el('td', { text: p.zs === p.zs ? p.zs.toFixed(2) : '–' }), el('td', { class: p.cell < 0 ? 'w' : '', text: p.cell < 0 ? 'off surface' : p.inlet ? 'yes' : p.terminal ? (p.toSurface ? 'outlet' : 'leaves') : 'sealed' })]))));
+      const t2 = el('table', { class: 'tbl' }, [el('tr', null, ['Pipe', 'Dia', 'Grade', 'Full bore'].map(h => el('th', { text: h })))].concat(np.pipes.map(q => el('tr', null, [el('td', { text: np.pits[q.us].name + ' → ' + np.pits[q.ds].name }), el('td', { text: String(q.dia) }), el('td', { class: q.S <= 0 ? 'w' : '', text: (q.S * 100).toFixed(2) + '%' }), el('td', { text: fQ(q.Qfull) })]))));
+      b.append(sub('Pits'), t1, sub('Pipes'), t2, el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the network', onclick: () => { S.net = null; S.netName = ''; clearResults('The network was removed'); prepNetwork(); uiAll(); } })));
+    },
+    rain(b) {
+      const ifd = S.ifd; b.append(sub('Design rainfall'), kv([['IFD table', ifd.builtIn ? 'Brisbane CBD – BoM 2016 IFD (built in)' : S.ifdName], ['Durations', Core.durLabel(ifd.durs[0]) + ' to ' + Core.durLabel(ifd.durs[ifd.durs.length - 1])], S.arr.length ? ['ARR patterns', S.arr.length + ' from ' + S.arrName] : null]),
+        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Import IFD table', title: 'The CSV from the BoM design rainfall page or the ARR Data Hub, for another site', onclick: () => pickFiles('ifd') }), el('button', { type: 'button', class: 'btn small', text: 'Import ARR patterns', title: 'The …_Increments.csv temporal patterns file from the ARR Data Hub', onclick: () => pickFiles('rain') }), el('button', { type: 'button', class: 'btn small', text: 'Import a storm', title: 'A recorded or custom storm: CSV of time and rainfall depth (mm) or intensity (mm/h)', onclick: () => pickFiles('rain') }),
+          !ifd.builtIn ? el('button', { type: 'button', class: 'btn small', text: 'Back to Brisbane', onclick: () => setIfd(Core.BRIS_IFD, 'Brisbane CBD') }) : null]));
+      b.append(sub('Storm events'));
+      S.events.forEach((e, i) => b.append(el('div', { class: 'evRow' + (i === S.cur ? ' on' : ''), onclick: () => selectEvent(i) }, [el('span', { class: 'n', text: String(i + 1) }), el('span', { class: 't' }, [el('b', { text: e.name }), el('small', { text: e.sub + (e.res && e.res.status === 'done' ? ' · simulated' : '') })]), S.events.length > 1 ? el('button', { type: 'button', class: 'x', title: 'Remove this storm event', text: '×', onclick: ev => { ev.stopPropagation(); if (RUN.ev === e) stopRun(true); S.events.splice(i, 1); S.cur = Math.min(S.cur, S.events.length - 1); DISP.dirty = true; uiAll(); } }) : null])));
+      b.append(el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: '+ Add a storm event', onclick: addEventClick })));
+      const e = cur(); if (!e) return; b.append(sub('Selected storm'));
+      if (e.kind === 'ifd') {
+        const pats = PATTERNS.slice(), band = Core.arrBand(e.aep), ap = S.arr.filter(p => p.dur === e.dur && p.band === band); ap.forEach((p, i) => pats.push(['arr' + p.id, 'ARR pattern ' + (i + 1) + ' (' + band + ', no. ' + p.id + ')']));
+        const ch = (k, v) => { if (RUN.ev === e) stopRun(true); e[k] = v; e.res = null; refreshStorm(e); DISP.dirty = true; uiAll(); };
+        b.append(el('div', { class: 'grid' }, [field('AEP', select(ifd.aeps.map(a => [a, Core.aepLabel(a)]), e.aep, v => ch('aep', +v))), field('Duration', select(ifd.durs.filter(d => d >= 5 && d <= 720).map(d => [d, Core.durLabel(d)]), e.dur, v => ch('dur', +v))),
+          field('Pattern', select(pats, e.pattern === 'arr' ? 'arr' + e.arrId : e.pattern, v => { if (/^arr\d/.test(v)) { e.arrId = +v.slice(3); ch('pattern', 'arr'); } else ch('pattern', v); }), true), field('Rainfall uplift (%)', num(e.uplift, { min: -50, max: 200, step: 1 }, v => ch('uplift', v))), field('Total depth', el('input', { type: 'text', disabled: true, value: fN(e.storm.total, 1) + ' mm' }))]));
+        if (S.arr.length && !ap.length) b.append(el('p', { class: 'hint', text: 'The ARR patterns file has no ' + band + ' pattern for ' + Core.durLabel(e.dur) + '.' }));
+      }
+      const chb = el('div', { class: 'chart', style: 'height:120px' }), cv = el('canvas', { id: 'rainCv' }); chb.append(cv); b.append(el('div', { class: 'chartT' }, [el('span', { text: 'Rainfall intensity (mm/h)' }), el('i', { text: 'peak ' + fN(e.storm.peakI, 0) + ' mm/h in ' + e.storm.stepMin + ' min' })]), chb);
+      let geo = null; requestAnimationFrame(() => { geo = drawHyeto(cv, e, null, true); });
+      hoverTip(chb, cv, x => { if (!geo) return ''; const t = (x - geo.pl) / geo.W * geo.tEnd / 60, k = Math.floor(t / geo.st.stepMin); if (k < 0 || k >= geo.st.mm.length) return ''; return k * geo.st.stepMin + '–' + (k + 1) * geo.st.stepMin + ' min:  ' + geo.st.mm[k].toFixed(1) + ' mm  (' + (geo.st.mm[k] / geo.st.stepMin * 60).toFixed(0) + ' mm/h)'; });
+      b.append(el('p', { class: 'hint', text: e.kind === 'file' ? 'A storm read from a file. The simulation runs on for the time set under Model after the rain stops.' : /^arr/.test(e.pattern) ? 'An ARR 2019 ensemble temporal pattern from the Data Hub file, scaled to the IFD depth.' : e.pattern === 'uniform' ? 'The IFD depth spread evenly over the duration.' : 'A nested burst holds the IFD depth of every shorter duration inside the storm (alternating blocks), so it is on the severe side. For design, import the ARR temporal patterns and run the ensemble.' }));
+    },
+    model(b) {
+      const M = S.model;
+      b.append(sub('Ground'), el('div', { class: 'grid' }, [field("Manning's n", num(M.n, { min: 0.01, max: 0.3, step: 0.005 }, v => setModel('n', v))), field('Impervious (%)', num(M.fi, { min: 0, max: 100, step: 5 }, v => setModel('fi', v)))]),
+        sub('Losses'), el('div', { class: 'grid three' }, [field('Pervious IL (mm)', num(M.ilP, { min: 0, max: 200, step: 1 }, v => setModel('ilP', v))), field('Pervious CL (mm/h)', num(M.clP, { min: 0, max: 50, step: 0.5 }, v => setModel('clP', v))), field('Impervious IL (mm)', num(M.ilI, { min: 0, max: 20, step: 0.5 }, v => setModel('ilI', v)))]),
+        el('p', { class: 'hint', text: 'Initial loss then continuing loss, as in ARR and DRAINS, applied to the rain before it lands. One roughness and one mix of pervious and impervious ground cover the whole surface.' }),
+        sub('Edges of the surface'), el('div', { class: 'grid' }, [el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: M.bcOpen, onchange: ev => setModel('bcOpen', ev.target.checked) }), 'Water can leave']), field('Edge slope (%)', num(M.bcSlope, { min: 0.01, max: 20, step: 0.1 }, v => setModel('bcSlope', v)))]),
+        el('p', { class: 'hint', text: 'With the edges open, water reaching the edge of the surface flows out at normal depth for that slope. Closed, the edge is a wall.' }),
+        sub('Time'), el('div', { class: 'grid' }, [field('Run on after the rain (min)', num(M.runOn, { min: 0, max: 720, step: 5 }, v => setModel('runOn', v))), field('How fast the storm plays', select([['12', 'Fast (about 12 s)'], ['28', 'Normal (about 30 s)'], ['70', 'Slow (about 70 s)'], ['0.01', 'As fast as it computes']], S.playSecs, v => { S.playSecs = +v; $('tbSpeed').value = ['12', '28', '70'].includes(v) ? v : '12'; if (RUN.eng && RUN.ev) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); }))]),
+        el('p', { class: 'hint', text: 'While it simulates, the storm is held back to this pace so you can watch it; a big grid may compute more slowly than that. Run all always goes as fast as it can.' }));
+    },
+    results(b) {
+      const e = cur(), r = e && e.res; b.append(sub(e ? e.name + ', ' + e.sub : 'Results'));
+      if (!r || !r.stats) { b.append(el('p', { class: 'hint', style: 'margin-top:0', text: S.sg ? 'Press Run to simulate this storm. The results appear here.' : 'Import a surface, then press Run.' })); return; }
+      const s = r.stats, done = r.status === 'done', A = S.sg.nAct * S.sg.dx * S.sg.dx;
+      b.append(kv([['Status', done ? 'Complete' + (r.wall ? ' in ' + fN(r.wall, 1) + ' s' : '') : (r.status === 'paused' ? 'Paused at ' : 'Running, at ') + fT(s.t) + ' of ' + fT(r.tEnd)], ['Area of the surface', fN(A / 1e4, 3) + ' ha'], ['Rain', fVol(s.rain) + '  (' + fN(s.rainMm, 1) + ' mm)'], ['Losses', fVol(s.loss)], ['Runoff', fVol(s.rain - s.loss) + '  (' + fN((s.rain - s.loss) / Math.max(1e-9, s.rain) * 100, 0) + '%)'], ['On the surface now', fVol(s.store)], ['Left at the edges', fVol(s.out)],
+        S.netPrep ? ['Into pits', fVol(s.cap)] : null, S.netPrep ? ['Back up at pits', fVol(s.sur)] : null, S.netPrep ? ['Out of outlets onto the surface', fVol(s.toSurf)] : null, S.netPrep ? ['Out of the model in pipes', fVol(s.left)] : null, ['Volume balance error', fN(Math.abs(s.err) < 0.005 ? 0 : s.err, 2) + ' m³  (' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%)'],
+        r.maxH ? ['Peak depth', fN(peakOf(r.maxH), 2) + ' m'] : null, r.maxV ? ['Peak speed', fN(peakOf(r.maxV), 2) + ' m/s'] : null, ['Time steps', fN(s.steps, 0)]]));
+      const np = S.netPrep, pk = r.peaks;
+      if (np && pk) { b.append(sub('Pits'), el('table', { class: 'tbl' }, [el('tr', null, ['Pit', 'Peak in', 'Volume in', 'Surcharge'].map(h => el('th', { text: h })))].concat(np.pits.filter(p => !p.terminal || p.inlet).map(p => el('tr', null, [el('td', { text: p.name }), el('td', { text: fQ(pk.pkCap[p.i]) }), el('td', { text: fVol(pk.vCap[p.i]) }), el('td', { class: pk.pkSur[p.i] > 0.0005 ? 'w' : '', text: pk.pkSur[p.i] > 0.0005 ? fQ(pk.pkSur[p.i]) : '–' })])))),
+        sub('Pipes'), el('table', { class: 'tbl' }, [el('tr', null, ['Pipe', 'Peak flow', 'Full bore', '%'].map(h => el('th', { text: h })))].concat(np.pipes.map((q, k) => { const pc = q.Qfull > 0 ? pk.pkPipe[k] / q.Qfull * 100 : 0; return el('tr', null, [el('td', { text: np.pits[q.us].name + ' → ' + np.pits[q.ds].name }), el('td', { text: fQ(pk.pkPipe[k]) }), el('td', { text: fQ(q.Qfull) }), el('td', { class: pc > 100 ? 'w' : '', text: fN(pc, 0) })]); }))),
+        el('p', { class: 'hint', text: 'Full bore is the capacity at the pipe grade. Under head a pipe can carry more than that, so the peak can pass 100%.' })); }
+      b.append(sub('Save'), el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', html: svg(DL) + '<span>Max depth grid (.asc)</span>', onclick: exportAsc }), el('button', { type: 'button', class: 'btn small', html: svg(DL) + '<span>Results (.csv)</span>', onclick: exportCsv }), el('button', { type: 'button', class: 'btn small', html: svg(DL) + '<span>Picture (.png)</span>', onclick: exportPng })]));
+    },
+    maps(b) {
+      const e = cur(), r = e && e.res, Q = Maps.QTY[HM.q], redo = () => { HM.dirty = true; uiPane(); };
+      b.append(sub('Heat maps'), el('p', { class: 'stIntro', text: 'Flat plan maps of the site at the critical times of the storm, cut into hard colour bands, with the legend down the side. Click a map to enlarge it; hover for the values.' }),
+        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn' + (HM.on ? '' : ' primary'), text: HM.on ? 'Back to 3D' : 'Show the heat maps', onclick: () => { hmSet(!HM.on); uiPane(); } }), el('button', { type: 'button', class: 'btn', html: svg(DL) + '<span>Save picture (.png)</span>', title: 'The sheet as an A3 picture for a report', onclick: hmSave })]));
+      const bi = el('input', { type: 'text', value: HM.bands[HM.q].join(', '), spellcheck: 'false' }); bi.addEventListener('change', () => { const v = parseBands(bi.value); if (!v) { setStatus('Give 2 to 12 band limits as numbers above zero, separated by commas.', 'warn'); bi.value = HM.bands[HM.q].join(', '); return; } HM.bands[HM.q] = v; redo(); });
+      const cols = Maps.bandCols(HM.pal, HM.bands[HM.q].length), sw = el('span', { class: 'sw', title: 'Lowest band on the left' }, cols.map(c => el('i', { style: 'background:rgb(' + c.join(',') + ')' })));
+      b.append(sub('What to map'), el('div', { class: 'seg' }, Object.keys(Maps.QTY).map(k => el('button', { type: 'button', class: HM.q === k ? 'on' : '', text: Maps.QTY[k].name, onclick: () => { HM.q = k; redo(); } }))),
+        el('div', { class: 'grid', style: 'margin-top:9px' }, [field('Colours', select(Object.keys(Maps.PAL).map(k => [k, Maps.PAL[k].name]), HM.pal, v => { HM.pal = v; redo(); }), true), field('Band limits (' + Q.unit + ')', bi, true)]),
+        el('div', { class: 'btns', style: 'align-items:center' }, [sw, el('button', { type: 'button', class: 'btn small', text: 'Standard bands', onclick: () => { HM.bands[HM.q] = Q.bands.slice(); redo(); } })]),
+        el('p', { class: 'hint', style: 'margin-top:2px', text: 'Each number starts a band; values under the first are left as bare ground, and the last band has no upper limit.' + (HM.q === 'depth' ? '' : ' Velocity and D × V are mapped where the water is at least ' + Maps.MIN_D * 1000 + ' mm deep.') }));
+      b.append(sub('Times'));
+      if (r && r.status === 'done') {
+        const all = Maps.critical(e, r, { custom: HM.custom }).all;
+        for (const c of all) { const cb = el('input', { type: 'checkbox', checked: !HM.off.has(c.key) }); cb.addEventListener('change', () => { if (cb.checked) HM.off.delete(c.key); else HM.off.add(c.key); HM.single = -1; redo(); });
+          b.append(el('label', { class: 'tRow' }, [cb, el('span', { class: 'tm', text: c.max ? 'max' : fT(c.t) }), el('span', { class: 'lb', text: c.label }), /^c\d/.test(c.key) ? el('button', { type: 'button', class: 'x', title: 'Remove this time', text: '×', onclick: ev => { ev.preventDefault(); HM.custom.splice(+c.key.slice(1), 1); for (const k of [...HM.off]) if (/^c\d/.test(k)) HM.off.delete(k); HM.single = -1; redo(); } }) : null])); }
+        const ti = el('input', { type: 'number', min: 0, max: +(r.tEnd / 60).toFixed(1), step: 0.5, value: +(DISP.t / 60).toFixed(1) });
+        b.append(el('div', { class: 'grid', style: 'margin-top:9px;align-items:end' }, [field('Another time (min)', ti), el('button', { type: 'button', class: 'btn', text: 'Add this time', onclick: () => { const t = clamp(parseFloat(ti.value) || 0, 0, r.tEnd / 60) * 60; HM.custom.push(t); HM.single = -1; redo(); } })]),
+          el('p', { class: 'hint', text: 'Times that fall on the same step share one map.' + (r.trimmed ? ' Only the end and the maximum were kept for this storm to save memory: run it again for the other times.' : '') }));
+      } else b.append(el('p', { class: 'hint', style: 'margin-top:0', text: 'Run the storm, and its critical times are listed here: peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, the end of the rain, the end of the run, and the maximum over the storm.' }));
+      b.append(sub('On the maps'), el('div', { class: 'grid' }, [el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: HM.shade, onchange: ev => { HM.shade = ev.target.checked; redo(); } }), 'Ground shading, contours']), el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: HM.net, onchange: ev => { HM.net = ev.target.checked; redo(); } }), 'Pits and pipes'])]));
+    },
+    about(b) {
+      const a = el('div', { class: 'about' }); b.append(a);
+      a.innerHTML = '<div class="abHd"><span class="gwMark">' + $('wsBrand').querySelector('.gwMark').innerHTML + '</span><b>GRID<i>DY</i></b></div>'
+        + '<p>Griddy ' + VERSION + ', iteration ' + ITER + '. Rain on a grid, in the browser: nothing is uploaded, and it works offline (only the aerial photo needs a connection).</p>'
+        + '<div class="wsSub">How it works</div><ul><li><b>Surface flow.</b> The surface is cut into square cells. Each time step moves water between neighbouring cells with the local inertial form of the shallow water equations (Bates et al. 2010; de Almeida et al. 2012), with Manning friction and a time step that shortens as the water deepens. Volume is conserved, and the balance is reported under Results.</li>'
+        + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share.</li>'
+        + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet.</li>'
+        + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored.</li>'
+        + '<li><b>Heat maps.</b> Plan maps of depth, velocity or depth × velocity at the critical times of the storm (peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, end of the rain, end of the run) and the maximum over the storm, in colour bands whose limits you can set.</li>'
+        + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
+        + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no buildings, kerbs or walls beyond what the surface itself shows. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
+        + '<div class="wsSub">Keys and mouse</div><p><kbd>Space</kbd> run, pause or play &nbsp; <kbd>F</kbd> fit &nbsp; <kbd>V</kbd> plan or 3D &nbsp; <kbd>1</kbd>–<kbd>9</kbd> storm event &nbsp; <kbd>M</kbd> maximum &nbsp; <kbd>H</kbd> heat maps<br>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. Two fingers pan and pinch on a touch screen. Click the map to plot the depth at a point.</p>'
+        + '<div class="wsSub">Data</div><p>Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
+        + '<p style="color:#9a9a9a">Created by James Blyth using Claude.</p>';
+    }
+  };
+  function uiPane() {
+    HM.dirty = true; const k = S.pane, bd = $('wsPanelBd'), tools = $('wsTools'); if (tools.parentNode === bd) $('wsBody').append(tools);
+    document.querySelectorAll('#wsRail .ib,#wsTabs button').forEach(x => x.classList.toggle('on', x.dataset.p === k && !document.body.classList.contains('wsNoPanel')));
+    $('wsPanelT').textContent = k === 'view' ? 'View' : (PANES.find(p => p && p[0] === k) || ['', ''])[1]; const top = bd.scrollTop; bd.textContent = '';
+    if (k === 'view') { bd.append(tools); return; } paneFns[k](bd); bd.scrollTop = bd.dataset.k === k ? top : 0; bd.dataset.k = k;
+  }
+
+  /* ================================================================ interface: tools on the right, legend, summary, transport */
+  const VIEWS = [['3d', '3D', '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>'], ['plan', 'Plan', '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 10h16M10 4v16"/>'], ['maps', 'Heat maps', IC.maps], ['fit', 'Fit', '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/>'],
+    ['water', 'Water', '<path d="M12 3.5s6 6.5 6 11a6 6 0 01-12 0c0-4.500 6-11 6-11z"/>'], ['flow', 'Flow', '<path d="M3 8c3-2.500 5 2.500 8 0s5-2.500 8 0M3 14c3-2.500 5 2.500 8 0s5-2.500 8 0"/><path d="M18 5.5l2.200 2.300-2.500 1.700"/>'], ['rain', 'Rain', '<path d="M7 4l-2 5M12 4l-2 5M17 4l-2 5M9 13l-2 5M14 13l-2 5M19 13l-2 5"/>'], ['net', 'Pipes', IC.network]];
+  function buildTools() {
+    const box = $('views'); VIEWS.forEach(v => box.append(el('button', { type: 'button', class: 'ib', 'data-v': v[0], title: { '3d': 'Look at the surface in 3D (V)', plan: 'Plan: straight down, north up (V)', fit: 'Fit the surface in the view (F)', maps: 'Heat maps: banded plan maps at the critical times of the storm (H)', water: 'Show or hide the water', flow: 'Flow tracers: specks carried along by the water', rain: 'Show or hide the falling rain', net: 'Show or hide the pits and pipes' }[v[0]], html: svg(v[2]) + '<span class="rl">' + v[1] + '</span>', onclick: () => viewClick(v[0]) })));
+    const ls = $('layerSeg'); [['depth', 'Depth'], ['vel', 'Velocity'], ['haz', 'Hazard'], ['wse', 'Water level']].forEach(o => ls.append(el('button', { type: 'button', 'data-l': o[0], text: o[1], onclick: () => { O.layer = o[0]; fillRange(); DISP.dirty = true; uiTools(); } })));
+    const ms = $('maxSeg'); [[0, 'At this time'], [1, 'Maximum']].forEach(o => ms.append(el('button', { type: 'button', 'data-m': o[0], text: o[1], onclick: () => { O.max = !!o[0]; DISP.dirty = true; uiTools(); } })));
+    $('minD').addEventListener('change', ev => { O.minD = +ev.target.value; DISP.dirty = true; }); $('rangeSel').addEventListener('change', () => { DISP.dirty = true; }); fillRange();
+  }
+  function fillRange() { const s = $('rangeSel'), ly = O.layer, L = ly === 'depth' ? [0.1, 0.25, 0.5, 1, 2, 5] : ly === 'vel' ? [0.5, 1, 2, 4] : []; s.textContent = ''; s.append(el('option', { value: 'auto', text: 'Auto' })); L.forEach(v => s.append(el('option', { value: v, text: '0 to ' + v + (ly === 'depth' ? ' m' : ' m/s') }))); s.disabled = !L.length; }
+  function viewClick(k) { const c = View.V.cam; if (k === 'maps') { hmSet(!HM.on); if (HM.on && !phone.matches) { S.pane = 'maps'; document.body.classList.remove('wsNoPanel'); } return uiPane(); } if ((k === '3d' || k === 'plan') && HM.on) hmSet(false);
+    if (k === '3d') { View.setPlan(false); if (c.el > 80) c.el = 34; } else if (k === 'plan') View.setPlan(true); else if (k === 'fit') View.fit(); else if (k === 'north') { c.az = 0; View.V.dirty = true; } else { O[k] = !O[k]; View.V.dirty = true; labelsDirty = true; } uiTools(); }
+  function uiTools() { document.querySelectorAll('#views .ib').forEach(b => { const k = b.dataset.v; b.classList.toggle('on', k === 'maps' ? HM.on : k === '3d' ? !View.V.cam.plan && !HM.on : k === 'plan' ? View.V.cam.plan && !HM.on : k === 'fit' ? false : !!O[k]); }); document.querySelectorAll('#layerSeg button').forEach(b => b.classList.toggle('on', b.dataset.l === O.layer)); document.querySelectorAll('#maxSeg button').forEach(b => b.classList.toggle('on', !!+b.dataset.m === O.max)); uiLegend(); }
+  let lgKey = '';
+  function uiLegend() {
+    const box = $('legendBox'), e = cur(), r = e && e.res; if (!S.sg || !r) { box.hidden = true; lgKey = ''; return; } const ly = O.layer, R = O.range, key = ly + O.max + R.join(); if (key === lgKey && !box.hidden) return; lgKey = key; box.hidden = false; box.textContent = '';
+    const T = { depth: 'Depth (m)', vel: 'Velocity (m/s)', haz: 'Flood hazard (ARR)', wse: 'Water level (m)' }[ly]; box.append(el('div', { class: 'lgT', text: (O.max ? 'Maximum ' : '') + (O.max ? T.toLowerCase() : T) }));
+    if (ly === 'haz') { const c = el('div', { class: 'lgCls' }); View.RAMPS.haz.forEach((h, i) => c.append(el('span', null, [el('b', { style: 'background:' + h }), 'H' + (i + 1) + '  ' + ['generally safe', 'unsafe for small vehicles', 'unsafe for vehicles, children, the elderly', 'unsafe for people and vehicles', 'buildings may be damaged', 'unsafe for all; buildings may fail'][i]]))); box.append(c); return; }
+    const d = ly === 'wse' ? 1 : R[1] >= 2 ? 1 : 2; box.append(el('div', { class: 'lgBar', style: 'background:linear-gradient(90deg,' + View.RAMPS[ly].join(',') + ')' }), el('div', { class: 'lgTicks' }, [R[0], (R[0] + R[1]) / 2, R[1]].map((v, i) => el('span', { text: v.toFixed(d) + (i === 2 && ly !== 'wse' ? '+' : '') }))));
+  }
+  let lastHud = 0;
+  function uiHud(force) {
+    const now = performance.now(); if (!force && now - lastHud < 220) return; lastHud = now; const e = cur(), r = e && e.res, card = $('hudCard'); card.hidden = !S.sg || !e; if (card.hidden) return;
+    $('hudName').textContent = e.name + ' · ' + e.sub.split(' · ')[0]; const chip = $('hudChip'), st = !r ? 'READY' : O.max && r.maxH ? 'MAXIMUM' : r.status === 'running' ? (DISP.live ? 'LIVE ' : 'RUNNING ') + Math.round(r.t / r.tEnd * 100) + '%' : r.status === 'paused' ? 'PAUSED' : 'DONE'; chip.textContent = st; chip.className = 'chip' + (r && r.status === 'running' ? '' : ' idle');
+    const tEnd = r ? r.tEnd : (e.storm.durMin + S.model.runOn) * 60, s = DISP.stats; $('hudTime').textContent = 'Time ' + fT(DISP.t) + ' of ' + fT(tEnd); $('hudRain').textContent = s ? 'Rain ' + fN(s.rainMm, 1) + ' of ' + fN(e.storm.total, 1) + ' mm · ' + fN(rainAt(e, DISP.t), 0) + ' mm/h' : 'Rain ' + fN(e.storm.total, 1) + ' mm, peak ' + fN(e.storm.peakI, 0) + ' mm/h';
+    drawHyeto($('hudChart'), e, r ? DISP.t : null, false);
+    const hud = $('hud'); if (!r || !s) { hud.innerHTML = ''; hud.append(el('p', { class: 'mhint', style: 'margin:0', text: S.sg ? 'Press Run to rain this storm on the surface.' : 'Import a surface, then run a storm.' })); return; }
+    const rows = [['Time', fT(DISP.t) + ' of ' + fT(tEnd)], ['Rain so far', fN(s.rainMm, 1) + ' mm'], ['On the surface', fVol(s.store)], ['Deepest water now', fN(s.hmax, 2) + ' m'], ['Wet area (over 10 mm)', fN(s.wetArea, 0) + ' m²'], ['Left at the edges', fVol(s.out)]];
+    if (S.netPrep) rows.push(['Into pits', fVol(s.cap)], ['Out of outlets', fVol(s.toSurf + s.left)]); if (DISP.net && S.netPrep) { let q = 0; for (const v of DISP.net.pitCap) q += v; rows.push(['Pits taking now', fQ(q)]); }
+    hud.textContent = ''; hud.append(el('table', null, rows.map(x => el('tr', null, [el('td', { text: x[0] }), el('td', { text: x[1] })]))));
+  }
+  const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.500 4.500h4v15h-4zM13.500 4.500h4v15h-4z"/></svg>';
+  function uiRun() {
+    const e = cur(), r = e && e.res, mine = RUN.ev === e, rb = $('runBtn'), lbl = !r ? 'Run' : mine && RUN.state === 'running' ? 'Pause' : mine && RUN.state === 'paused' ? 'Resume' : 'Run again'; rb.querySelector('.tx').textContent = lbl; rb.querySelector('svg').outerHTML = mine && RUN.state === 'running' ? PAUSE : PLAY; rb.disabled = !S.sg || !e; $('resetBtn').disabled = !r; $('runAllBtn').disabled = !S.sg;
+    const tb = $('timeBar'); tb.hidden = !S.sg || !e; if (tb.hidden) return; const sl = $('tbSlider'), n = r ? r.frames.length : 0, live = !!(r && r.status !== 'done' && DISP.live), tEnd = r ? r.tEnd : (e.storm.durMin + S.model.runOn) * 60;
+    if (document.activeElement !== sl || live) sl.value = Math.round((r ? DISP.t / tEnd : 0) * 1000); sl.disabled = n < 2; $('tbTime').textContent = fT(DISP.t) + ' / ' + fT(tEnd);
+    $('tbPlay').innerHTML = (live && RUN.state === 'running' && mine) || DISP.playing ? PAUSE : PLAY; const lv = $('tbLive'); lv.hidden = !(r && r.status !== 'done'); lv.classList.toggle('on', live);
+    uiHud(false);
+  }
+  function playClick() {
+    const e = cur(), r = e && e.res; if (!e) return; if (!r) return startRun(e, false); const mine = RUN.ev === e;
+    if (r.status !== 'done' && DISP.live) return mine && RUN.state === 'running' ? pauseRun() : resumeRun();
+    if (DISP.playing) { DISP.playing = false; return uiRun(); } if (r.frames.length < 2) return; if (DISP.pos >= r.frames.length - 1.001) DISP.pos = 0; DISP.live = false; DISP.playing = true; if (O.max) { O.max = false; uiTools(); } uiRun();
+  }
+  function uiAll() { HM.dirty = true; renderEvents(); uiPane(); uiTools(); uiRun(); uiHud(true); renderProbe(); document.querySelector('#wsRail [data-p=results]').classList.toggle('ping', false); }
+
+  /* ================================================================ labels over the view: pit names and the probe points */
+  let labelsDirty = true, lastCamKey = '';
+  function placeLabels() {
+    const c = View.V.cam, key = [c.tx, c.ty, c.dist, c.az, c.el, c.plan, $('gl').clientWidth, $('gl').clientHeight, View.V.ex].join(); if (key === lastCamKey && !labelsDirty) return; lastCamKey = key; labelsDirty = false; const box = $('labels'); box.textContent = ''; if (!S.sg) return;
+    $('northG').setAttribute('transform', 'rotate(' + (-c.az) + ' 22 22)');
+    const np = S.netPrep; if (np && O.net && np.pits.length <= 150) for (const p of np.pits) { if (p.type === 'ND') continue; const xy = View.worldXY(p.x, p.y), q = View.project(xy[0], xy[1], View.wz((p.zs === p.zs ? p.zs : p.sl) + 0.1)); if (q) box.append(el('span', { class: 'pl' + (DISP.net && DISP.net.pitSur[p.i] > 0.001 ? ' sur' : ''), style: 'left:' + q[0].toFixed(1) + 'px;top:' + q[1].toFixed(1) + 'px', text: p.name })); }
+    S.probes.forEach((p, i) => { const w = View.cellXYZ(p.k), q = View.project(w[0], w[1], w[2]); if (q) box.append(el('span', { class: 'pp', style: 'left:' + q[0].toFixed(1) + 'px;top:' + q[1].toFixed(1) + 'px;background:' + CH.s[i], text: 'ABC'[i] })); });
+    $('zoomPct').textContent = Math.round(c.fit / c.dist * 100) + '%';
+  }
+
+  /* ================================================================ the frame loop */
+  let lastT = performance.now(), lastSur = '';
+  function loop(now) {
+    requestAnimationFrame(loop); const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const e = cur(), r = e && e.res;
+    if (DISP.playing && r && r.frames.length > 1) { DISP.pos += dt * (r.frames.length - 1) / Math.max(4, Math.min(70, S.playSecs)); if (DISP.pos >= r.frames.length - 1) { DISP.pos = r.frames.length - 1; DISP.playing = false; } DISP.dirty = true; }
+    if (DISP.dirty && S.sg) { DISP.dirty = false; showFrame(); uiRun(); uiHud(!DISP.playing); uiLegend(); drawProbe(); const sk = DISP.net ? Array.from(DISP.net.pitSur, v => v > 0.001 ? 1 : 0).join('') : ''; if (sk !== lastSur) { lastSur = sk; labelsDirty = true; } if (S.probes.length) labelsDirty = true; }
+    if (HM.on) { if (HM.dirty) hmDraw(); return; }
+    const a = View.stepFlow(dt), b = View.stepRain(dt);
+    if (View.V.dirty || a || b) View.draw(); placeLabels();
+  }
+
+  /* ================================================================ mouse, touch and keys */
+  function bindCanvas() {
+    const cv = $('gl'), pts = new Map(); let moved = 0, pinch = 0, mid = null, btn = 0, shift = false, lastHover = 0;
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; } if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
+    cv.addEventListener('pointermove', e => {
+      const p0 = pts.get(e.pointerId);
+      if (!p0) { const now = performance.now(); if (now - lastHover > 60 && S.sg) { lastHover = now; hover(e.clientX, e.clientY); } return; }
+      const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
+      else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; if (pinch > 0 && d > 0) View.zoom(pinch / d); View.pan(m[0] - mid[0], m[1] - mid[1]); pinch = d; mid = m; }
+    });
+    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY); } };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { $('wsXY').textContent = ''; });
+    cv.addEventListener('wheel', e => { e.preventDefault(); View.zoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0015), e.clientX, e.clientY); }, { passive: false });
+    document.querySelectorAll('#wsZoomBox .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'fit') View.fit(); else View.zoom(z === 'in' ? 0.8 : 1.25); }));
+  }
+  function hover(x, y) { const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
+    o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
+  function clickMap(x, y) { if (!S.sg) return; const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
+  function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
+    if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') closeMenu(); }); }
+
+  /* ================================================================ menus */
+  let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
+  const MENUS = {
+    file: () => [['Import a surface or project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
+    view: () => [['3D', 'V', () => viewClick('3d')], ['Plan', 'V', () => viewClick('plan')], ['Heat maps at the critical times', 'H', () => viewClick('maps')], ['Fit the surface', 'F', () => viewClick('fit')], ['North up', '', () => viewClick('north')], null, [(O.water ? '✓ ' : '') + 'Water', '', () => viewClick('water')], [(O.flow ? '✓ ' : '') + 'Flow tracers', '', () => viewClick('flow')], [(O.rain ? '✓ ' : '') + 'Falling rain', '', () => viewClick('rain')], [(O.net ? '✓ ' : '') + 'Pits and pipes', '', () => viewClick('net')], [(O.max ? '✓ ' : '') + 'Maximum over the storm', 'M', () => { O.max = !O.max; DISP.dirty = true; uiTools(); }]],
+    sim: () => [['Run, pause or resume this storm', 'Space', runClick], ['Run every storm event', '', runAll], ['Clear the results of this storm', '', resetClick], ['Clear all results', '', () => { clearResults(); setStatus('All results cleared.'); uiAll(); }], null, ['Add a storm event', '', addEventClick]],
+    help: () => [['How Griddy works, and its limits', '', () => openPaneForce('about')], ['Keys and mouse', '', () => openPaneForce('about')]]
+  };
+  const openPaneForce = k => { S.pane = k; document.body.classList.remove('wsNoPanel', 'wsNoLeft'); if (phone.matches) document.body.classList.add('drawer'); uiPane(); };
+  function bindMenus() {
+    document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); const was = pop && b.classList.contains('open'); closeMenu(); if (was) return; b.classList.add('open'); pop = el('div', { id: 'wsPop' }); for (const it of MENUS[b.dataset.menu]()) pop.append(it ? el('button', { type: 'button', onclick: () => { closeMenu(); it[2](); } }, [el('span', { text: it[0] }), it[1] ? el('small', { text: it[1] }) : null]) : el('hr')); const r = b.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = r.bottom + 2 + 'px'; document.body.append(pop); }));
+    document.addEventListener('click', closeMenu);
+    $('wsTgLeft').addEventListener('click', () => { document.body.classList.toggle('wsNoLeft'); $('wsTgLeft').classList.toggle('off', document.body.classList.contains('wsNoLeft')); View.V.dirty = true; });
+    $('wsTgRight').addEventListener('click', () => { document.body.classList.toggle('wsNoRight'); $('wsTgRight').classList.toggle('off', document.body.classList.contains('wsNoRight')); View.V.dirty = true; });
+    $('wsTgClean').addEventListener('click', () => { const on = !document.body.classList.contains('wsNoLeft') || !document.body.classList.contains('wsNoRight'); document.body.classList.toggle('wsNoLeft', on); document.body.classList.toggle('wsNoRight', on); $('wsTgLeft').classList.toggle('off', on); $('wsTgRight').classList.toggle('off', on); View.V.dirty = true; });
+    $('wsPanelX').addEventListener('click', () => { if (phone.matches) document.body.classList.remove('drawer'); else document.body.classList.add('wsNoPanel'); uiPane(); View.V.dirty = true; });
+    $('wsMenuBtn').addEventListener('click', () => { document.body.classList.toggle('drawer'); uiPane(); });
+  }
+  function resetClick() { const e = cur(); if (!e) return; if (RUN.ev === e) stopRun(true); e.res = null; RUN.queue = RUN.queue.filter(x => x !== e); DISP.live = true; DISP.pos = 0; DISP.playing = false; DISP.dirty = true; setStatus('Results of ' + e.name + ', ' + e.sub.split(' · ')[0] + ' cleared.'); uiAll(); }
+  function addEventClick() { const c = cur(), e = addEvent(c && c.kind === 'ifd' ? { aep: c.aep, dur: c.dur, pattern: c.pattern, arrId: c.arrId, uplift: c.uplift } : {}); S.cur = S.events.indexOf(e); DISP.dirty = true; openPaneForce('rain'); uiAll(); setStatus('Storm event ' + S.events.length + ' added: set its AEP, duration and pattern under Selected storm.'); }
+
+  /* ================================================================ start */
+  function init() {
+    buildRail(); buildTools(); bindCanvas(); bindKeys(); bindMenus();
+    addEvent({ aep: 10, dur: 30 }); addEvent({ aep: 1, dur: 30 }); addEvent({ aep: 1, dur: 60 }); S.cur = 1;
+    $('runBtn').addEventListener('click', runClick); $('resetBtn').addEventListener('click', resetClick); $('runAllBtn').addEventListener('click', runAll); $('evAdd').addEventListener('click', addEventClick);
+    $('tbPlay').addEventListener('click', playClick); $('tbLive').addEventListener('click', () => { DISP.live = true; DISP.playing = false; DISP.dirty = true; });
+    $('tbSlider').addEventListener('input', ev => { const r = cur() && cur().res; if (!r || r.frames.length < 2) return; DISP.live = false; DISP.playing = false; const t = +ev.target.value / 1000 * r.tEnd; let p = r.frames.length - 1; for (let i = 0; i < r.frames.length - 1; i++) if (t <= r.frames[i + 1].t) { p = i + (t - r.frames[i].t) / Math.max(1e-6, r.frames[i + 1].t - r.frames[i].t); break; } DISP.pos = clamp(p, 0, r.frames.length - 1); if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; });
+    $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
+    $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroDemo').addEventListener('click', loadDemo);
+    $('mapClose').addEventListener('click', () => { hmSet(false); uiPane(); }); $('mapSave').addEventListener('click', hmSave); $('mapAll').addEventListener('click', () => { HM.single = -1; HM.dirty = true; }); $('mapPrev').addEventListener('click', () => hmStep(-1)); $('mapNext').addEventListener('click', () => hmStep(1));
+    $('mapCv').addEventListener('pointermove', ev => { if (ev.pointerType !== 'touch') hmHover(ev); }); $('mapCv').addEventListener('pointerleave', () => { $('mapTip').hidden = true; });
+    $('mapCv').addEventListener('click', ev => { const R = hmHover(ev); if (HM.single >= 0) { HM.single = -1; HM.dirty = true; } else if (R && HM.np > 1) { HM.single = R.k; HM.dirty = true; } });
+    $('north').addEventListener('click', () => viewClick('north')); if (window.ResizeObserver) new ResizeObserver(() => { HM.dirty = true; }).observe($('mapWrap'));
+    $('fileIn').addEventListener('change', ev => { const L = [...ev.target.files]; if (L.length) handleFiles(L, importHint); });
+    let dragN = 0; window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragN++; document.body.classList.add('dropping'); e.preventDefault(); } }); window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    window.addEventListener('dragleave', () => { dragN = Math.max(0, dragN - 1); if (!dragN) document.body.classList.remove('dropping'); }); window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; document.body.classList.remove('dropping'); const L = [...(e.dataTransfer ? e.dataTransfer.files : [])]; if (L.length) handleFiles(L, null); });
+    window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
+    $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
+    uiAll(); requestAnimationFrame(loop);
+    window.Griddy = { S, View, Core, Maps, HM, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+  }
+  init();
+})();
