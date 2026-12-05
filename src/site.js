@@ -131,11 +131,15 @@ function GriddySite(Core) {
     return (j.features || []).map(f => f.attributes).filter(a => a.res_value != null).map(a => ({ id: a.objectid, name: a.name, year: a.year, res: a.res_value, when: a.capturestart }));
   }
   const defaultEpoch = eps => eps.find(e => e.res <= 20) || eps[0] || null;
+  // the addresses of the pictures a map of the place is made of: the aerial photo, and the State's own drawing of its contours (lines with their levels written on, see-through)
+  function aerialUrl(box, wkid, epoch, w, h) {
+    const q = new URLSearchParams({ bbox: box.join(','), bboxSR: String(wkid), imageSR: String(wkid), size: w + ',' + h, format: 'jpgpng', interpolation: 'RSP_BilinearInterpolation', f: 'image' });
+    if (epoch && epoch.id != null) q.set('mosaicRule', JSON.stringify({ mosaicMethod: 'esriMosaicLockRaster', lockRasterIds: [epoch.id], ascending: true, mosaicOperation: 'MT_FIRST' })); return SVC.img + '/exportImage?' + q.toString();
+  }
+  const contourPicUrl = (box, wkid, w, h, dpi) => SVC.cont + '/export?' + new URLSearchParams({ bbox: box.join(','), bboxSR: String(wkid), imageSR: String(wkid), size: w + ',' + h, dpi: String(Math.round(dpi || 96)), format: 'png32', transparent: 'true', f: 'image' }).toString();
   async function getAerial(box, wkid, epoch, maxPx) {   // one picture of the window, north up
     const w0 = box[2] - box[0], h0 = box[3] - box[1], k = Math.min((maxPx || 2048) / Math.max(w0, h0), 12), w = Math.max(64, Math.round(w0 * k)), h = Math.max(64, Math.round(h0 * k));
-    const q = new URLSearchParams({ bbox: box.join(','), bboxSR: String(wkid), imageSR: String(wkid), size: w + ',' + h, format: 'jpgpng', interpolation: 'RSP_BilinearInterpolation', f: 'image' });
-    if (epoch && epoch.id != null) q.set('mosaicRule', JSON.stringify({ mosaicMethod: 'esriMosaicLockRaster', lockRasterIds: [epoch.id], ascending: true, mosaicOperation: 'MT_FIRST' }));
-    let r; try { r = await _fetch(SVC.img + '/exportImage?' + q.toString()); } catch (e) { throw new Error('could not reach the aerial imagery service'); } if (!r.ok) throw new Error('the aerial imagery service answered ' + r.status);
+    let r; try { r = await _fetch(aerialUrl(box, wkid, epoch, w, h)); } catch (e) { throw new Error('could not reach the aerial imagery service'); } if (!r.ok) throw new Error('the aerial imagery service answered ' + r.status);
     const b = await r.blob(); if (!/^image\//.test(b.type || 'image/')) throw new Error('the aerial imagery service did not send a picture'); return createImageBitmap(b);
   }
 
@@ -191,6 +195,6 @@ function GriddySite(Core) {
   const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const ringArea = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
   const bboxOf = rings => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return [x0, y0, x1, y1]; };
-  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
+  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;

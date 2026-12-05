@@ -19,13 +19,17 @@ brand mark style.
 ## What it does
 
 - **Search for a site:** type a Queensland address or a lot on plan. Griddy finds it in the
-  State's address points, the way Groundwork does, then fetches the lot boundaries, the ground
-  and the aerial photo. The ground is the State's LiDAR ground model where it has one (bare-earth
-  levels 1 m apart, a small download; the 30 m SRTM model elsewhere). Choose **Contours** to
-  build it from the State's contour lines instead, as Groundwork fetches them (1 m, otherwise
-  5 m or 10 m): a far bigger download, because the State sends each contour line whole. You
-  then draw the area to rain on; everything outside it is trimmed off and the storm is run on
-  what is left.
+  State's address points, the way Groundwork does, and opens a full-screen map of the place: the
+  aerial photo, the State's contours with their levels written on, and the lot boundaries. Drag
+  to move about and scroll or pinch to zoom; the pictures are fetched afresh for wherever you
+  look. Press **Draw the simulation area**, click round its edge (or use the lot, or the whole
+  view) and **Finish**: the ground for that area is fetched, trimmed to it, and shown in 3D with
+  the aerial laid on it, ready to run.
+- **Ground for a searched site:** the State's LiDAR ground model where it has one (bare-earth
+  levels 1 m apart, a small download; the 30 m SRTM model elsewhere). Choose **Contours** on the
+  start screen to build it from the State's contour lines instead, as Groundwork fetches them
+  (1 m, otherwise 5 m or 10 m): a far bigger download, because the State sends each contour
+  line whole.
 - **Surface:** a DEM as GeoTIFF, ESRI ASCII grid (.asc) or XYZ points; a TIN as LandXML or DXF
   3D faces; or a Sandpit (.spt) or Groundwork project with its surface.
 - **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
@@ -69,7 +73,7 @@ hydraulic grade line through the network, no storage or travel time in the pipes
 roughness and one loss setting for the whole surface. The LiDAR ground model is bare earth at
 1 m: buildings are not in it, and kerbs and narrow drains only partly. Ground built from
 contours holds nothing smaller than the contour interval, and a hilltop or the floor of a
-hollow is flat at its last contour. Water reaching the edge of the rainfall
+hollow is flat at its last contour. Water reaching the edge of the simulation
 area leaves the model, and nothing runs on from outside it. Check anything that matters in DRAINS,
 TUFLOW or HEC-RAS.
 
@@ -79,7 +83,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 8    # writes ../index.html, stamped with the iteration number given
+python3 build.py 9    # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

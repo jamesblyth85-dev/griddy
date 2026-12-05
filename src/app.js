@@ -28,7 +28,7 @@
     pane: 'surface', probes: [], playSecs: 28
   };
   const O = View.V.opt; O.lots = true;   // what the view shows
-  const DRAW = { on: false, pts: [], hover: null }, OV = { lines: [] };   // drawing the rainfall area on a searched site; the boundary lines laid over the view
+  const SM = { on: false, draw: false, pts: [], hover: null, showCont: true, pics: {}, want: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
   const RUN = { ev: null, state: 'idle', queue: [], eng: null };
   const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
   const cur = () => S.events[S.cur] || null;
@@ -66,7 +66,7 @@
   function shimEngine(onmsg) { const E = { shim: true }, scope = { postMessage: m => setTimeout(() => { if (!E.dead) onmsg(m, E); }, 0), onmessage: null }; Core.workerMain(scope); E.post = m => setTimeout(() => scope.onmessage({ data: m }), 0); E.kill = () => { E.dead = true; scope.onmessage({ data: { type: 'stop' } }); }; return E; }
   const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
   function startRun(e, fast) {
-    if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return; if (DRAW.on) return setStatus('Finish drawing the area to rain on first (or choose Use the lot, or Use all shown).', 'warn');
+    if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return;
     stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor(72e6 / (6 * N)), 30, 240), outDt = niceStep(tEnd / maxF);
     let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < 330e6) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
     e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now() };
@@ -117,7 +117,7 @@
 
   /* ================================================================ the surface, the grid and the network */
   function setSurface(g, name, keepNet) {
-    if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) { S.site = null; endDraw(); } S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
+    if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && !netFits(S.net, g)) { S.net = null; S.netName = ''; }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
@@ -218,64 +218,122 @@
     if (!quiet) busy(''); View.V.dirty = true; if (S.pane === 'surface') uiPane();
   }
 
-  /* ================================================================ search for a site: the lot, its neighbours, the contours and the aerial, then draw the area to rain on */
+  /* ================================================================ search for a site: a full-screen map to move about on; the area to simulate is drawn on it, trimmed out, and shown in 3D */
   const haNum = a => a >= 10000 ? fN(a / 1e4, 2) + ' ha' : fN(a, 0) + ' m²';
-  const siteMsg = (t, cls) => { const m = $('hSearchMsg'); if (m) { m.textContent = t; m.className = cls || ''; } busy(cls ? '' : t); };
-  const SEARCH_HINT = "Finds the lot, the ground there and the aerial photo, then asks you to draw the area to rain on.";
-  // where the ground of a searched site comes from: the State's LiDAR ground model (the levels themselves, 1 m apart), or a surface built from its contours as Groundwork does
+  const siteMsg = (t, cls) => { const m = $('hSearchMsg'); if (m) { m.textContent = t; m.className = cls || ''; } };
+  const SEARCH_HINT = 'Opens a full-screen map of the place, with the aerial photo, the contours and the lot boundaries. Move about on it, then draw the area to simulate.';
+  // where the ground of a searched site comes from: the State's LiDAR ground model (the levels themselves, 1 m apart), or a surface built from its contours as Groundwork fetches them
   const groundName = site => site.ground === 'dem' ? (site.dem.lidar ? site.dem.cell + ' m LiDAR ground model' : site.dem.known ? '30 m SRTM ground model' : site.dem.cell + ' m ground model') : site.cont.interval + ' m contours';
-  async function loadSite(rec, widen, from) {
-    stopRun(true); endDraw(); from = from || S.siteFrom || 'dem'; siteMsg('Finding the lot for ' + rec.address + '…'); const subj = await Site.getSubject(rec), bb = Site.bboxOf(subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]);
-    let pad = clamp(size, 120, 400) * (widen || 1); pad = Math.min(pad, Math.max(120, (3000 - size) / 2)); const win = [Math.floor(bb[0] - pad), Math.floor(bb[1] - pad), Math.ceil(bb[2] + pad), Math.ceil(bb[3] + pad)], cx = (win[0] + win[2]) / 2, cy = (win[1] + win[3]) / 2, wk = subj.wkid;
-    siteMsg('Fetching the lot boundaries, the ground and the aerial surveys…'); const lotsP = Site.getLots(win, wk).catch(() => []), epsP = Site.getEpochs(cx, cy, wk).catch(() => []);
-    let ground = null, dem = null, cont = null, grid = null, why = '';
+  async function loadSite(rec) { siteMsg('Finding the lot for ' + rec.address + '…'); const subj = await Site.getSubject(rec); smOpen(rec, subj); }
+
+  /* ---------- the map: pictures of the view from the State's services (the aerial, and its drawing of the contours), with the lot boundaries over them */
+  const smRect = () => { const r = $('smCv').getBoundingClientRect(); return { l: r.left, t: r.top, w: Math.max(2, r.width), h: Math.max(2, r.height) }; };
+  const smW2S = (E, N) => { const r = SM.rect; return [(E - SM.cx) / SM.mpp + r.w / 2, r.h / 2 - (N - SM.cy) / SM.mpp]; }, smS2W = (x, y) => { const r = SM.rect; return [SM.cx + (x - r.w / 2) * SM.mpp, SM.cy - (y - r.h / 2) * SM.mpp]; };
+  const smViewBox = k => { const r = SM.rect, hw = r.w / 2 * SM.mpp * (1 + (k || 0)), hh = r.h / 2 * SM.mpp * (1 + (k || 0)); return [SM.cx - hw, SM.cy - hh, SM.cx + hw, SM.cy + hh]; };
+  const smBusy = t => { const b = $('smBusy'); b.hidden = !t; if (t) b.textContent = t; };
+  const smSay = (t, cls) => { const h = $('smHint'); h.textContent = t; h.className = cls || ''; };
+  function smHint() {
+    const n = SM.pts.length; if (!SM.draw) return smSay('Drag to move the map, scroll or pinch to zoom. When the catchment is in view, draw the area to simulate.');
+    smSay(!n ? 'Click round the edge of the area to simulate. Dragging still moves the map.' : n < 3 ? n + ' point' + (n > 1 ? 's' : '') + ' so far: it takes at least three.' : n + ' points, ' + haNum(Site.ringArea(SM.pts)) + '. Click on round the edge, or Finish.');
+  }
+  function smUi() { const d = SM.draw; $('siteMap').classList.toggle('drawing', d); $('smDraw').hidden = d; $('smLot').hidden = d; $('smView').hidden = d; $('smUndo').hidden = !d; $('smDone').hidden = !d; $('smUndo').disabled = !SM.pts.length; $('smDone').disabled = SM.pts.length < 3; $('smBack').textContent = d ? 'Cancel' : 'Back'; $('smBack').title = d ? 'Stop drawing (Escape)' : 'Leave the map (Escape)'; document.querySelector('#smZoom [data-z=cont]').classList.toggle('off', !SM.showCont); smHint(); SM.dirty = true; }
+  function smHome() { const bb = Site.bboxOf(SM.subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]), half = size / 2 + clamp(size * 1.5, 110, 320), r = SM.rect; SM.cx = (bb[0] + bb[2]) / 2; SM.cy = (bb[1] + bb[3]) / 2; SM.mpp = 2 * half / Math.max(120, Math.min(r.w, r.h)); }
+  function smOpen(rec, subj, o) {
+    o = o || {}; if (HM.on) hmSet(false); closeMenu(); Object.assign(SM, { on: true, rec, subj, wk: subj.wkid, draw: false, pts: [], hover: null, lots: [], lotsBox: null, lotsSeq: 0, pics: { aerial: null, cont: null }, want: {}, eps: o.eps || [], epoch: o.epoch || null, epAt: null, prev: o.prev || null, seq: 0, pend: 0, busyWork: false });
+    $('siteMap').hidden = false; $('hero').hidden = true; $('smAddr').textContent = rec.address + (subj.lotplan && !rec.lotOnly ? '  ·  ' + subj.lotplan : ''); SM.rect = smRect();
+    if (o.view) { SM.cx = o.view[0]; SM.cy = o.view[1]; SM.mpp = o.view[2]; } else smHome(); smBusy(''); smUi(); smSettle(0); $('smCv').focus({ preventScroll: true });
+  }
+  function smClose() { if (!SM.on) return; SM.on = false; clearTimeout(SM.timer); SM.seq++; SM.pics = { aerial: null, cont: null }; SM.lots = []; $('siteMap').hidden = true; if (!S.sg) { $('hero').hidden = false; $('heroX').hidden = true; siteMsg(SEARCH_HINT, ''); } }
+  const smSettle = ms => { clearTimeout(SM.timer); SM.timer = setTimeout(smFetch, ms == null ? 260 : ms); SM.dirty = true; };
+  // fetch what the view needs: a picture is asked for a little wider than the screen, and the one already there stays (stretched) until the new one arrives
+  function smFetch() {
+    if (!SM.on) return; SM.rect = smRect(); const my = ++SM.seq, r = SM.rect, dpr = Math.min(2, window.devicePixelRatio || 1), box = smViewBox(0.18).map(v => Math.round(v * 10) / 10), wm = box[2] - box[0];
+    let pw = r.w * 1.18 * dpr, ph = r.h * 1.18 * dpr; const sc = Math.min(1, 2048 / Math.max(pw, ph)); pw = Math.max(16, Math.round(pw * sc)); ph = Math.max(16, Math.round(ph * sc));
+    const pic = (key, url) => { if (SM.want[key] === url) return; SM.want[key] = url; const im = new Image(); SM.pend++; const done = ok => { SM.pend--; if (ok && SM.on && SM.want[key] === url) { SM.pics[key] = { img: im, box }; SM.dirty = true; } if (!SM.pend && !SM.busyWork) smBusy(''); }; im.onload = () => done(true); im.onerror = () => done(false); im.src = url; if (!SM.busyWork) smBusy('Loading the map…'); };
+    const aerial = () => pic('aerial', Site.aerialUrl(box, SM.wk, SM.epoch, pw, ph));
+    // which aerial survey: the newest sharp one over the middle of the view, looked up again when the view has moved well away from where it was last asked
+    if (!SM.epAt || Math.hypot(SM.cx - SM.epAt[0], SM.cy - SM.epAt[1]) > Math.max(400, wm * 0.5)) { const first = !SM.epAt && !SM.epoch; SM.epAt = [SM.cx, SM.cy]; Site.getEpochs(SM.cx, SM.cy, SM.wk).then(eps => { if (!SM.on || my !== SM.seq && !first) return; SM.eps = eps; const keep = SM.epoch && eps.find(e => e.id === SM.epoch.id); if (!keep) { SM.epoch = Site.defaultEpoch(eps); if (my === SM.seq || first) { SM.want.aerial = null; const b2 = smViewBox(0.18).map(v => Math.round(v * 10) / 10); pic('aerial', Site.aerialUrl(SM.seq === my ? box : b2, SM.wk, SM.epoch, pw, ph)); } } }).catch(() => { if (first && SM.on) aerial(); }); if (!first) aerial(); }
+    else aerial();
+    if (SM.showCont) pic('cont', Site.contourPicUrl(box, SM.wk, pw, ph, 96 * pw / (r.w * 1.18))); 
+    // the lot boundaries, as lines, while the view is no wider than a couple of kilometres
+    if (wm <= 2600) { const v = smViewBox(0), L = SM.lotsBox; if (!L || v[0] < L[0] || v[1] < L[1] || v[2] > L[2] || v[3] > L[3]) { const b = smViewBox(0.45), q = ++SM.lotsSeq; Site.getLots(b, SM.wk).then(lots => { if (SM.on && q === SM.lotsSeq) { SM.lots = lots.map(l => ({ lotplan: l.lotplan, rings: l.rings, bb: Site.bboxOf(l.rings) })); SM.lotsBox = b; SM.dirty = true; } }).catch(() => {}); } }
+  }
+  function smPaint() {
+    SM.dirty = false; const cv = $('smCv'), r = SM.rect = smRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.w * dpr), H = Math.round(r.h * dpr); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; smSettle(); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#3a3a3a'; c.fillRect(0, 0, r.w, r.h); c.imageSmoothingQuality = 'high';
+    for (const key of ['aerial', 'cont']) { const p = SM.pics[key]; if (!p || (key === 'cont' && !SM.showCont)) continue; const a = smW2S(p.box[0], p.box[3]), b = smW2S(p.box[2], p.box[1]); try { c.drawImage(p.img, a[0], a[1], b[0] - a[0], b[1] - a[1]); } catch (e) { /* a picture that did not decode */ } }
+    const v = smViewBox(0), ring = (R, close) => { for (let i = 0; i < R.length; i++) { const q = smW2S(R[i][0], R[i][1]); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); } if (close) c.closePath(); }, two = (dark, wd, light, wl, dash) => { c.lineJoin = 'round'; c.setLineDash([]); c.strokeStyle = dark; c.lineWidth = wd; c.stroke(); c.setLineDash(dash || []); c.strokeStyle = light; c.lineWidth = wl; c.stroke(); c.setLineDash([]); };
+    if (SM.lots.length && v[2] - v[0] <= 2600) { c.beginPath(); for (const l of SM.lots) { if (l.bb[2] < v[0] || l.bb[0] > v[2] || l.bb[3] < v[1] || l.bb[1] > v[3]) continue; for (const R of l.rings) ring(R, true); } two('rgba(0,0,0,.55)', 2.6, '#fff', 1); }
+    if (SM.prev) { c.beginPath(); ring(SM.prev, true); two('rgba(0,0,0,.6)', 4, '#f6ead2', 1.8, [7, 4]); }
+    c.beginPath(); for (const R of SM.subj.rings) ring(R, true); two('rgba(0,0,0,.65)', 4.6, '#ffd400', 2.4);
+    if (SM.draw && SM.pts.length) { const P = SM.hover ? SM.pts.concat([SM.hover]) : SM.pts, cl = P.length >= 3; c.beginPath(); ring(P, cl); if (cl) { c.fillStyle = 'rgba(217,137,79,.25)'; c.fill(); } two('rgba(0,0,0,.65)', 4.4, '#f6ead2', 2.2);
+      SM.pts.forEach((q, i) => { const s = smW2S(q[0], q[1]); c.beginPath(); c.arc(s[0], s[1], i ? 4.5 : 7, 0, 6.2832); c.fillStyle = i ? '#f6ead2' : '#a4532c'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 1.4; c.stroke(); }); }
+    const want = 110 * SM.mpp, nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].reduce((a, b) => b <= want ? b : a, 1), sb = $('smScale'); sb.firstElementChild.style.width = Math.round(nice / SM.mpp) + 'px'; sb.lastElementChild.textContent = nice >= 1000 ? nice / 1000 + ' km' : nice + ' m';
+  }
+  function smZoomAt(f, x, y) { const r = SM.rect; if (x == null) { x = r.w / 2; y = r.h / 2; } const w0 = smS2W(x, y); SM.mpp = clamp(SM.mpp * f, 0.03, 30); SM.cx = w0[0] - (x - r.w / 2) * SM.mpp; SM.cy = w0[1] + (y - r.h / 2) * SM.mpp; smSettle(); }
+  function smClick(x, y) {   // (x, y on the canvas) a point of the area, while drawing
+    if (!SM.draw) return; const n = SM.pts.length, near = (q, d) => { const s = smW2S(q[0], q[1]); return Math.hypot(s[0] - x, s[1] - y) < d; };
+    if (n && near(SM.pts[n - 1], 6)) return; if (n >= 3 && near(SM.pts[0], 13)) return smFinish(); SM.pts.push(smS2W(x, y)); smUi();
+  }
+  function smDrawing(on) { SM.draw = on; SM.pts = []; SM.hover = null; smUi(); }
+  function smFinish() { if (!SM.draw) return; if (SM.pts.length < 3) return smSay('Click at least three points round the area to simulate.', 'err'); smBuild(SM.pts.slice()); }
+  async function smBuild(poly) {
+    if (SM.busyWork) return; SM.busyWork = true; const r = SM.rect;
+    try { await buildArea({ rec: SM.rec, subj: SM.subj, poly, eps: SM.eps, epoch: SM.epoch, lots: SM.lots, lotsBox: SM.lotsBox, view: [SM.cx, SM.cy, SM.mpp] }, t => smBusy(t)); }
+    catch (e) { smBusy(''); smSay(String(e && e.message || e), 'err'); }
+    SM.busyWork = false; if (SM.on && !SM.pend) smBusy('');
+  }
+  // the area to simulate, cut out of the ground: fetch the ground for it, trim it to the polygon, and show it in 3D
+  async function buildArea(a, say) {
+    say = say || busy; const P = a.poly, wk = a.subj.wkid, bb0 = Site.bboxOf([P]), area = Site.ringArea(P), w = bb0[2] - bb0[0], h = bb0[3] - bb0[1];
+    if (!(area > 40)) throw new Error('That area is too small to model. Draw a bigger one.'); if (Math.max(w, h) > 6000) throw new Error('That area is ' + fN(Math.max(w, h) / 1000, 1) + ' km across. Keep it under 6 km: draw a smaller one.');
+    const from = a.from || S.siteFrom || 'dem', c0 = Site.demCell(bb0), bb = [Math.floor(bb0[0]) - c0, Math.floor(bb0[1]) - c0, Math.ceil(bb0[2]) + c0, Math.ceil(bb0[3]) + c0], inside = (x, y) => Site.inRing(P, x, y); let grid = null, ground = null, dem = null, cont = null, why = '';
     if (from !== 'contours') {   // the LiDAR ground model first: it is the levels themselves, and a small download
-      try { const [g, sv] = await Promise.all([Site.getDem(win, wk), Site.getDemSurveys(win, wk).catch(() => [])]); if (!(g.n > 0.5 * g.W * g.H)) throw new Error('it has no levels over most of this area');
-        const top = sv.find(v => v.res <= 2) || null; dem = { cell: g.cx, lidar: !!top, known: sv.length > 0, survey: top || sv[0] || null }; grid = g; ground = 'dem'; }
+      try { say('Fetching the ground for the area…'); const [g, sv] = await Promise.all([Site.getDem(bb, wk), Site.getDemSurveys(bb, wk).catch(() => [])]); if (!(g.n > 0.5 * g.W * g.H)) throw new Error('it has no levels over most of this area');
+        const top = sv.find(v => v.res <= 2) || null; dem = { cell: g.cx, lidar: !!top, known: sv.length > 0, survey: top || sv[0] || null }; grid = Site.cropGrid(g, bb, inside); ground = 'dem'; }
       catch (e) { why = String(e && e.message || e); }
     }
     if (!grid) {   // the contours, as Groundwork fetches them
-      siteMsg((why ? 'The LiDAR ground model could not be used (' + why + '). ' : '') + 'Fetching the contours…');
-      cont = await Site.getContours(win, wk, 30, (iv, n, of) => siteMsg('Fetching the ' + iv + ' m contours: ' + n + ' of ' + of + ' lines. The State sends each line whole, so this is a big download.'));
-      if (!cont.feats.length) throw new Error('The State has no ' + (why ? 'ground model or ' : '') + 'contours here, so there is no ground to rain on. Import a surface for this site instead.');
-      const cell = niceUp(Math.sqrt((win[2] - win[0]) * (win[3] - win[1]) / 45000), [1, 2, 3, 4, 5, 10, 20]);
-      grid = await Site.contourGrid(cont, win, cell, null, f => siteMsg('Building the ground from the ' + cont.interval + ' m contours… ' + Math.round(f * 100) + '%'));
-      if (!(grid.n > 8)) throw new Error('The contours here are too sparse to build a ground surface from. Import a surface for this site instead.'); ground = 'contours';
+      say((why ? 'The LiDAR ground model could not be used (' + why + '). ' : '') + 'Fetching the contours…');
+      const c = await Site.getContours(bb, wk, 30, (iv, n, of) => say('Fetching the ' + iv + ' m contours: ' + n + ' of ' + of + ' lines. The State sends each line whole, so this is a big download.'));
+      if (!c.feats.length) throw new Error('The State has no ' + (why ? 'ground model or ' : '') + 'contours here, so there is no ground to rain on. Import a surface for this site instead.');
+      const cell = Math.max(c.interval >= 5 ? 2 : 1, niceUp(Math.sqrt(w * h / 110000), [1, 2, 3, 4, 5, 10, 20]));
+      grid = await Site.contourGrid(c, bb, cell, inside, f => say('Building the ground from the ' + c.interval + ' m contours… ' + Math.round(f * 100) + '%')); ground = 'contours'; cont = { interval: c.interval, lines: c.lines || c.feats.length };
     }
-    grid.epsg = wk; grid.fromSite = 'preview'; const [lots, eps] = await Promise.all([lotsP, epsP]);
-    S.site = { rec, subj, win, lots, ground, dem, cont, demWhy: why, eps, epoch: Site.defaultEpoch(eps), widen: widen || 1, name: rec.address, pgrid: grid, poly: null }; S.surfaces = []; S.cintSet = 0;
-    setSurface(grid, rec.address); O.contours = true; O.lots = true; busy(''); startDraw(); const site = S.site;
-    setStatus(rec.address + (subj.lotplan ? ' (' + subj.lotplan + ')' : '') + ': ' + lots.length + ' lots and the ' + groundName(site) + (ground === 'dem' && dem.survey && dem.survey.name ? ' (' + dem.survey.name.replace(/_/g, ' ') + ')' : ground === 'contours' ? ' (' + fN(cont.lines || cont.feats.length, 0) + ' lines)' : '') + ' over ' + fN(win[2] - win[0], 0) + ' × ' + fN(win[3] - win[1], 0) + ' m.' + (ground === 'contours' && why && from !== 'contours' ? ' The LiDAR ground model could not be used (' + why + ').' : '') + ' Draw the area to rain on.');
+    if (!(grid.n > 8)) throw new Error('No ground levels came out inside that area.' + (ground === 'contours' ? ' The contours there are too sparse.' : ''));
+    say('Trimming to the area…'); const L = a.lotsBox, lots = L && L[0] <= bb[0] && L[1] <= bb[1] && L[2] >= bb[2] && L[3] >= bb[3] ? a.lots : w <= 3000 && h <= 3000 ? await Site.getLots(bb, wk).catch(() => []) : [];
+    stopRun(true); grid.epsg = wk; grid.fromSite = 'area';
+    S.site = { rec: a.rec, subj: a.subj, win: bb, lots: lots.filter(l => { const q = l.bb || Site.bboxOf(l.rings); return q[2] >= bb[0] && q[0] <= bb[2] && q[3] >= bb[1] && q[1] <= bb[3]; }), ground, dem, cont, demWhy: why, eps: a.eps || [], epoch: a.epoch || Site.defaultEpoch(a.eps || []), name: a.rec.address, poly: P, view: a.view || null }; S.surfaces = []; S.cintSet = 0;
+    smClose(); $('hero').hidden = true; setSurface(grid, a.rec.address + ' – simulation area'); O.contours = true; O.lots = true; View.setPlan(false); View.V.cam.az = -28; View.V.cam.el = 38; View.fit(); busy('');
+    const site = S.site; setStatus('Simulation area ' + haNum(area) + ', trimmed out of the ' + groundName(site) + (ground === 'dem' && dem.survey && dem.survey.name ? ' (' + dem.survey.name.replace(/_/g, ' ') + ')' : ground === 'contours' ? ' (' + fN(cont.lines, 0) + ' lines)' : '') + ' as ' + fN(S.sg.nAct, 0) + ' cells of ' + S.sg.dx + ' m.' + (ground === 'contours' && why && from !== 'contours' ? ' The LiDAR ground model could not be used (' + why + ').' : '') + ' Water reaching its edge leaves the model. Press Run.'); uiAll();
   }
-  const drawHintSet = () => { const n = DRAW.pts.length, h = $('drawHint'); h.textContent = ''; h.append(el('b', { text: 'Draw the area to rain on. ' }), !n ? 'Click round its edge on the map, then Finish. Drag moves the map.' : n < 3 ? n + ' point' + (n > 1 ? 's' : '') + ' so far: it takes at least three.' : n + ' points, ' + haNum(Site.ringArea(DRAW.pts)) + '. Click on round the edge, or Finish.'); $('drawUndo').disabled = !n; $('drawDone').disabled = n < 3; };
-  // the bar sits above the map, not over it, so that no part of the site is hidden while its edge is being clicked
-  const drawBarFit = () => { document.documentElement.style.setProperty('--drawH', (DRAW.on ? $('drawBar').offsetHeight : 0) + 'px'); View.V.dirty = true; labelsDirty = true; };
-  function startDraw() { if (!S.site || !S.sg) return; if (HM.on) hmSet(false); DRAW.on = true; DRAW.pts = []; DRAW.hover = null; document.body.classList.add('drawing'); $('drawBar').hidden = false; drawHintSet(); drawBarFit(); View.setPlan(true); labelsDirty = true; uiTools(); uiRun(); }
-  function endDraw() { if (!DRAW.on) return; DRAW.on = false; DRAW.pts = []; DRAW.hover = null; document.body.classList.remove('drawing'); $('drawBar').hidden = true; drawBarFit(); }
-  const screenOf = en => { const q = View.worldXY(en[0], en[1]), z = View.groundAt(q[0], q[1]); return View.projectRaw(q[0], q[1], View.wz((z == null ? S.sg.zmin : z) + 0.25)); };
-  function drawClick(x, y) {
-    let p = View.pickXY(x, y), off = false; if (!p) { p = View.pickPlane(x, y); off = true; } if (!p) return setStatus('Click on the map to add a point.', 'warn'); const w = S.site.win, en0 = View.sceneToMap(p[0], p[1]), en = [clamp(en0[0], w[0], w[2]), clamp(en0[1], w[1], w[3])], n = DRAW.pts.length, r = $('gl').getBoundingClientRect();
-    if (off && (en[0] !== en0[0] || en[1] !== en0[1])) setStatus('That point is past the edge of what was fetched, so it has been put on the edge. Use Wider area if the catchment runs further.', 'warn');
-    if (n) { const a = screenOf(DRAW.pts[n - 1]); if (a && Math.hypot(a[0] - (x - r.left), a[1] - (y - r.top)) < 6) return; }
-    if (n >= 3) { const a = screenOf(DRAW.pts[0]); if (a && Math.hypot(a[0] - (x - r.left), a[1] - (y - r.top)) < 13) return finishDraw(); }
-    DRAW.pts.push(en); drawHintSet(); labelsDirty = true;
-  }
-  function finishDraw() { if (!DRAW.on) return; if (DRAW.pts.length < 3) return setStatus('Click at least three points round the area to rain on.', 'warn'); finishArea(DRAW.pts.slice()); }
-  async function finishArea(poly) {
-    const site = S.site; if (!site) return; const w = site.win, P = poly.map(q => [clamp(q[0], w[0], w[2]), clamp(q[1], w[1], w[3])]), bb0 = Site.bboxOf([P]), bb = [Math.floor(bb0[0]), Math.floor(bb0[1]), Math.ceil(bb0[2]), Math.ceil(bb0[3])], area = Site.ringArea(P);
-    if (!(area > 40)) return setStatus('That area is too small to model. Draw a bigger one.', 'warn');
-    try { busy('Trimming to the rainfall area…'); await tickUI(); const inside = (x, y) => Site.inRing(P, x, y); let grid;
-      if (site.ground === 'dem') grid = Site.cropGrid(site.pgrid, bb, inside);
-      else { const cell = Math.max(site.cont.interval >= 5 ? 2 : 1, niceUp(Math.sqrt((bb[2] - bb[0]) * (bb[3] - bb[1]) / 110000), [1, 2, 3, 4, 5, 10, 20])); grid = await Site.contourGrid(site.cont, bb, cell, inside, f => busy('Building the ground for the rainfall area… ' + Math.round(f * 100) + '%')); }
-      if (!(grid.n > 8)) throw new Error('no ground levels came out inside that area'); grid.epsg = site.subj.wkid; grid.fromSite = 'area'; site.poly = P; endDraw(); setSurface(grid, site.name + ' – rainfall area', true); View.setPlan(false); View.V.cam.az = -28; View.V.cam.el = 38; View.fit(); busy('');
-      setStatus('Rainfall area ' + haNum(area) + ', trimmed out of the ' + groundName(site) + ' as ' + fN(S.sg.nAct, 0) + ' cells of ' + S.sg.dx + ' m. Water reaching its edge leaves the model. Press Run.'); uiAll(); }
-    catch (e) { busy(''); setStatus('The rainfall area could not be built: ' + (e && e.message || e), 'err'); }
-  }
-  function redrawArea() { const site = S.site; if (!site) return; clearResults(); site.poly = null; setSurface(site.pgrid, site.name, true); startDraw(); setStatus('Draw the area to rain on again.'); }
-  function otherGround() { const site = S.site; if (!site) return; const to = site.ground === 'dem' ? 'contours' : 'dem'; loadSite(site.rec, site.widen, to).catch(e => { busy(''); setStatus('The ground could not be fetched that way: ' + (e && e.message || e), 'err'); }); }
-  function widerArea() { const site = S.site; if (!site) return; const rec = site.rec, k = site.widen * 1.8; loadSite(rec, k, site.ground).catch(e => { busy(''); setStatus('The wider area could not be fetched: ' + (e && e.message || e), 'err'); }); }
+  function redrawArea() { const site = S.site; if (!site) return; smOpen(site.rec, site.subj, { view: site.view, prev: site.poly, eps: site.eps, epoch: site.epoch }); smDrawing(true); }
+  function otherGround() { const site = S.site; if (!site) return; const to = site.ground === 'dem' ? 'contours' : 'dem'; buildArea({ rec: site.rec, subj: site.subj, poly: site.poly, eps: site.eps, epoch: site.epoch, lots: site.lots, lotsBox: site.win, view: site.view, from: to }).catch(e => { busy(''); setStatus('The ground could not be fetched that way: ' + (e && e.message || e), 'err'); }); }
   function openSearch() { $('hero').hidden = false; document.querySelectorAll('#srcSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === S.siteFrom)); $('heroX').hidden = !S.sg; $('choices').textContent = ''; siteMsg(SEARCH_HINT, ''); busy(''); const a = $('addr'); setTimeout(() => { a.focus(); a.select(); }, 30); }
-  // the lot boundaries (and, once trimmed, the edge of the rainfall area) as lines lying on the ground
+  function bindSiteMap() {
+    const cv = $('smCv'), pts = new Map(); let moved = 0, pinch = 0, mid = null;
+    const at = e => { const r = SM.rect; return [e.clientX - r.l, e.clientY - r.t]; };
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    cv.addEventListener('pointerdown', e => { SM.rect = smRect(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
+    cv.addEventListener('pointermove', e => {
+      const p0 = pts.get(e.pointerId); if (!p0) { if (SM.draw && SM.pts.length) { const q = at(e); SM.hover = smS2W(q[0], q[1]); SM.dirty = true; } return; }
+      const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 5) return; SM.cx -= dx * SM.mpp; SM.cy += dy * SM.mpp; smSettle(); }
+      else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2], r = SM.rect; if (pinch > 0 && d > 0) smZoomAt(pinch / d, m[0] - r.l, m[1] - r.t); SM.cx -= (m[0] - mid[0]) * SM.mpp; SM.cy += (m[1] - mid[1]) * SM.mpp; pinch = d; mid = m; smSettle(); }
+    });
+    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 5 && e.type === 'pointerup' && e.button === 0) { const q = at(e); smClick(q[0], q[1]); } } };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { if (SM.hover) { SM.hover = null; SM.dirty = true; } });
+    cv.addEventListener('wheel', e => { e.preventDefault(); SM.rect = smRect(); const q = at(e); smZoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0016), q[0], q[1]); }, { passive: false });
+    cv.addEventListener('dblclick', e => { e.preventDefault(); if (SM.draw) smFinish(); else { const q = at(e); smZoomAt(0.5, q[0], q[1]); } });
+    document.querySelectorAll('#smZoom .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'in') smZoomAt(0.6); else if (z === 'out') smZoomAt(1 / 0.6); else if (z === 'home') { smHome(); smSettle(0); } else { SM.showCont = !SM.showCont; SM.want.cont = null; smUi(); smSettle(0); } }));
+    $('smDraw').addEventListener('click', () => smDrawing(true)); $('smUndo').addEventListener('click', () => { SM.pts.pop(); smUi(); }); $('smDone').addEventListener('click', smFinish);
+    $('smBack').addEventListener('click', () => { if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); });
+    $('smLot').addEventListener('click', () => { const R = SM.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0]; if (R) smBuild(R.slice(0, R.length > 3 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1] ? -1 : undefined)); });
+    $('smView').addEventListener('click', () => { const v = smViewBox(0); smBuild([[v[0], v[1]], [v[2], v[1]], [v[2], v[3]], [v[0], v[3]]]); });
+    window.addEventListener('resize', () => { if (SM.on) { SM.rect = smRect(); smSettle(); } });
+  }
+  function smKey(e) { const k = e.key; if (k === 'Escape') { if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); } else if (k === 'Enter') smFinish(); else if (k === 'Backspace' && SM.draw) { SM.pts.pop(); smUi(); } else if (k === '+' || k === '=') smZoomAt(0.6); else if (k === '-' || k === '_') smZoomAt(1 / 0.6); else if (/^Arrow/.test(k)) { const d = 80 * SM.mpp; SM.cx += k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0; SM.cy += k === 'ArrowUp' ? d : k === 'ArrowDown' ? -d : 0; smSettle(); } else return; e.preventDefault(); }
+  // the lot boundaries and the edge of the simulation area, as lines lying on the ground in the 3D view
   function buildOverlay() {
     OV.lines = []; labelsDirty = true; const site = S.site, sg = S.sg; if (!site || !sg || !S.src || !S.src.fromSite) return; const step = Math.max(sg.dx * 1.5, 2), x0 = sg.x0 - sg.dx, y0 = sg.y0 - sg.dx, x1 = sg.x0 + sg.W * sg.dx, y1 = sg.y0 + sg.H * sg.dx;
     const add = (ring, kind) => { const bb = Site.bboxOf([ring]); if (bb[2] < x0 || bb[0] > x1 || bb[3] < y0 || bb[1] > y1) return; const P = [], n = ring.length, closed = n > 1 && ring[0][0] === ring[n - 1][0] && ring[0][1] === ring[n - 1][1], m = closed ? n - 1 : n;
@@ -284,14 +342,11 @@
     for (const l of site.lots) for (const r of l.rings) add(r, 'lot'); for (const r of site.subj.rings) add(r, 'subject'); if (site.poly && S.src.fromSite === 'area') add(site.poly, 'area');
   }
   function drawVec() {
-    const elv = $('vec'); if (!S.sg || HM.on || (!OV.lines.length && !DRAW.on)) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
+    const elv = $('vec'); if (!S.sg || HM.on || !OV.lines.length) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
     if (O.lots) for (const L of OV.lines) { let pen = false, d = ''; for (const q of L.pts) { if (q[2] == null) { pen = false; continue; } const r = View.projectRaw(q[0], q[1], View.wz(q[2] + 0.25)); if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; } D[L.kind] += d; }
     let h = ''; if (D.lot) h += '<path d="' + D.lot + '" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="2.6"/><path d="' + D.lot + '" fill="none" stroke="#fff" stroke-width="1"/>';
     if (D.subject) h += '<path d="' + D.subject + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4.4"/><path d="' + D.subject + '" fill="none" stroke="#ffd400" stroke-width="2.2"/>';
     if (D.area) h += '<path d="' + D.area + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4"/><path d="' + D.area + '" fill="none" stroke="#f6ead2" stroke-width="1.8" stroke-dasharray="7 4"/>';
-    if (DRAW.on && DRAW.pts.length) { const pts = DRAW.pts.map(screenOf).filter(Boolean), hv = DRAW.hover ? screenOf(DRAW.hover) : null, all = hv ? pts.concat([hv]) : pts, d = all.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('');
-      if (all.length >= 3) h += '<path d="' + d + 'Z" fill="#d9894f" fill-opacity=".22" stroke="none"/>'; h += '<path d="' + d + (all.length >= 3 ? 'Z' : '') + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4"/><path d="' + d + (all.length >= 3 ? 'Z' : '') + '" fill="none" stroke="#f6ead2" stroke-width="2"/>';
-      pts.forEach((q, i) => { h += '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="' + (i ? 4.5 : 6.5) + '" fill="' + (i ? '#f6ead2' : '#a4532c') + '" stroke="#000" stroke-width="1.4"/>'; }); }
     elv.innerHTML = h;
   }
   function bindSearch() {
@@ -304,7 +359,7 @@
       try { let rec = picked && picked.address === text ? picked : null;
         if (!rec) { const { recs, fuzzy } = await Site.findAddresses(text); if (!recs.length) return siteMsg('No address like that was found. Try the form "37 Glenbrae St, The Gap", or a lot on plan such as 103SP283372.', 'err');
           if (recs.length > 1) { siteMsg(fuzzy ? 'Nothing matched exactly. Did you mean one of these?' : 'More than one address matches. Which one?', 'pick'); recs.slice(0, 8).forEach(r => $('choices').append(el('button', { type: 'button', class: 'choice', text: r.address + (r.lotplan ? '   (' + r.lotplan + ')' : ''), onclick: () => { inp.value = r.address; picked = r; go(); } }))); return; } rec = recs[0]; }
-        await loadSite(rec, 1); siteMsg(SEARCH_HINT, ''); busy(''); }
+        await loadSite(rec); siteMsg(SEARCH_HINT, ''); }
       catch (e) { siteMsg(String(e && e.message || e), 'err'); } finally { $('go').disabled = false; }
     }
     $('go').addEventListener('click', go);
@@ -313,11 +368,6 @@
     inp.addEventListener('input', () => { picked = null; clearTimeout(timer); const v = inp.value; if (v.trim().length < 4) return hide(); const my = ++seq; timer = setTimeout(async () => { try { const list = await Site.suggestAddresses(v); if (my === seq && document.activeElement === inp) show(list); } catch (e) { if (my === seq) hide(); } }, 250); });
     $('heroX').addEventListener('click', () => { if (S.sg) $('hero').hidden = true; });
     const seg = () => document.querySelectorAll('#srcSeg button').forEach(b => { b.classList.toggle('on', b.dataset.s === S.siteFrom); b.setAttribute('aria-pressed', b.dataset.s === S.siteFrom); }); document.querySelectorAll('#srcSeg button').forEach(b => b.addEventListener('click', () => { S.siteFrom = b.dataset.s; seg(); })); seg();
-    $('drawLot').addEventListener('click', () => { const R = S.site && S.site.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0]; if (R) finishArea(R.slice(0, R.length > 3 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1] ? -1 : undefined)); });
-    $('drawAll').addEventListener('click', () => { const w = S.site && S.site.win; if (w) finishArea([[w[0], w[1]], [w[2], w[1]], [w[2], w[3]], [w[0], w[3]]]); });
-    $('drawWide').addEventListener('click', widerArea); $('drawUndo').addEventListener('click', () => { DRAW.pts.pop(); drawHintSet(); labelsDirty = true; }); $('drawDone').addEventListener('click', finishDraw);
-    $('gl').addEventListener('dblclick', e => { if (DRAW.on) { e.preventDefault(); finishDraw(); } });
-    window.addEventListener('resize', () => { if (DRAW.on) drawBarFit(); });
   }
 
   /* ================================================================ export */
@@ -426,12 +476,12 @@
 
   const paneFns = {
     surface(b) {
-      b.append(sub('Ground surface'), big('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', 'Search for a site', 'A Queensland address or lot on plan: the lot boundaries, the State\'s LiDAR ground model (or its contours) and the aerial are fetched', openSearch),
+      b.append(sub('Ground surface'), big('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', 'Search for a site', 'A Queensland address or lot on plan, on a full-screen map with the aerial, the contours and the lot boundaries: draw the area to simulate on it', openSearch),
         big(IMP, 'Import a surface or a project', 'GeoTIFF, ASCII grid (.asc), XYZ points, LandXML or DXF 3D-face TIN, or a Sandpit / Groundwork project', () => pickFiles('surface')));
       const g = S.src, sg = S.sg, site = g && g.fromSite ? S.site : null;
-      if (site) { const ep = site.epoch; b.append(sub('Site'), kv([['Address', site.rec.address], site.subj.lotplan ? ['Lot on plan', site.subj.lotplan + (site.subj.area ? '  (' + haNum(+site.subj.area) + ')' : '')] : null, ['Ground', site.ground === 'dem' ? groundName(site) + (site.dem.survey && site.dem.survey.name ? ', ' + site.dem.survey.name.replace(/_/g, ' ') : '') : groundName(site) + ', ' + fN(site.cont.lines || site.cont.feats.length, 0) + ' lines'], ['Area fetched', fN(site.win[2] - site.win[0], 0) + ' × ' + fN(site.win[3] - site.win[1], 0) + ' m, ' + site.lots.length + ' lots'],
-          ['Aerial', site.aerialOk === false ? 'could not be fetched' : ep ? (ep.name || ep.year || 'survey') + (ep.res ? ', ' + ep.res + ' cm' : '') : 'latest available'], ['Rainfall area', site.poly && g.fromSite === 'area' ? haNum(Site.ringArea(site.poly)) : 'not drawn yet']]),
-          el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: g.fromSite === 'area' ? 'Draw the rainfall area again' : 'Start the area again', onclick: redrawArea }), el('button', { type: 'button', class: 'btn small', text: 'Fetch a wider area', onclick: widerArea }), el('button', { type: 'button', class: 'btn small', text: site.ground === 'dem' ? 'Build the ground from the contours instead' : 'Use the LiDAR ground model instead', title: site.ground === 'dem' ? 'As Groundwork does. A much bigger download, and nothing smaller than the contour interval shows' : 'The State\'s 1 m LiDAR levels, where it has them', onclick: otherGround })]),
+      if (site) { const ep = site.epoch; b.append(sub('Site'), kv([['Address', site.rec.address], site.subj.lotplan ? ['Lot on plan', site.subj.lotplan + (site.subj.area ? '  (' + haNum(+site.subj.area) + ')' : '')] : null, ['Ground', site.ground === 'dem' ? groundName(site) + (site.dem.survey && site.dem.survey.name ? ', ' + site.dem.survey.name.replace(/_/g, ' ') : '') : groundName(site) + ', ' + fN(site.cont.lines, 0) + ' lines'], 
+          ['Aerial', site.aerialOk === false ? 'could not be fetched' : ep ? (ep.name || ep.year || 'survey') + (ep.res ? ', ' + ep.res + ' cm' : '') : 'latest available'], ['Simulation area', haNum(Site.ringArea(site.poly)) + ', ' + site.lots.length + ' lots in or touching it']]),
+          el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Draw the area again', title: 'Back to the full-screen map, to draw a different area to simulate', onclick: redrawArea }), el('button', { type: 'button', class: 'btn small', text: site.ground === 'dem' ? 'Build the ground from the contours instead' : 'Use the LiDAR ground model instead', title: site.ground === 'dem' ? 'As Groundwork does. A much bigger download, and nothing smaller than the contour interval shows' : 'The State\'s 1 m LiDAR levels, where it has them', onclick: otherGround })]),
           el('p', { class: 'hint', style: 'margin-top:2px', text: site.ground === 'dem' ? (site.dem.lidar || !site.dem.known ? 'The ground is the State\'s LiDAR ground model: bare earth, with the buildings and trees taken off, so roofs and walls do not turn the water. Kerbs and narrow drains are only partly in it at ' + site.dem.cell + ' m.' : 'The State has no LiDAR here, so the ground is the 30 m SRTM model: a broad shape only. Import a survey or design surface for anything finer.') + (site.dem.survey && site.dem.survey.year ? ' Flown ' + site.dem.survey.year + ': check for earthworks since.' : '')
             : 'The ground is interpolated between the ' + site.cont.interval + ' m contours, so it cannot show anything smaller than that: kerbs, low bunds, drains and buildings are not in it, and a hilltop or the floor of a hollow is left flat at its last contour.' + (site.demWhy ? ' (The LiDAR ground model could not be used: ' + site.demWhy + '.)' : '') })); }
       if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
@@ -550,7 +600,7 @@
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no buildings, kerbs or walls beyond what the surface itself shows. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
         + '<div class="wsSub">Keys and mouse</div><p><kbd>Space</kbd> run, pause or play &nbsp; <kbd>F</kbd> fit &nbsp; <kbd>V</kbd> plan or 3D &nbsp; <kbd>1</kbd>–<kbd>9</kbd> storm event &nbsp; <kbd>M</kbd> maximum &nbsp; <kbd>H</kbd> heat maps<br>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. Two fingers pan and pinch on a touch screen. Click the map to plot the depth at a point.</p>'
-        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, then fetches the lot boundaries, the ground and the aerial photo. The ground is the State’s LiDAR ground model where it has one (bare-earth levels 1 m apart; the 30 m SRTM model elsewhere). Or choose <i>Contours</i> to build it from the State’s contour lines as Groundwork fetches them (1 m, otherwise 5 m or 10 m): the level at each point is taken between the contours either side, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed, but nothing smaller than the contour interval shows and a hilltop or the floor of a hollow is flat at its last contour. The contours are a far bigger download, because the State sends each line whole. You draw the area to rain on; everything outside is trimmed off, water reaching the edge leaves the model, and nothing runs on from outside.</p>'
+        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, and opens a full-screen map of the place: the State’s aerial photo, its contours (with their levels written on) and the lot boundaries. Drag to move about and scroll or pinch to zoom; the pictures are fetched afresh for wherever you look. Press <i>Draw the simulation area</i> and click round its edge (or use the lot, or the whole view), then <i>Finish</i>: the ground for that area is fetched, trimmed to it, and shown in 3D with the aerial laid on it. The ground is the State’s LiDAR ground model where it has one (bare-earth levels 1 m apart; the 30 m SRTM model elsewhere). Or choose <i>Contours</i> to build it from the State’s contour lines as Groundwork fetches them (1 m, otherwise 5 m or 10 m): the level at each point is taken between the contours either side, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed, but nothing smaller than the contour interval shows and a hilltop or the floor of a hollow is flat at its last contour. The contours are a far bigger download, because the State sends each line whole. Everything outside the area is trimmed off: water reaching the edge leaves the model, and nothing runs on from outside.</p>'
         + '<div class="wsSub">Data</div><p>Addresses, lot boundaries, ground model and contours for a searched site: © State of Queensland (Department of Resources), CC BY; the ground model includes material © Commonwealth of Australia (Geoscience Australia). Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. IFD tables for other places: ARR Data Hub (data.arr-software.org); BoM IFD (2016) © Commonwealth of Australia (Bureau of Meteorology), CC BY 4.0; the enveloped and rebaselined tables are the Data Hub’s adaptations, not endorsed by the Bureau. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
         + '<p style="color:#9a9a9a">Created by James Blyth using Claude.</p>';
     }
@@ -572,7 +622,7 @@
     $('minD').addEventListener('change', ev => { O.minD = +ev.target.value; DISP.dirty = true; }); $('rangeSel').addEventListener('change', () => { DISP.dirty = true; }); fillRange();
   }
   function fillRange() { const s = $('rangeSel'), ly = O.layer, L = ly === 'depth' ? [0.1, 0.25, 0.5, 1, 2, 5] : ly === 'vel' ? [0.5, 1, 2, 4] : []; s.textContent = ''; s.append(el('option', { value: 'auto', text: 'Auto' })); L.forEach(v => s.append(el('option', { value: v, text: '0 to ' + v + (ly === 'depth' ? ' m' : ' m/s') }))); s.disabled = !L.length; }
-  function viewClick(k) { const c = View.V.cam; if (k === 'maps' && DRAW.on) return setStatus('Finish drawing the area to rain on first.', 'warn'); if (k === 'maps') { hmSet(!HM.on); if (HM.on && !phone.matches) { S.pane = 'maps'; document.body.classList.remove('wsNoPanel'); } return uiPane(); } if ((k === '3d' || k === 'plan') && HM.on) hmSet(false);
+  function viewClick(k) { const c = View.V.cam; if (k === 'maps') { hmSet(!HM.on); if (HM.on && !phone.matches) { S.pane = 'maps'; document.body.classList.remove('wsNoPanel'); } return uiPane(); } if ((k === '3d' || k === 'plan') && HM.on) hmSet(false);
     if (k === '3d') { View.setPlan(false); if (c.el > 80) c.el = 34; } else if (k === 'plan') View.setPlan(true); else if (k === 'fit') View.fit(); else if (k === 'north') { c.az = 0; View.V.dirty = true; } else { O[k] = !O[k]; View.V.dirty = true; labelsDirty = true; } uiTools(); }
   function uiTools() { document.querySelectorAll('#views .ib').forEach(b => { const k = b.dataset.v; b.classList.toggle('on', k === 'maps' ? HM.on : k === '3d' ? !View.V.cam.plan && !HM.on : k === 'plan' ? View.V.cam.plan && !HM.on : k === 'fit' ? false : !!O[k]); }); document.querySelectorAll('#layerSeg button').forEach(b => b.classList.toggle('on', b.dataset.l === O.layer)); document.querySelectorAll('#maxSeg button').forEach(b => b.classList.toggle('on', !!+b.dataset.m === O.max)); uiLegend(); }
   let lgKey = '';
@@ -621,7 +671,7 @@
   /* ================================================================ the frame loop */
   let lastT = performance.now(), lastSur = '';
   function loop(now) {
-    requestAnimationFrame(loop); const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; const e = cur(), r = e && e.res;
+    requestAnimationFrame(loop); const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; if (SM.on) { if (SM.dirty) smPaint(); return; } const e = cur(), r = e && e.res;
     if (DISP.playing && r && r.frames.length > 1) { DISP.pos += dt * (r.frames.length - 1) / Math.max(4, Math.min(70, S.playSecs)); if (DISP.pos >= r.frames.length - 1) { DISP.pos = r.frames.length - 1; DISP.playing = false; } DISP.dirty = true; }
     if (DISP.dirty && S.sg) { DISP.dirty = false; showFrame(); uiRun(); uiHud(!DISP.playing); uiLegend(); drawProbe(); const sk = DISP.net ? Array.from(DISP.net.pitSur, v => v > 0.001 ? 1 : 0).join('') : ''; if (sk !== lastSur) { lastSur = sk; labelsDirty = true; } if (S.probes.length) labelsDirty = true; }
     if (HM.on) { if (HM.dirty) hmDraw(); if ($('vec').firstChild) drawVec(); return; }
@@ -636,7 +686,7 @@
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; } if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
     cv.addEventListener('pointermove', e => {
       const p0 = pts.get(e.pointerId);
-      if (!p0) { const now = performance.now(); if (now - lastHover > 60 && S.sg) { lastHover = now; hover(e.clientX, e.clientY); if (DRAW.on) { const q = View.pickXY(e.clientX, e.clientY); DRAW.hover = q ? View.sceneToMap(q[0], q[1]) : null; labelsDirty = true; } } return; }
+      if (!p0) { const now = performance.now(); if (now - lastHover > 60 && S.sg) { lastHover = now; hover(e.clientX, e.clientY); } return; }
       const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
       else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; if (pinch > 0 && d > 0) View.zoom(pinch / d); View.pan(m[0] - mid[0], m[1] - mid[1]); pinch = d; mid = m; }
@@ -648,9 +698,9 @@
   }
   function hover(x, y) { const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
     o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
-  function clickMap(x, y) { if (!S.sg) return; if (DRAW.on) return drawClick(x, y); const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
+  function clickMap(x, y) { if (!S.sg) return; const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
   function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
-    if (DRAW.on && (k === 'Enter' || k === 'Backspace' || k === 'Escape')) { e.preventDefault(); if (k === 'Enter') finishDraw(); else { if (k === 'Escape') DRAW.pts = []; else DRAW.pts.pop(); drawHintSet(); labelsDirty = true; } return; }
+    if (SM.on) return smKey(e);
     if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') closeMenu(); }); }
 
   /* ================================================================ menus */
@@ -676,7 +726,7 @@
 
   /* ================================================================ start */
   function init() {
-    buildRail(); buildTools(); bindCanvas(); bindKeys(); bindMenus(); bindSearch();
+    buildRail(); buildTools(); bindCanvas(); bindKeys(); bindMenus(); bindSearch(); bindSiteMap();
     addEvent({ aep: 10, dur: 30 }); addEvent({ aep: 1, dur: 30 }); addEvent({ aep: 1, dur: 60 }); S.cur = 1;
     $('runBtn').addEventListener('click', runClick); $('resetBtn').addEventListener('click', resetClick); $('runAllBtn').addEventListener('click', runAll); $('evAdd').addEventListener('click', addEventClick);
     $('tbPlay').addEventListener('click', playClick); $('tbLive').addEventListener('click', () => { DISP.live = true; DISP.playing = false; DISP.dirty = true; });
@@ -693,7 +743,7 @@
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { S, View, Core, Maps, Site, HM, DRAW, loadSite, finishArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { S, View, Core, Maps, Site, HM, SM, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
   }
   init();
 })();
