@@ -207,6 +207,69 @@ function GriddyCoreFactory() {
     const v0 = at(lo), v1 = at(hi), t = Math.log(A[lo] / a) / Math.log(A[lo] / A[hi]); return v0 && v1 ? Math.exp(Math.log(v0) + (Math.log(v1) - Math.log(v0)) * t) : null;
   }
   const ifdDepth = (ifd, dur, aep) => { const i = ifdI(ifd, dur, aep); return i == null ? null : i * dur / 60; };
+  // ---- the ARR Data Hub (data.arr-software.org, version 2026v1 on) answers a plain GET request with the IFD depth tables for a point: BoMIFD=1 asks for its default table for the place
+  // (on the 2030 and the 1961-1990 baselines), AllIFDDatasets=1 for every dataset it holds there (BoM 2016 everywhere; QRA SEQ 2025 in south-east Queensland)
+  const arrIfdUrl = (lat, lon, fmt) => 'https://data.arr-software.org/?lon_coord=' + (+lon).toFixed(5) + '&lat_coord=' + (+lat).toFixed(5) + '&type=' + (fmt || 'text') + '&BoMIFD=1&AllIFDDatasets=1';
+  // every IFD depth table in a Data Hub answer – its text or JSON output, the .txt saved from its results page, or the tables copied from that page:
+  // [{ name, group, durs (min), aeps (%), D (mm, by duration then AEP), meta, lat, lon, version }]. None when the text is not the Data Hub's.
+  function arrIfdTables(payload) {
+    const out = [], numOk = v => typeof v === 'number' && isFinite(v);
+    const add = (name, group, durs, aeps, D, meta, c) => {
+      if (!(durs.length >= 2 && aeps.length >= 2 && D.length === durs.length) || !durs.every(d => numOk(d) && d > 0) || !aeps.every(a => numOk(a) && a > 0 && a < 100)) return;
+      const rows = D.map(r => aeps.map((a, j) => (numOk(r[j]) && r[j] > 0 ? r[j] : null))); if (!rows.some(r => r.some(v => v != null))) return;
+      const ord = durs.map((d, i) => i).sort((p, q) => durs[p] - durs[q]); let nm = String(name || '').trim() || 'IFD table ' + (out.length + 1); while (out.some(t => t.name === nm)) nm += ' (2)';
+      out.push({ name: nm, group: group || '', durs: ord.map(i => durs[i]), aeps: aeps.slice(), D: ord.map(i => rows[i]), meta: meta || {}, lat: c.lat, lon: c.lon, version: c.version });
+    };
+    let obj = null; if (payload && typeof payload === 'object') obj = payload; else { const s = String(payload == null ? '' : payload).trim(); if (s[0] === '{') { try { obj = JSON.parse(s); } catch (e) { return out; } } }
+    if (obj) {   // type=json: layers.RecIFD and layers.AllIFDDatasets hold tables as { index: [min], columns: [AEP %], data: [[mm]] }
+      const inp = obj.input_data || {}, c = { lat: numOk(+inp.Latitude) ? +inp.Latitude : null, lon: numOk(+inp.Longitude) ? +inp.Longitude : null, version: String(obj.datahub_version || '') };
+      const walk = (node, group, name, depth) => { if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 4) return;
+        if (Array.isArray(node.index) && Array.isArray(node.columns) && Array.isArray(node.data)) { add(name, group, node.index.map(Number), node.columns.map(Number), node.data.map(r => (Array.isArray(r) ? r.map(Number) : [])), {}, c); return; }
+        for (const k of Object.keys(node)) walk(node[k], group, name == null ? k : name + ' / ' + k, depth + 1); };
+      const L = obj.layers && typeof obj.layers === 'object' ? obj.layers : {}; for (const g of Object.keys(L)) if (/ifd/i.test(g)) walk(L[g], g, null, 0);
+      return out;
+    }
+    const lines = String(payload == null ? '' : payload).replace(/\r/g, '').split('\n'), HDR = /^\s*"?\s*min\s*\(h\)\s*\\\s*AEP\s*\(%\)/i, isTag = l => /^\s*\[[^\]]+\]\s*$/.test(l);
+    const clean = x => x.replace(/^\s*"|"\s*$/g, '').trim();   // cells split on tabs (copied from the results page), commas (the text output), or spaces
+    const cells = l => { if (/\t/.test(l)) return l.split('\t').map(clean); if (/,/.test(l)) return l.split(',').map(clean); const m = /^\s*(min\s*\(h\)\s*\\\s*AEP\s*\(%\)|\d+(?:\.\d+)?\s*(?:\([^)]*\))?)\s+(.*)$/i.exec(l); return m ? [m[1]].concat(m[2].trim().split(/\s+/)) : [l.trim()]; };
+    const txt = lines.join('\n'), lm = /^\s*Latitude\s*[,\t]\s*(-?\d+(?:\.\d+)?)\s*$/im.exec(txt), gm = /^\s*Longitude\s*[,\t]\s*(-?\d+(?:\.\d+)?)\s*$/im.exec(txt), vm = /Data Hub Version\s*[,\t:]\s*([^\n]+)/i.exec(txt);
+    const c = { lat: lm ? +lm[1] : null, lon: gm ? +gm[1] : null, version: vm ? vm[1].trim() : '' }, stack = [];
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (isTag(ln)) { const tag = ln.trim().slice(1, -1); if (/^END_/.test(tag)) { if (stack.length && stack[stack.length - 1] === tag.slice(4)) stack.pop(); } else if (!/_META$/.test(tag) && tag !== 'STARTTXT' && tag !== 'ENDTXT') stack.push(tag); continue; }
+      if (!HDR.test(ln)) continue;
+      const aeps = cells(ln).slice(1).map(parseFloat); while (aeps.length && !numOk(aeps[aeps.length - 1])) aeps.pop();
+      let k = i - 1; while (k >= 0 && (!lines[k].trim() || isTag(lines[k]))) k--;
+      let name = k >= 0 ? lines[k].replace(/\s*\|\s*Download.*$/i, '').replace(/^#+\s*/, '').trim() : ''; if (name.length > 90 || /^\d/.test(name) || /^[A-Za-z ]+[,\t]/.test(name)) name = '';
+      const durs = [], D = []; let j = i + 1, other = /pre-?burst|ratio|loss/i.test(name) || (stack.length > 0 && !/ifd/i.test(stack[0]));   // the pre-burst tables have the same heading row, with a ratio in brackets after each depth
+      for (; j < lines.length; j++) { const cc = cells(lines[j]), m = /^(\d+(?:\.\d+)?)\s*(?:\(|$)/.exec(cc[0] || ''); if (!m || cc.length < 2) break; const row = cc.slice(1).map(parseFloat); if (!row.some(numOk)) break; if (cc.slice(1).some(x => /\(/.test(x))) other = true; durs.push(+m[1]); D.push(row); }
+      const meta = {};
+      if (j < lines.length && /_META\]\s*$/.test(lines[j]) && isTag(lines[j])) { for (j++; j < lines.length && !isTag(lines[j]); j++) { const p = lines[j].indexOf(','); if (p <= 0) continue;
+        meta[lines[j].slice(0, p).trim()] = lines[j].slice(p + 1).replace(/<a [^>]*href="([^"]+)"[^>]*>.*?<\/a>/gi, '$1').replace(/(<br\s*\/?>|<\/br>)+/gi, '; ').replace(/<[^>]+>/g, '').replace(/:;\s*/g, ': ').trim(); } }
+      if (!other) add(name, stack[0] || '', durs, aeps, D, meta, c); i = j - 1;
+    }
+    return out;
+  }
+  // what a Data Hub table is, in a line, from its name; and the figures to tell the tables apart: the 1 hour depths at 10% and 1% AEP
+  const arrIfdAbout = t => { const n = t.name, m = t.meta || {};
+    return /default.*(current|2030)/i.test(n) ? 'The Data Hub default for this place, scaled to 2030 (its current climate)' : /default.*historical/i.test(n) ? 'The Data Hub default on the 1961–1990 baseline (no warming added)' : /default.*native/i.test(n) ? 'The Data Hub default dataset on its own baseline, as published'
+      : /\bbom\b/i.test(n) ? 'Bureau of Meteorology 2016 IFD, as on the BoM page (1961–1990 baseline)' : /qra/i.test(n) ? 'QRA south-east Queensland 2025 IFD on its own (2010 baseline)' : m.Baseline ? 'Baseline ' + m.Baseline : 'A table from the Data Hub'; };
+  const arrIfdAt = (t, dur, aep) => { const i = t.durs.indexOf(dur), j = t.aeps.findIndex(a => Math.abs(a - aep) < 0.01); return i >= 0 && j >= 0 ? t.D[i][j] : null; };
+  const arrIfdNote = t => { const a = arrIfdAt(t, 60, 10), b = arrIfdAt(t, 60, 1), m = t.meta || {}; return arrIfdAbout(t) + (m.Datasets ? ' · ' + m.Datasets : '') + (a != null && b != null ? ' · 1 hour: ' + a + ' mm at 10% AEP, ' + b + ' mm at 1% AEP' : ''); };
+  // one of those tables as the IFD table the page works with (intensities in mm/h, from the depths)
+  function arrIfdTable(t, lat, lon) {
+    const m = t.meta || {}, la = t.lat != null ? t.lat : lat != null && isFinite(+lat) ? +lat : null, lo = t.lon != null ? t.lon : lon != null && isFinite(+lon) ? +lon : null;
+    return { src: 'ARR Data Hub', kind: 'depth', lat: la, lon: lo, aeps: t.aeps.slice(), durs: t.durs.slice(), I: t.D.map((r, i) => r.map(v => (v == null ? null : +(v / (t.durs[i] / 60)).toFixed(3)))), label: t.name,
+      hub: { table: t.name, about: arrIfdAbout(t), datasets: m.Datasets || '', baseline: m.Baseline || m['Native Baseline'] || '', version: t.version || '', at: m['Time Accessed'] || '' } };
+  }
+  // MGA easting, northing -> latitude, longitude in degrees (Krüger series on GRS80, as Groundwork's): the point to ask the Data Hub about
+  const TM = (() => { const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n; return { A: a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64), k0: 0.9996, be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96, n2 / 48 + n3 / 15, 17 * n3 / 480], de: [2 * n - 2 * n2 / 3 - 2 * n3, 7 * n2 / 3 - 8 * n3 / 5, 56 * n3 / 15] }; })();
+  function tmInv(E, N, zone) {
+    const xi = (N - 10000000) / (TM.k0 * TM.A), eta = (E - 500000) / (TM.k0 * TM.A); let xp = xi, ep = eta;
+    for (let j = 1; j <= 3; j++) { xp -= TM.be[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); ep -= TM.be[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); }
+    const chi = Math.asin(Math.sin(xp) / Math.cosh(ep)); let q = chi; for (let j = 1; j <= 3; j++) q += TM.de[j - 1] * Math.sin(2 * j * chi);
+    return [q * 180 / Math.PI, zone * 6 - 183 + Math.atan(Math.sinh(ep) / Math.cos(xp)) * 180 / Math.PI];
+  }
 
   // ARR Data Hub temporal patterns (the …_Increments.csv file): EventID, Duration, TimeStep, Region, AEP band, then the percentage in each time step
   function parseArrPatterns(text) {
@@ -548,7 +611,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
