@@ -28,7 +28,7 @@
     pane: 'surface', probes: [], playSecs: 28
   };
   const O = View.V.opt; O.lots = true;   // what the view shows
-  const SM = { on: false, draw: false, pts: [], hover: null, showCont: true, pics: {}, want: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
+  const SM = { on: false, draw: false, pts: [], hover: null, showCont: true, pics: {}, asked: {}, load: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
   const RUN = { ev: null, state: 'idle', queue: [], eng: null };
   const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
   const cur = () => S.events[S.cur] || null;
@@ -239,24 +239,29 @@
   function smUi() { const d = SM.draw; $('siteMap').classList.toggle('drawing', d); $('smDraw').hidden = d; $('smLot').hidden = d; $('smView').hidden = d; $('smUndo').hidden = !d; $('smDone').hidden = !d; $('smUndo').disabled = !SM.pts.length; $('smDone').disabled = SM.pts.length < 3; $('smBack').textContent = d ? 'Cancel' : 'Back'; $('smBack').title = d ? 'Stop drawing (Escape)' : 'Leave the map (Escape)'; document.querySelector('#smZoom [data-z=cont]').classList.toggle('off', !SM.showCont); smHint(); SM.dirty = true; }
   function smHome() { const bb = Site.bboxOf(SM.subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]), half = size / 2 + clamp(size * 1.5, 110, 320), r = SM.rect; SM.cx = (bb[0] + bb[2]) / 2; SM.cy = (bb[1] + bb[3]) / 2; SM.mpp = 2 * half / Math.max(120, Math.min(r.w, r.h)); }
   function smOpen(rec, subj, o) {
-    o = o || {}; if (HM.on) hmSet(false); closeMenu(); Object.assign(SM, { on: true, rec, subj, wk: subj.wkid, draw: false, pts: [], hover: null, lots: [], lotsBox: null, lotsSeq: 0, pics: { aerial: null, cont: null }, want: {}, eps: o.eps || [], epoch: o.epoch || null, epAt: null, prev: o.prev || null, seq: 0, pend: 0, busyWork: false });
+    o = o || {}; if (HM.on) hmSet(false); closeMenu(); Object.assign(SM, { on: true, rec, subj, wk: subj.wkid, draw: false, pts: [], hover: null, lots: [], lotsBox: null, lotsSeq: 0, pics: { aerial: null, cont: null }, asked: {}, load: {}, eps: o.eps || [], epoch: o.epoch || null, epAt: null, prev: o.prev || null, seq: 0, pend: 0, busyWork: false });
     $('siteMap').hidden = false; $('hero').hidden = true; $('smAddr').textContent = rec.address + (subj.lotplan && !rec.lotOnly ? '  ·  ' + subj.lotplan : ''); SM.rect = smRect();
     if (o.view) { SM.cx = o.view[0]; SM.cy = o.view[1]; SM.mpp = o.view[2]; } else smHome(); smBusy(''); smUi(); smSettle(0); $('smCv').focus({ preventScroll: true });
   }
   function smClose() { if (!SM.on) return; SM.on = false; clearTimeout(SM.timer); SM.seq++; SM.pics = { aerial: null, cont: null }; SM.lots = []; $('siteMap').hidden = true; if (!S.sg) { $('hero').hidden = false; $('heroX').hidden = true; siteMsg(SEARCH_HINT, ''); } }
   const smSettle = ms => { clearTimeout(SM.timer); SM.timer = setTimeout(smFetch, ms == null ? 260 : ms); SM.dirty = true; };
-  // fetch what the view needs: a picture is asked for a little wider than the screen, and the one already there stays (stretched) until the new one arrives
+  // fetch what the view needs: a picture is asked for wider than the screen, so that a short drag needs nothing new; the one already there stays (stretched) until the new one arrives
+  const smLoading = () => { if (SM.busyWork) return; const k = ['aerial', 'cont'].filter(x => SM.load[x] > 0); smBusy(k.length ? 'Loading the ' + k.map(x => x === 'cont' ? 'contours' : 'aerial photo').join(' and the ') + '…' : ''); };
   function smFetch() {
-    if (!SM.on) return; SM.rect = smRect(); const my = ++SM.seq, r = SM.rect, dpr = Math.min(2, window.devicePixelRatio || 1), box = smViewBox(0.18).map(v => Math.round(v * 10) / 10), wm = box[2] - box[0];
-    let pw = r.w * 1.18 * dpr, ph = r.h * 1.18 * dpr; const sc = Math.min(1, 2048 / Math.max(pw, ph)); pw = Math.max(16, Math.round(pw * sc)); ph = Math.max(16, Math.round(ph * sc));
-    const pic = (key, url) => { if (SM.want[key] === url) return; SM.want[key] = url; const im = new Image(); SM.pend++; const done = ok => { SM.pend--; if (ok && SM.on && SM.want[key] === url) { SM.pics[key] = { img: im, box }; SM.dirty = true; } if (!SM.pend && !SM.busyWork) smBusy(''); }; im.onload = () => done(true); im.onerror = () => done(false); im.src = url; if (!SM.busyWork) smBusy('Loading the map…'); };
+    if (!SM.on) return; SM.rect = smRect(); const my = ++SM.seq, r = SM.rect, dpr = Math.min(2, window.devicePixelRatio || 1), M = 0.3, view = smViewBox(0), box = smViewBox(M).map(v => Math.round(v * 10) / 10), wm = view[2] - view[0];
+    let pw = r.w * (1 + M) * dpr, ph = r.h * (1 + M) * dpr; const sc = Math.min(1, 2048 / Math.max(pw, ph)); pw = Math.max(16, Math.round(pw * sc)); ph = Math.max(16, Math.round(ph * sc));
+    const have = key => { const a = SM.asked[key]; return a && a.mpp === SM.mpp && a.ep === (key === 'aerial' && SM.epoch ? SM.epoch.id : 0) && view[0] >= a.box[0] && view[1] >= a.box[1] && view[2] <= a.box[2] && view[3] <= a.box[3]; };
+    const pic = (key, url) => { if (have(key)) return; const tag = SM.asked[key] = { box, mpp: SM.mpp, ep: key === 'aerial' && SM.epoch ? SM.epoch.id : 0 }, im = new Image(); SM.pend++; SM.load[key] = (SM.load[key] || 0) + 1;
+      const done = ok => { SM.pend--; SM.load[key]--; if (SM.on && SM.asked[key] === tag) { if (ok) { SM.pics[key] = { img: im, box }; SM.dirty = true; } else SM.asked[key] = null; } smLoading(); }; im.onload = () => done(true); im.onerror = () => done(false); im.src = url; smLoading(); };
     const aerial = () => pic('aerial', Site.aerialUrl(box, SM.wk, SM.epoch, pw, ph));
     // which aerial survey: the newest sharp one over the middle of the view, looked up again when the view has moved well away from where it was last asked
-    if (!SM.epAt || Math.hypot(SM.cx - SM.epAt[0], SM.cy - SM.epAt[1]) > Math.max(400, wm * 0.5)) { const first = !SM.epAt && !SM.epoch; SM.epAt = [SM.cx, SM.cy]; Site.getEpochs(SM.cx, SM.cy, SM.wk).then(eps => { if (!SM.on || my !== SM.seq && !first) return; SM.eps = eps; const keep = SM.epoch && eps.find(e => e.id === SM.epoch.id); if (!keep) { SM.epoch = Site.defaultEpoch(eps); if (my === SM.seq || first) { SM.want.aerial = null; const b2 = smViewBox(0.18).map(v => Math.round(v * 10) / 10); pic('aerial', Site.aerialUrl(SM.seq === my ? box : b2, SM.wk, SM.epoch, pw, ph)); } } }).catch(() => { if (first && SM.on) aerial(); }); if (!first) aerial(); }
+    if (!SM.epAt || Math.hypot(SM.cx - SM.epAt[0], SM.cy - SM.epAt[1]) > Math.max(400, wm * 0.5)) { const first = !SM.epoch; SM.epAt = [SM.cx, SM.cy];
+      Site.getEpochs(SM.cx, SM.cy, SM.wk).then(eps => { if (!SM.on) return; SM.eps = eps; if (SM.epoch && eps.find(e => e.id === SM.epoch.id)) return; SM.epoch = Site.defaultEpoch(eps); smSettle(0); }).catch(() => { if (first && SM.on) { SM.epoch = SM.epoch || { id: null }; smSettle(0); } });
+      if (!first) aerial(); }
     else aerial();
-    if (SM.showCont) pic('cont', Site.contourPicUrl(box, SM.wk, pw, ph, 96 * pw / (r.w * 1.18))); 
+    if (SM.showCont) pic('cont', Site.contourPicUrl(box, SM.wk, pw, ph, 96 * pw / (r.w * (1 + M))));
     // the lot boundaries, as lines, while the view is no wider than a couple of kilometres
-    if (wm <= 2600) { const v = smViewBox(0), L = SM.lotsBox; if (!L || v[0] < L[0] || v[1] < L[1] || v[2] > L[2] || v[3] > L[3]) { const b = smViewBox(0.45), q = ++SM.lotsSeq; Site.getLots(b, SM.wk).then(lots => { if (SM.on && q === SM.lotsSeq) { SM.lots = lots.map(l => ({ lotplan: l.lotplan, rings: l.rings, bb: Site.bboxOf(l.rings) })); SM.lotsBox = b; SM.dirty = true; } }).catch(() => {}); } }
+    if (wm <= 2600) { const L = SM.lotsBox; if (!L || view[0] < L[0] || view[1] < L[1] || view[2] > L[2] || view[3] > L[3]) { const b = smViewBox(0.45), q = ++SM.lotsSeq; Site.getLots(b, SM.wk).then(lots => { if (SM.on && q === SM.lotsSeq) { SM.lots = lots.map(l => ({ lotplan: l.lotplan, rings: l.rings, bb: Site.bboxOf(l.rings) })); SM.lotsBox = b; SM.dirty = true; } }).catch(() => {}); } }
   }
   function smPaint() {
     SM.dirty = false; const cv = $('smCv'), r = SM.rect = smRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.w * dpr), H = Math.round(r.h * dpr); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; smSettle(); }
@@ -325,7 +330,7 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { if (SM.hover) { SM.hover = null; SM.dirty = true; } });
     cv.addEventListener('wheel', e => { e.preventDefault(); SM.rect = smRect(); const q = at(e); smZoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0016), q[0], q[1]); }, { passive: false });
     cv.addEventListener('dblclick', e => { e.preventDefault(); if (SM.draw) smFinish(); else { const q = at(e); smZoomAt(0.5, q[0], q[1]); } });
-    document.querySelectorAll('#smZoom .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'in') smZoomAt(0.6); else if (z === 'out') smZoomAt(1 / 0.6); else if (z === 'home') { smHome(); smSettle(0); } else { SM.showCont = !SM.showCont; SM.want.cont = null; smUi(); smSettle(0); } }));
+    document.querySelectorAll('#smZoom .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'in') smZoomAt(0.6); else if (z === 'out') smZoomAt(1 / 0.6); else if (z === 'home') { smHome(); smSettle(0); } else { SM.showCont = !SM.showCont; SM.asked.cont = null; smUi(); smSettle(0); } }));
     $('smDraw').addEventListener('click', () => smDrawing(true)); $('smUndo').addEventListener('click', () => { SM.pts.pop(); smUi(); }); $('smDone').addEventListener('click', smFinish);
     $('smBack').addEventListener('click', () => { if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); });
     $('smLot').addEventListener('click', () => { const R = SM.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0]; if (R) smBuild(R.slice(0, R.length > 3 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1] ? -1 : undefined)); });
