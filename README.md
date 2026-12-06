@@ -69,7 +69,13 @@ brand mark style.
 - **Inverts set by hand:** right-click a pit or a pipe to correct an invert level where the
   council's record is plainly wrong. What it came with is kept and can be put back.
 - **Arrows at the pits:** while a storm plays, white arrows close in on every pit that is taking
-  water, and orange arrows spread from one where water is coming back up.
+  water, orange arrows spread from one where water is coming back up, and yellow arrows stream
+  out of every pipe outlet that is flowing.
+- **Sources and the model record:** the **Sources** pane lists everything the model is built
+  from, each with where it came from and its link. **Print the report** gives the full record:
+  every source and link, how the data was worked into the model, the methods and their
+  references, every setting, the IFD table and storms in use, the pits and pipes with what was
+  assumed, and the results so far. **Save it (.html)** keeps the same report as a web page.
 - **Cell size:** any model can be stepped down to the finest cell its size allows, from 50 m to
   0.1 m, up to 5 million cells on a desktop (450,000 on a phone); sizes that would go over are
   greyed out. Auto takes the size that brings the model nearest 250,000 cells where there is a
@@ -175,7 +181,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 18   # writes ../index.html, stamped with the iteration number given
+python3 build.py 19   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
