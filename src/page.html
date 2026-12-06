@@ -208,6 +208,14 @@ canvas#gl.drag{cursor:grabbing}
 .hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
 .hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
 #vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#wallBar{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:rgba(20,20,20,.94);border:1px solid #666;border-radius:8px;padding:6px 8px 6px 12px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;max-width:calc(100% - 16px)}
+#wallBar[hidden]{display:none}
+#wallBar .btn.pri{background:var(--hl);border-color:var(--hl);color:#111}
+#wallBar .btn:disabled{opacity:.45;cursor:default}
+#gl.draw{cursor:crosshair}
+.assum{margin:0 0 6px;padding-left:18px;font-size:12.5px;line-height:1.45;color:var(--t1)}
+.assum li{margin:0 0 5px}
+.chk.wide{grid-column:1/-1}
 /* ---------- the full-screen map of a searched site: move about on it, then draw the area to simulate */
 #siteMap{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:#333}
 #siteMap[hidden]{display:none}
@@ -392,6 +400,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
         <div id="mapWrap"><canvas id="mapCv"></canvas><div id="mapTip" hidden></div></div>
       </div>
       <div class="busy" id="busy" hidden></div>
+      <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
         <div class="hBox">

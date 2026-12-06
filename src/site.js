@@ -7,7 +7,8 @@ function GriddySite(Core) {
     cad: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/QSCF_LandParcelPropertyFramework/MapServer',
     cont: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Elevation/Contours/MapServer',
     img: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/TimeSeries/AerialOrtho_AllUsers/ImageServer',
-    dem: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer'   // the State's LiDAR ground models (1 m), with the 30 m SRTM model behind them
+    dem: 'https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer',   // the State's LiDAR ground models (1 m), with the 30 m SRTM model behind them
+    bld: 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Structure/BuildingsAndSettlements/MapServer/11'   // building outlines taken from LiDAR
   };
   const LYR = { address: 0, lot: 120, road: 145 }, CONTOUR_LAYER = { 1: 30, 5: 20, 10: 10 };
   const TYPES = { ST: 'Street', STREET: 'Street', RD: 'Road', ROAD: 'Road', AVE: 'Avenue', AV: 'Avenue', AVENUE: 'Avenue', TCE: 'Terrace', TERRACE: 'Terrace', DR: 'Drive', DRV: 'Drive', DRIVE: 'Drive', CT: 'Court', COURT: 'Court', PL: 'Place', PLACE: 'Place',
@@ -195,6 +196,277 @@ function GriddySite(Core) {
   const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const ringArea = r => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
   const bboxOf = rings => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of rings) for (const p of r) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return [x0, y0, x1, y1]; };
-  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, setFetch(f) { _fetch = f; } };
+  /* ---------- buildings: the State's building outlines, taken from LiDAR (the layer Groundwork draws) */
+  async function getBuildings(box, wkid) {   // the newest outline of every building that touches the window: [{ ring (the outline), rings (with any courtyards), c, area }]
+    const feats = await queryAll(SVC.bld, { where: '1=1', geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'objectid,capturestartdate', outSR: wkid, geometryPrecision: 2, maxAllowableOffset: 0.15 }, 12);
+    feats.sort((a, b) => ((b.attributes || {}).capturestartdate || 0) - ((a.attributes || {}).capturestartdate || 0));
+    const out = [], cs = 40, hash = new Map(), cells = bb => { const L = []; for (let i = Math.floor(bb[0] / cs); i <= Math.floor(bb[2] / cs); i++) for (let j = Math.floor(bb[1] / cs); j <= Math.floor(bb[3] / cs); j++) L.push(i + ',' + j); return L; };
+    for (const f of feats) {
+      const rings = ((f.geometry && f.geometry.rings) || []).filter(r => r.length >= 4); let big = null, ba = 0; for (const r of rings) { const a = ringArea(r); if (a > ba) { ba = a; big = r; } } if (!big || ba < 5) continue;
+      let cx = 0, cy = 0; for (const p of big) { cx += p[0]; cy += p[1]; } cx /= big.length; cy /= big.length; const bb = bboxOf([big]), keys = cells(bb);
+      let old = false; for (const k of keys) { for (const o of hash.get(k) || []) if (inRing(o.ring, cx, cy) || inRing(big, o.c[0], o.c[1])) { old = true; break; } if (old) break; }   // the layer keeps every survey: an older outline of a building already in is left out
+      if (old) continue; const b = { ring: big, rings: rings.filter(r => r === big || ringArea(r) >= 2), c: [cx, cy], area: ba, bb }; out.push(b); for (const k of keys) { let L = hash.get(k); if (!L) hash.set(k, L = []); L.push(b); }
+    }
+    return out;
+  }
+
+  /* ---------- council pits and pipes: the open data Groundwork draws its stormwater from, joined into a network that can carry water.
+   * The councils publish lines and points, not a network: sizes, levels and inlet types are there for some assets and missing for others, and nothing says which way a pipe runs.
+   * So the lines are joined at the pits they end on (and at each other where a pit is missing), the flow direction is worked out from the levels, the way the line was drawn
+   * and the fall of the ground, and whatever is not recorded is filled in with the usual figures (0.6 m of cover, 0.5% grade, a 2.4 m lintel, a 375 mm gully connection).
+   * Everything that was filled in is flagged, so the result can be read for what it is: a first pass at the capacity that is in the ground. */
+  const GDA94_TO_2020 = [0.59, 1.39];   // approx. GDA94 -> GDA2020 shift (m) for Queensland, used where a service cannot reproject itself
+  const SWB = { bcc: 'https://services2.arcgis.com/dEKgZETqwmDAh1rP/ArcGIS/rest/services/', mbc: 'https://services-ap1.arcgis.com/152ojN3Ts9H3cdtl/arcgis/rest/services/CMB_Council_Assets/FeatureServer/',
+    lcc: 'https://services5.arcgis.com/ZUCWDRj8F77Xo351/arcgis/rest/services/LCC_Stormwater_Infrastructure/FeatureServer/', rd: 'https://gis.redland.qld.gov.au/arcgis/rest/services/assets/a_asset_mapping/MapServer/',
+    tr: 'https://maps.tr.qld.gov.au/arcgis/rest/services/External/External_TRMaps/MapServer/', scc: 'https://geopublic.scc.qld.gov.au/arcgis/rest/services/UtilitiesCommunication/Utilities_SCRC/MapServer/',
+    gc: 'https://services-ap1.arcgis.com/lnVW0dLI3fvST2hd/ArcGIS/rest/services/', noosaZip: 'https://data.gov.au/data/dataset/6876de83-14ab-44d9-9594-85c34bf7c089/resource/07b049ac-c24c-4e73-8167-1faa79871a62/download/swpipe_polyline.assetno.zip', noosaWfs: 'https://data.gov.au/geoserver/noosa-stormwater/wfs' };
+  const BCC_LIVE = "RETIRED IS NULL OR RETIRED<>'YES'", SCC_LIVE = "Status LIKE 'Active%'", GC_LIVE = "(GIS_USER_STATUS IS NULL OR (GIS_USER_STATUS NOT LIKE '%ABND%' AND GIS_USER_STATUS NOT LIKE '%OTSV%'))";
+  // sr 'gda94': the service is asked in GDA94 and moved onto GDA2020; noPage: split the window, the server will not page
+  const SW = [
+    { by: 'Brisbane City Council', lga: /BRISBANE/i, lines: [{ url: SWB.bcc + 'Stormwater_Pipe_Existing/FeatureServer/0', where: BCC_LIVE }], points: [{ url: SWB.bcc + 'Stormwater_Manhole_Existing/FeatureServer/0', where: BCC_LIVE, hint: 'MH' }, { url: SWB.bcc + 'Stormwater_Gully_Existing/FeatureServer/0', where: BCC_LIVE }] },
+    { by: 'City of Moreton Bay', lga: /MORETON BAY/i, lines: [{ url: SWB.mbc + '25', where: "ASSET_STATUS='C'" }], points: [{ url: SWB.mbc + '24', where: "ASSET_STATUS='C' AND SEARCH_PATH LIKE 'Stormwater\\Stormwater Structures%'" }] },
+    { by: 'Logan City Council', lga: /LOGAN/i, sr: 'gda94', lines: [{ url: SWB.lcc + '15' }], points: [{ url: SWB.lcc + '12' }] },
+    { by: 'Redland City Council', lga: /REDLAND/i, sr: 'gda94', noPage: true, lines: [{ url: SWB.rd + '27' }], points: [{ url: SWB.rd + '25' }, { url: SWB.rd + '26', hint: 'HW' }] },
+    { by: 'Toowoomba Regional Council', lga: /TOOWOOMBA/i, lines: [{ url: SWB.tr + '36' }], points: [{ url: SWB.tr + '33', codes: { 32401: 'PIT', 32404: 'STORMWATER MANHOLE', 32402: 'ROOFWATER INSPECTION CHAMBER', 32403: 'ROOFWATER OUTLET' } }, { url: SWB.tr + '34', hint: 'HW' }] },   // (Toowoomba names its kinds of pit by number)
+    { by: 'Noosa Shire Council', lga: /NOOSA/i, lines: [{ load: loadNoosaPipes }], points: [{ load: loadNoosaPits }] },
+    { by: 'Sunshine Coast Council', lga: /SUNSHINE COAST/i, lines: [{ url: SWB.scc + '8', where: SCC_LIVE }, { url: SWB.scc + '9', where: SCC_LIVE }], points: [{ url: SWB.scc + '4', where: SCC_LIVE }] },
+    { by: 'City of Gold Coast', lga: /GOLD COAST/i, lines: [{ url: SWB.gc + 'Stormwater_Drainage_Pipe_View/FeatureServer/0', where: GC_LIVE }], points: [{ url: SWB.gc + 'Stormwater_Drainage_Pit_view/FeatureServer/1', where: GC_LIVE }] }
+  ];
+  // servers that cap results and reject paging: split the window into four and ask again until nothing is cut off
+  async function queryTiled(layerUrl, params, b, wkid, pad, depth) {
+    const j = await getJSON(layerUrl + '/query', Object.assign({}, params, { geometry: envelope(b, wkid, pad) })), f = j.features || []; if (!j.exceededTransferLimit || depth >= 4) return f;
+    const mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2, seen = new Set(), out = [];
+    for (const sb of [[b[0], b[1], mx, my], [mx, b[1], b[2], my], [b[0], my, mx, b[3]], [mx, my, b[2], b[3]]]) for (const ft of await queryTiled(layerUrl, params, sb, wkid, pad, depth + 1)) { const a = ft.attributes || {}, id = a.OBJECTID != null ? a.OBJECTID : a.objectid; if (id != null) { if (seen.has(id)) continue; seen.add(id); } out.push(ft); }
+    return out;
+  }
+  // Noosa publishes its pipes as a shapefile and its pits through a WFS (as Groundwork reads them)
+  async function zipEntries(u8) {   // minimal zip reader: { name: Uint8Array } (stored or deflated entries)
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); let e = u8.length - 22; while (e > 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = {};
+    for (let i = 0; i < n; i++) {
+      const meth = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + el + cl; if (!/\.(shp|dbf)$/i.test(name)) continue;
+      const lo = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), d = u8.subarray(lo, lo + csz); if (meth === 0) { out[name.toLowerCase()] = d; continue; }
+      const ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(); w.write(d); w.close(); out[name.toLowerCase()] = new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    return out;
+  }
+  function readShapefile(shp, dbf) {   // polylines + attributes -> [{ attributes, geometry: { paths }, bb }]
+    const sv = new DataView(shp.buffer, shp.byteOffset, shp.byteLength), dv = new DataView(dbf.buffer, dbf.byteOffset, dbf.byteLength), td = new TextDecoder('latin1');
+    const nrec = dv.getUint32(4, true), hl = dv.getUint16(8, true), rl = dv.getUint16(10, true), fields = []; let q = 32, o = 1;
+    for (; dbf[q] !== 0x0d; q += 32) { const nm = td.decode(dbf.subarray(q, q + 11)).replace(/\0.*/, ''), len = dbf[q + 16], type = String.fromCharCode(dbf[q + 11]); fields.push({ nm, len, type, o }); o += len; }
+    const out = []; let p = 100, k = 0;
+    while (p + 8 <= shp.length && k < nrec) {
+      const cl = sv.getInt32(p + 4) * 2, c = p + 8; p += 8 + cl; const rec = hl + k * rl; k++; if (dbf[rec] === 0x2a || sv.getInt32(c, true) === 0) continue;
+      const np = sv.getInt32(c + 36, true), npt = sv.getInt32(c + 40, true), parts = []; for (let i = 0; i < np; i++) parts.push(sv.getInt32(c + 44 + 4 * i, true));
+      const pb = c + 44 + 4 * np, paths = []; for (let i = 0; i < np; i++) { const a = parts[i], b = i + 1 < np ? parts[i + 1] : npt, path = []; for (let j = a; j < b; j++) path.push([sv.getFloat64(pb + 16 * j, true), sv.getFloat64(pb + 16 * j + 8, true)]); paths.push(path); }
+      const at = {}; for (const f of fields) { const t = td.decode(dbf.subarray(rec + f.o, rec + f.o + f.len)).trim(); at[f.nm] = f.type === 'N' || f.type === 'F' ? (t === '' ? null : +t) : t; }
+      out.push({ attributes: at, geometry: { paths }, bb: [sv.getFloat64(c + 4, true), sv.getFloat64(c + 12, true), sv.getFloat64(c + 20, true), sv.getFloat64(c + 28, true)] });
+    }
+    return out;
+  }
+  let _noosaPipes = null;
+  async function loadNoosaPipes(b, wkid) {
+    if (wkid !== 7856) return [];
+    if (!_noosaPipes) _noosaPipes = (async () => { let r; try { r = await _fetch(SWB.noosaZip); } catch (e) { throw new Error('Could not reach data.gov.au (' + (e.message || e) + ')'); } if (!r.ok) throw new Error('HTTP ' + r.status + ' from data.gov.au');
+      const z = await zipEntries(new Uint8Array(await r.arrayBuffer())), shp = Object.keys(z).find(n => /\.shp$/.test(n)), dbf = Object.keys(z).find(n => /\.dbf$/.test(n)); return readShapefile(z[shp], z[dbf]); })().catch(e => { _noosaPipes = null; throw e; });
+    return (await _noosaPipes).filter(f => f.bb[2] >= b[0] && f.bb[0] <= b[2] && f.bb[3] >= b[1] && f.bb[1] <= b[3]);
+  }
+  async function loadNoosaPits(b, wkid) {
+    if (wkid !== 7856) return [];
+    const url = SWB.noosaWfs + '?service=WFS&version=1.1.0&request=GetFeature&typeName=noosa-stormwater:ckan_6876de83_14ab_44d9_9594_85c34bf7c089&outputFormat=application/json&srsName=EPSG:7856&maxFeatures=5000&bbox=' + b.map(v => v.toFixed(1)).join(',') + ',EPSG:7856';
+    let r; try { r = await _fetch(url); } catch (e) { throw new Error('Could not reach data.gov.au (' + (e.message || e) + ')'); } if (!r.ok) throw new Error('HTTP ' + r.status + ' from data.gov.au'); let j; try { j = JSON.parse(await r.text()); } catch (e) { throw new Error('the pit service on data.gov.au answers, but no longer with the pits'); }
+    return (j.features || []).filter(f => f.geometry && f.geometry.type === 'Point').map(f => ({ attributes: f.properties || {}, geometry: { x: f.geometry.coordinates[0], y: f.geometry.coordinates[1] } }));
+  }
+  // the council of the site; when it is not known, every council whose service can be asked about a window (not Noosa, whose whole network is one download)
+  const swSources = lga => { const m = SW.filter(s => s.lga.test(String(lga || ''))); return m.length ? m : (lga ? [] : SW.filter(s => !s.lines.some(L => L.load))); };
+  async function lgaAt(x, y, wkid) {   // the council area a point is in, from the lots about it
+    const j = await getJSON(SVC.cad + '/' + LYR.lot + '/query', { where: '1=1', geometry: envelope([x, y, x, y], wkid, 40), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'lga', returnGeometry: false, resultRecordCount: 5 });
+    for (const f of j.features || []) if (f.attributes && f.attributes.lga) return String(f.attributes.lga); return '';
+  }
+  // the lines and points of the councils that cover a window, as they are published: { lines: [{ path, a, s }], points: [{ x, y, a, s, hint }], by, failed, cut }
+  // (a: the attributes with their names in capitals; s: which council). wkid: a GDA2020 or GDA94 MGA zone.
+  async function getDrainage(box, wkid, lga, say) {
+    const srcs = swSources(lga), g94 = wkid >= 28300 && wkid < 28400, out = { lines: [], points: [], by: [], failed: [], cut: false, tried: srcs.map(s => s.by), lga: lga || '' }; if (!srcs.length) return out;
+    const up = a => { const o = {}; for (const k in a) o[k.toUpperCase()] = a[k]; return o; };
+    const layer = async (s, L, line) => {
+      let feats;
+      if (L.load) feats = await L.load([box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3], wkid);
+      else { const gda = s.sr === 'gda94' && !g94, sh = gda ? GDA94_TO_2020 : [0, 0], qw = gda ? wkid - 7800 + 28300 : wkid, wb = [box[0] - sh[0], box[1] - sh[1], box[2] - sh[0], box[3] - sh[1]];
+        const qp = { where: L.where || '1=1', geometryType: 'esriGeometryEnvelope', inSR: qw, spatialRel: 'esriSpatialRelIntersects', outFields: '*', outSR: qw };
+        if (s.noPage) feats = await queryTiled(L.url, qp, wb, qw, 3, 0); else { feats = await queryAll(L.url, Object.assign({ geometry: envelope(wb, qw, 3) }, qp), 10); if (feats.length >= 20000) out.cut = true; }
+        if (gda) for (const f of feats) { const g = f.geometry; if (!g) continue; if (g.x != null) { g.x += sh[0]; g.y += sh[1]; } for (const r of g.paths || []) for (const p of r) { p[0] += sh[0]; p[1] += sh[1]; } } }
+      let n = 0;
+      for (const f of feats) { const g = f.geometry; if (!g) continue; const a = up(f.attributes || {});
+        if (line) { for (const p of g.paths || []) if (p.length >= 2) { out.lines.push({ path: p, a, s: s.by, flow: !!s.flow }); n++; } }
+        else { const x = g.x != null ? g.x : (g.points && g.points[0] ? g.points[0][0] : NaN), y = g.y != null ? g.y : (g.points && g.points[0] ? g.points[0][1] : NaN); if (L.codes && L.codes[a.SUBTYPECD]) a.SUBTYPECD = L.codes[a.SUBTYPECD]; if (x === x && y === y) { out.points.push({ x, y, a, s: s.by, hint: L.hint || '' }); n++; } } }
+      return n;
+    };
+    await Promise.all(srcs.map(async s => {
+      const jobs = s.lines.map(L => [L, true]).concat(s.points.map(L => [L, false])); let bad = 0, badPts = 0, why = '';
+      const got = await Promise.all(jobs.map(async ([L, line]) => { try { return await layer(s, L, line); } catch (e) { bad++; if (!line) badPts++; why = e.message || String(e); return 0; } })), n = got.reduce((a, v) => a + v, 0);
+      if (n) out.by.push(s.by); if (bad) out.failed.push({ by: s.by, why, all: bad === jobs.length, pits: badPts === s.points.length }); if (say) say(s.by + ': ' + (n ? n + ' pits and pipes' : bad ? 'no answer' : 'nothing here'));
+    }));
+    return out;
+  }
+  // what the councils call things, read the same way for all of them
+  const SWF = {
+    dia: ['DIAMETER', 'DIAMETER_MM', 'PIPE_DIAMETER', 'NOMINALDIAMETER', 'PIPEDIAMETER_MM', 'PIPEDIA'], w: ['WIDTH', 'WIDTH_MM', 'PIPE_WIDTH', 'BOXWIDTH_MM', 'BOXWIDTH'], h: ['HEIGHT', 'HEIGHT_MM', 'PIPE_HEIGHT', 'BOXHEIGHT_MM', 'BOXHEIGHT'],
+    nb: ['NOOFBARRELS', 'CELLS', 'NO_OF_CELLS', 'NUMBER_OF_CELLS', 'BARRELS'], us: ['USIL', 'US_INVERT_LEVEL_M', 'US_INVERTLEVEL_M', 'UPSTREAM_INVERT_LEVEL', 'USIL_M'], ds: ['DSIL', 'DS_INVERT_LEVEL_M', 'DOWNSTREAM_INVERT_LEVEL', 'DSIL_M'],
+    mat: ['MATERIAL_ABB', 'PIPE_TYPE', 'MATERIAL', 'CIRCULAR_PIPE_MATERIAL', 'BOX_MATERIAL'], ptype: ['PIPETYPE', 'CULVERT_USE', 'SHORT_DESCR', 'GIS_DESCRIPTION'], id: ['ASSETID', 'ASSETNUMBER', 'ASSET_ID', 'CENTRAL_ASSET_ID', 'ASSETNO', 'SAPOBJECTID', 'GIS_ID'],
+    sl: ['SL', 'SURFACE_LEVEL_M', 'COVER_LEVEL'], il: ['IL', 'INVERT_LEVEL_M', 'BASE_LEVEL'], dep: ['DEPTH', 'DEPTH_M'],
+    ndia: ['CHAMBER_DIAMETER_MM', 'DIAMETER', 'DIAMETER_MM', 'ASSET_DIAMETER', 'DIA'], nlen: ['INLETLENGTH_MM', 'LID_LENGTH_MM', 'CHAMBER_LENGTH_MM', 'LENGTH', 'LENGTH_MM', 'ASSET_LENGTH'], nwid: ['INLETWIDTH_MM', 'LID_WIDTH_MM', 'CHAMBER_WIDTH_MM', 'WIDTH', 'WIDTH_MM', 'ASSET_WIDTH'],
+    lint: ['LINTELLENGTH', 'LINTEL_LENGTH', 'LINTEL_LENGTH_M', 'LINTELLENGTH_M', 'KERB_INLET_LENGTH', 'LINTEL_SIZE'], grate: ['INLETSIZE', 'INLET_SIZE', 'GRATED_ENTRY'],
+    ntype: ['SUBTYPECD', 'INLETTYPE', 'MANHOLETYPE', 'SEARCH_PATH', 'TYPEDESCRIPTION_', 'USAGE', 'INLET_TYPE', 'ASSET_SUBTYPE', 'PIT_TYPE', 'DRAINAGE_PIT_USE', 'TYPE']
+  };
+  const swGet = (a, names) => { for (const k of names) { const v = a[k]; if (v != null && v !== '' && !/^(unknown|unk|n\/?a|tbc|null|<null>|not applicable)$/i.test(String(v).trim())) return v; } return null; };
+  const swMm = v => { let n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.]/g, '')); if (!(n > 0)) return 0; if (n < 10) n *= 1000; return n >= 50 && n < 8000 ? n : 0; };   // a size in millimetres (8888 and 9999 stand for "not known")
+  const swLv = v => { const n = typeof v === 'number' ? v : parseFloat(v); return v == null || v === '' || !isFinite(n) || n === 0 || n <= -10 || n >= 900 ? null : n; };   // a level: 0, 999 and the like mean "not recorded"
+  const SW_MAT = { PC: 'RCP', RC: 'RCP', RCP: 'RCP', CONC: 'RCP', CONCRETE: 'RCP', FRC: 'FRC', FC: 'FRC', AC: 'FRC', PVC: 'uPVC', UPVC: 'uPVC', 'PVC-U': 'uPVC', HDPE: 'HDPE', PE: 'HDPE', PP: 'PP', GRP: 'GRP', DICL: 'DICL', DI: 'DICL', CSP: 'CSP', CMP: 'CSP', RCBC: 'RCBC', SLBC: 'RCBC', BC: 'RCBC' };
+  function swKind(t, hint) {   // the kind of pit, from the words the council uses for it
+    if (/ROOF ?WATER|INSPECTION CHAMBER|\bRIC\b/.test(t)) return 'roof';
+    if (/HEADWALL|END ?STRUCT|ENDWALL|OUTLET|OUTFALL|INLET STRUCTURE/.test(t)) return 'HW';
+    if (/ANTI.?POND/.test(t)) return 'APG';
+    if (/TRENCH GRAT|FIELD (INLET|GULLY)|SURCHARGE|SOAKAGE|MINOR INLET|BRO PIT|FLUSH GRATE/.test(t)) return 'FIP';
+    if (/KERB IN ?LINE|\bKIL\b/.test(t)) return 'KIL';
+    if (/LIP IN ?LINE|\bLIL\b|KERB INLET|SIDE ENTRY|BACK (ENTRY|INLET)|CATCH ?PIT|ON ROAD|LETTERBOX|GULLY|DRAINWAY|QKIS/.test(t)) return 'KIP';
+    if (/GRATE|GRATING/.test(t)) return 'FIP';
+    if (/MANHOLE|MAINTENANCE HOLE|ACCESS CHAMBER|JUNCTION|\bE?MH\b/.test(t)) return 'MH';
+    if (/\bNODE\b/.test(t)) return 'ND';
+    if (hint) return hint;
+    return /\bPIT\b|INLET/.test(t) ? 'pit' : '';
+  }
+  // the network: raw as getDrainage gives it; o.ground(x, y): the model's ground level there (NaN off the model); o.box: the window that was asked for
+  function buildDrainage(raw, o) {
+    o = o || {}; const ground = o.ground || (() => NaN), box = o.box || null, COVER = 0.6, GRADE = 0.005, SNAP = 2.0, JOIN = 0.3, fin = v => v != null && v === v && isFinite(v);
+    const info = { by: raw.by || [], lines: raw.lines.length, points: raw.points.length, roof: 0, notes: [], n: {} }, cnt = (k, d) => { info.n[k] = (info.n[k] || 0) + (d == null ? 1 : d); };
+    // 1. the pits, read
+    const nodes = [];
+    for (const p of raw.points) {
+      const a = p.a, txt = SWF.ntype.map(k => a[k]).filter(v => v != null && v !== '' && !/^(to be completed|tbc|unknown|unk|n\/?a|not applicable|null)$/i.test(String(v).trim())).join(' ').toUpperCase(), kind = swKind(txt, p.hint); if (kind === 'roof') { info.roof++; continue; }
+      const n = { x: p.x, y: p.y, kind, txt: txt.replace(/STORMWATER\\STORMWATER STRUCTURES\\/g, '').replace(/\b(OTHER|IPWEA|COUNCIL) - /g, '').replace(/\s+/g, ' ').trim(), id: String(swGet(a, SWF.id) || ''), s: p.s, sl: swLv(swGet(a, SWF.sl)), il: swLv(swGet(a, SWF.il)), dep: null, real: true, as: [] };
+      const dp = parseFloat(swGet(a, SWF.dep)); if (dp > 0.15 && dp < 15) n.dep = dp;
+      n.dia = swMm(swGet(a, SWF.ndia)); n.len = swMm(swGet(a, SWF.nlen)); n.wid = swMm(swGet(a, SWF.nwid));
+      const lt = swGet(a, SWF.lint), ln = parseFloat(lt); n.lint = ln > 0.5 && ln < 12 ? ln : /SMALL/i.test(lt || '') ? 2.4 : /MEDIUM/i.test(lt || '') ? 3.6 : /LARGE/i.test(lt || '') ? 4.8 : 0;
+      const gm = /(\d{3,4})\s*[xX×*]\s*(\d{3,4})/.exec(String(swGet(a, SWF.grate) || '') + ' ' + txt); n.grate = gm ? [+gm[1], +gm[2]] : null;
+      nodes.push(n);
+    }
+    // 2. the pipes, read (roof water, rising mains and sewers are left out)
+    let pipes = [];
+    for (const L of raw.lines) {
+      const a = L.a, pt = String(swGet(a, SWF.ptype) || '').toUpperCase(); if (/ROOF ?WATER|RISING|FOUL|SEWER|SUBSOIL/.test(pt)) { info.roof++; continue; }
+      let len = 0; for (let i = 1; i < L.path.length; i++) len += Math.hypot(L.path[i][0] - L.path[i - 1][0], L.path[i][1] - L.path[i - 1][1]); if (len < 0.3) continue;
+      let dia = swMm(swGet(a, SWF.dia)), w = swMm(swGet(a, SWF.w)); const h = swMm(swGet(a, SWF.h)); if (w && h) dia = h; else if (w && !dia) dia = w; if (w && Math.abs(w - dia) < 1 && !/BOX|RCBC|SLBC/.test(pt + ' ' + String(a.PIPESHAPE || a.PIPE_STRUCTURE || a.MATERIAL || '').toUpperCase())) w = 0;
+      const nb = Math.min(40, Math.max(1, Math.round(parseFloat(swGet(a, SWF.nb)) || 1))), m = String(swGet(a, SWF.mat) || '').toUpperCase().trim();
+      pipes.push({ path: L.path, len, dia, w, nb, us: swLv(swGet(a, SWF.us)), ds: swLv(swGet(a, SWF.ds)), mat: w ? 'RCBC' : (SW_MAT[m] || SW_MAT[m.split(/[\s-]/)[0]] || 'RCP'), id: String(swGet(a, SWF.id) || ''), s: L.s, flow: !!L.flow, gc: /GULLY CONN/.test(pt), as: [] });
+    }
+    cnt('pipesRead', pipes.length); cnt('pitsRead', nodes.length);
+    // 3. join them: each pipe end goes to the pit it sits on; ends that meet with no pit get a joint of their own
+    const CS = 4, hash = new Map(), hk = (x, y) => Math.floor(x / CS) + ',' + Math.floor(y / CS), put = n => { const k = hk(n.x, n.y); let L = hash.get(k); if (!L) hash.set(k, L = []); L.push(n); };
+    for (const n of nodes) put(n);
+    const near = (x, y, snap) => { let best = null, bd = Infinity; const ci = Math.floor(x / CS), cj = Math.floor(y / CS); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const n of hash.get(i + ',' + j) || []) { const d = Math.hypot(n.x - x, n.y - y); if (d <= (n.real ? snap : JOIN) && (d < bd - 1e-9 || (d < bd + 1e-9 && n.real && !best.real))) { bd = d; best = n; } } return best; };
+    // (an end that sits on the run of another pipe joins that pipe, not a pit a metre or two to the side)
+    const SC = 25, sh = new Map(); pipes.forEach((q, qi) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of q.path) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } for (let i = Math.floor((x0 - 1) / SC); i <= Math.floor((x1 + 1) / SC); i++) for (let j = Math.floor((y0 - 1) / SC); j <= Math.floor((y1 + 1) / SC); j++) { const k = i + ',' + j; let L = sh.get(k); if (!L) sh.set(k, L = []); L.push(qi); } });
+    const onRun = (x, y, self) => { let best = null; for (const qi of sh.get(Math.floor(x / SC) + ',' + Math.floor(y / SC)) || []) { const q = pipes[qi]; if (q === self) continue; let ch = 0;
+      for (let i = 0; i + 1 < q.path.length; i++) { const A = q.path[i], B = q.path[i + 1], vx = B[0] - A[0], vy = B[1] - A[1], L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * vx + (y - A[1]) * vy) / L2)), d = Math.hypot(x - A[0] - t * vx, y - A[1] - t * vy), sl = Math.sqrt(L2), c = ch + t * sl; if (d <= JOIN && c > 0.4 && c < q.len - 0.4 && (!best || d < best.d)) best = { d, qi, i, t, c }; ch += sl; } } return best; };
+    const endNode = (pt, self) => { let n = near(pt[0], pt[1], 0.5); if (!n && !onRun(pt[0], pt[1], self)) n = near(pt[0], pt[1], SNAP); if (!n) { n = { x: pt[0], y: pt[1], kind: 'ND', txt: '', id: '', s: '', sl: null, il: null, dep: null, real: false, as: [], dia: 0, len: 0, wid: 0, lint: 0, grate: null }; nodes.push(n); put(n); } return n; };
+    for (const q of pipes) { q.a = endNode(q.path[0], q); q.b = endNode(q.path[q.path.length - 1], q); }
+    // 4. levels: the ground at every pit, and which recorded inverts can be believed (within reach of the ground)
+    for (const n of nodes) { const g = ground(n.x, n.y); n.on = fin(g); n.g = n.on ? g : (fin(n.sl) ? n.sl : NaN); if (fin(n.il) && fin(n.g) && !(n.il < n.g - 0.15 && n.il > n.g - 15)) n.il = null; if (!fin(n.il) && fin(n.dep) && fin(n.g)) n.il = n.g - n.dep; }
+    const okLv = (v, g) => fin(v) && (!fin(g) || (v > g - 15 && v < g + 0.5));
+    { const by = new Map();   // a council that gives the depth to the invert in place of its level (Logan does): read as depths below the ground
+      for (const q of pipes) { if (!fin(q.us) || !fin(q.ds) || !fin(q.a.g) || !fin(q.b.g)) continue; let t = by.get(q.s); if (!t) by.set(q.s, t = { lv: 0, dp: 0 }); if (okLv(q.us, q.a.g) && okLv(q.ds, q.b.g)) t.lv++; else if (q.us > 0.1 && q.us < 12 && q.ds > 0.1 && q.ds < 12) t.dp++; }
+      for (const [s, t] of by) if (t.dp >= 3 && t.dp > 2 * t.lv) { for (const q of pipes) if (q.s === s) { q.dp = true; q.us = fin(q.us) && fin(q.a.g) && q.us > 0.1 && q.us < 12 ? q.a.g - q.us : null; q.ds = fin(q.ds) && fin(q.b.g) && q.ds > 0.1 && q.ds < 12 ? q.b.g - q.ds : null; } info.notes.push(s + ' gives the depth to each pipe invert, not its level: the inverts were taken that far below the ground model.'); } }
+    // the "upstream" invert is not always at the end the line starts from: each pair of inverts is laid the way that agrees with the ground and with the levels of the pipes and pit at each end
+    { const inc = new Map(); for (const q of pipes) for (const n of [q.a, q.b]) { let L = inc.get(n); if (!L) inc.set(n, L = []); L.push(q); }
+      const deep = (v, g, D) => { if (!fin(g)) return 0; const c = g - v - D; return c < 0.2 ? (0.2 - c) * 2 : g - v > 8 ? g - v - 8 : 0; }, meet = (v, n, self) => { let m = 2; for (const p of inc.get(n)) { if (p === self) continue; if (fin(p.us)) m = Math.min(m, Math.abs(v - p.us)); if (fin(p.ds)) m = Math.min(m, Math.abs(v - p.ds)); } if (fin(n.il)) m = Math.min(m, Math.abs(v - n.il)); return m; };
+      const swaps = []; for (const q of pipes) { if (q.dp || !fin(q.us) || !fin(q.ds) || Math.abs(q.us - q.ds) < 0.02) continue; const D = (q.dia || 375) / 1000, A = deep(q.us, q.a.g, D) + deep(q.ds, q.b.g, D) + meet(q.us, q.a, q) + meet(q.ds, q.b, q), B = deep(q.us, q.b.g, D) + deep(q.ds, q.a.g, D) + meet(q.us, q.b, q) + meet(q.ds, q.a, q); if (B < A - 0.1) swaps.push(q); }   // (deep: the pipe has to be in the ground at that end, its top under the surface; meet: its invert near the others there)
+      for (const q of swaps) { const t = q.us; q.us = q.ds; q.ds = t; cnt('endsSwapped'); } }
+    for (const q of pipes) { if (!okLv(q.us, q.a.g)) q.us = null; if (!okLv(q.ds, q.b.g)) q.ds = null; }
+    // … and a pipe that ends on the run of another one joins it there (the other pipe is cut in two at the joint)
+    { const deg = new Map(), own = new Map(); for (const q of pipes) { deg.set(q.a, (deg.get(q.a) || 0) + 1); deg.set(q.b, (deg.get(q.b) || 0) + 1); own.set(q.a, q); own.set(q.b, q); }
+      const cuts = new Map();
+      for (const n of nodes) { if (n.real || deg.get(n) !== 1) continue; const best = onRun(n.x, n.y, own.get(n)); if (best) { let L = cuts.get(best.qi); if (!L) cuts.set(best.qi, L = []); L.push({ n, i: best.i, t: best.t, c: best.c }); } }
+      if (cuts.size) { const add = [];
+        for (const [qi, L] of cuts) { const q = pipes[qi]; L.sort((a, b) => a.c - b.c); let from = q.a, path = [q.path[0]], seg = 0, c0 = 0; const lvl = c => fin(q.us) && fin(q.ds) ? q.us + (q.ds - q.us) * c / q.len : null, part = (to, toPt, c1) => { path.push(toPt); const r = Object.assign({}, q, { path, a: from, b: to, len: c1 - c0, us: c0 === 0 ? q.us : lvl(c0), ds: c1 >= q.len ? q.ds : lvl(c1), as: [] }); add.push(r); from = to; path = [toPt]; c0 = c1; };
+          for (const cut of L) { while (seg < cut.i) { seg++; path.push(q.path[seg]); } const A = q.path[cut.i], B = q.path[cut.i + 1]; part(cut.n, [A[0] + cut.t * (B[0] - A[0]), A[1] + cut.t * (B[1] - A[1])], cut.c); }
+          while (seg < q.path.length - 2) { seg++; path.push(q.path[seg]); } part(q.b, q.path[q.path.length - 1], q.len); q.dead = true; cnt('tees', L.length); }
+        pipes = pipes.filter(q => !q.dead).concat(add); } }
+    pipes = pipes.filter(q => q.a !== q.b);
+    // two lines between the same two pits are barrels of one pipe when they are the same size; otherwise the bigger one stays and carries the other's share as well
+    const conv = q => { const D = (q.dia || 375) / 1000, w = (q.w || 0) / 1000, a = w ? w * D : Math.PI * D * D / 4, r = w ? a / (2 * (w + D)) : D / 4; return q.nb * a * Math.pow(r, 2 / 3) * (q.xk || 1); };
+    const fold = (keep, gone) => { keep.xk = (keep.xk || 1) * (1 + conv(gone) / conv(keep)); gone.dead = true; if (!keep.as.includes('twin')) keep.as.push('twin'); cnt('folded'); };
+    { const seen = new Map(); let ix = 0; for (const n of nodes) n.ix = ix++;
+      for (const q of pipes) { const k = Math.min(q.a.ix, q.b.ix) + '|' + Math.max(q.a.ix, q.b.ix), p = seen.get(k); if (!p) { seen.set(k, q); continue; } if (p.dia === q.dia && p.w === q.w) { p.nb += q.nb; q.dead = true; } else if (conv(q) > conv(p)) { fold(q, p); seen.set(k, q); } else fold(p, q); }
+      pipes = pipes.filter(q => !q.dead); }
+    // 5. which way each pipe runs: the recorded inverts first; then away from an inlet; then the fall of the ground, and the way the line was drawn
+    const takes = n => n.real && /^(KIP|KIL|APG|FIP|pit)$/.test(n.kind);
+    for (const q of pipes) { let s = 0; q.how = 'drawn'; if (fin(q.us) && fin(q.ds) && Math.abs(q.us - q.ds) > 0.03) { s += q.us > q.ds ? 3 : -3; q.how = 'levels'; }
+      const ia = takes(q.a), ib = takes(q.b), ks = ia && !ib ? 2 : ib && !ia ? -2 : 0, dz = fin(q.a.g) && fin(q.b.g) ? q.a.g - q.b.g : 0, gs = Math.abs(dz) > 0.5 ? (dz > 0 ? 1 : -1) : 0; if (!s && ks) q.how = 'inlet'; else if (!s && gs < 0) q.how = 'ground';
+      s += ks + gs + 0.75; q.sc = s; if (s < 0) turn(q); }
+    function turn(q) { const t = q.a; q.a = q.b; q.b = t; const u = q.us; q.us = q.ds; q.ds = u; q.path = q.path.slice().reverse(); q.sc = -q.sc; q.turned = !q.turned; }
+    const cap = q => q.nb * (q.w ? q.w * (q.dia || q.w) : Math.PI * (q.dia || 375) * (q.dia || 375) / 4);
+    for (let pass = 0; pass < 40; pass++) {   // one pipe out of each pit: where two leave, the lesser one is turned round when its direction was no more than a guess
+      const outs = new Map(); for (const q of pipes) { let L = outs.get(q.a); if (!L) outs.set(q.a, L = []); L.push(q); } let did = 0;
+      for (const [n, L] of outs) { if (L.length < 2) continue; L.sort((x, y) => (Math.abs(y.sc) >= 3 ? 1 : 0) - (Math.abs(x.sc) >= 3 ? 1 : 0) || (y.fixed ? 1 : 0) - (x.fixed ? 1 : 0) || cap(y) - cap(x) || (fin(x.b.g) ? x.b.g : 1e9) - (fin(y.b.g) ? y.b.g : 1e9));
+        for (let i = 1; i < L.length; i++) { const q = L[i]; if (Math.abs(q.sc) < 1.9 && !q.fixed) { turn(q); q.sc = Math.abs(q.sc); q.fixed = true; q.how = 'network'; did++; } } }
+      // … and a joint or a sealed pit where pipes meet and none leaves: the likeliest of the pipes whose direction was a guess is turned to leave
+      if (!did) { const ins = new Map(); for (const q of pipes) { let L = ins.get(q.b); if (!L) ins.set(q.b, L = []); L.push(q); }
+        for (const [n, L] of ins) { if (L.length < 2 || outs.has(n) || takes(n) || n.kind === 'HW') continue; const C = L.filter(q => Math.abs(q.sc) < 1.9 && !q.fixed); if (!C.length) continue; C.sort((x, y) => cap(y) - cap(x) || (fin(x.a.g) ? x.a.g : 1e9) - (fin(y.a.g) ? y.a.g : 1e9)); const q = C[0]; turn(q); q.sc = Math.abs(q.sc); q.fixed = true; q.how = 'network'; did++; } }
+      if (!did) break;
+    }
+    { const outs = new Map(), deg = new Map(); for (const q of pipes) { deg.set(q.a, (deg.get(q.a) || 0) + 1); deg.set(q.b, (deg.get(q.b) || 0) + 1); }
+      // a second pipe out of a pit that goes nowhere else (it leaves the area, or simply ends) is the same way out twice: its share is added to the first. One that feeds another part of the network cannot be kept
+      for (const q of pipes) { const p = outs.get(q.a); if (!p) { outs.set(q.a, q); continue; } const big = conv(q) > conv(p) ? q : p, less = big === q ? p : q; outs.set(q.a, big); if (deg.get(less.b) === 1 && !less.b.real) fold(big, less); else { less.dead = true; cnt('left'); } } pipes = pipes.filter(q => !q.dead);
+      // (and no loops: a ring of pipes is opened at its least certain one)
+      const st = new Map(); for (const n of nodes) { if (st.get(n)) continue; const walk = []; let c = n; while (c && !st.get(c)) { st.set(c, 1); walk.push(c); const q = outs.get(c); c = q && !q.dead ? q.b : null; } if (c && st.get(c) === 1) { let worst = null, k = c; do { const q = outs.get(k); if (!worst || Math.abs(q.sc) < Math.abs(worst.sc)) worst = q; k = q.b; } while (k !== c); worst.dead = true; cnt('left'); } for (const w of walk) st.set(w, 2); }
+      pipes = pipes.filter(q => !q.dead); }
+    // 6. what each pit is
+    const out = new Map(), inn = new Map(); for (const q of pipes) { out.set(q.a, q); let L = inn.get(q.b); if (!L) inn.set(q.b, L = []); L.push(q); }
+    const inBox = n => !box || (n.x > box[0] && n.x < box[2] && n.y > box[1] && n.y < box[3]);
+    for (const n of nodes) { const qo = out.get(n), qi = inn.get(n); n.used = !!(qo || qi);
+      if (!n.real) {   // an end with no pit recorded. On the model it is an outlet or a culvert mouth only where the pipe comes to the surface; otherwise the network most likely carries on unmapped
+        n.kind = 'ND';
+        if (!qo && qi) { const q = qi[0], D = (q.dia || 375) / 1000, ds = fin(q.ds) ? q.ds : fin(q.us) ? q.us - Math.max(GRADE * q.len, 0.02) : NaN;
+          if (!n.on || !inBox(n)) cnt('leaves'); else if (fin(ds) && n.g - ds - D < 0.5) { n.kind = 'HW'; n.as.push('outlet'); cnt('outletsAssumed'); } else cnt('endsBlind'); }
+        else if (qo && !qi) { const D = (qo.dia || 375) / 1000, culvert = !qo.b.real && !out.get(qo.b) && inn.get(qo.b).length === 1;
+          if (!n.on || !inBox(n)) cnt('comesIn'); else if ((qo.dia >= 450 || qo.w) && ((fin(qo.us) && n.g - qo.us - D < 0.3) || culvert)) { n.kind = 'HW'; n.as.push('inlet'); cnt('mouthsAssumed'); } else cnt('startsBlind'); }
+        continue; }
+      if (n.kind === 'pit') n.kind = n.lint || n.len >= 1200 ? 'KIP' : 'FIP';
+      if (n.kind === '') { n.kind = 'JP'; if (n.used) { n.as.push('type'); cnt('typeAssumed'); } }
+      if (n.kind === 'KIP' || n.kind === 'KIL') { let L = n.lint; if (!L && n.len >= 1200 && n.len <= 6000) L = n.len / 1000; if (!L) { L = 2.4; n.as.push('lintel'); cnt('lintelAssumed'); } n.size = (+L.toFixed(1)) + ' m lintel'; }
+      else if (n.kind === 'FIP' || n.kind === 'APG') { let g = n.grate; if (!g && n.len >= 300 && n.len <= 3000 && n.wid >= 300 && n.wid <= 3000) g = [n.len, n.wid]; if (!g) { g = [900, 600]; n.as.push('grate'); cnt('grateAssumed'); } n.size = Math.round(g[0]) + ' × ' + Math.round(g[1]); }
+      else if (n.kind === 'MH' || n.kind === 'JP') n.size = (n.dia >= 600 && n.dia <= 4000 ? Math.round(n.dia) : 1050) + ' dia';
+    }
+    // unjoined manholes and the like are no use; an inlet with no pipe recorded stays (what it takes leaves the model)
+    const isInlet = n => n.kind === 'KIP' || n.kind === 'KIL' || n.kind === 'FIP' || n.kind === 'APG';
+    let keep = nodes.filter(n => n.used || (n.real && isInlet(n) && n.on)); cnt('loose', keep.filter(n => !n.used).length);
+    // 7. sizes that are not recorded: a gully connection is taken as 375 mm; any other pipe as the biggest pipe coming into it (375 mm at least)
+    const order = []; { const deg = new Map(); for (const n of keep) deg.set(n, (inn.get(n) || []).length); const qu = keep.filter(n => !deg.get(n)); while (qu.length) { const n = qu.shift(); order.push(n); const q = out.get(n); if (q) { const d = deg.get(q.b) - 1; deg.set(q.b, d); if (!d) qu.push(q.b); } } }
+    for (const n of order) { const q = out.get(n); if (!q) continue;
+      if (!q.dia || (!q.w && q.dia < 225 && (q.gc || (isInlet(n) && n.kind !== 'FIP')))) { let d = 375; for (const p of inn.get(n) || []) if (p.dia > d && !p.w) d = p.dia; q.dia = d; q.as.push('size'); cnt('sizeAssumed'); } }
+    // 8. inverts that are not recorded: the pit's own invert where it has one, otherwise 0.6 m of cover, never above the pipes coming in, and falling at 0.5% or more
+    for (const n of order) { const q = out.get(n); if (!q) continue; const D = q.dia / 1000, fall = Math.max(GRADE * q.len, 0.02), a = q.a, b = q.b; let low = Infinity; for (const p of inn.get(a) || []) if (fin(p.ds) && p.ds < low) low = p.ds;
+      if (!fin(q.us)) { let v = NaN; if (fin(a.il)) v = a.il; else { if (fin(a.g)) v = a.kind === 'HW' ? a.g : a.g - COVER - D; if (low < Infinity) v = fin(v) ? Math.min(v, low) : low; } if (fin(v)) { q.us = v; q.as.push('us'); } }
+      if (!fin(q.ds)) { let v = NaN; if (fin(b.il) && (!fin(q.us) || b.il < q.us - 0.005)) v = b.il; else { if (fin(b.g)) v = b.kind === 'HW' ? b.g : b.g - COVER - D; if (fin(q.us)) v = fin(v) ? Math.min(v, q.us - fall) : q.us - fall; const nx = out.get(b); if (nx && fin(nx.us) && !nx.as.includes('us') && fin(v) && v < nx.us && (!fin(q.us) || nx.us < q.us - 0.005)) v = nx.us; } if (fin(v)) { q.ds = v; q.as.push('ds'); } }   // (and not below the recorded invert of the pipe that leaves that pit)
+      if (!fin(q.us) && fin(q.ds)) { q.us = q.ds + fall; q.as.push('us'); }
+      if (fin(q.us) && fin(q.ds) && q.us < q.ds + 0.005 && q.as.includes('us')) q.us = q.ds + fall;
+      if (!fin(q.us) || !fin(q.ds)) { q.us = q.ds = null; if (!q.as.includes('us')) q.as.push('us'); }
+      if (q.as.includes('us') || q.as.includes('ds')) cnt('levelsAssumed'); if (q.how !== 'levels') { cnt(q.how === 'drawn' ? 'dirDrawn' : q.how === 'ground' ? 'dirGround' : q.how === 'inlet' ? 'dirInlet' : 'dirNetwork'); if (q.how !== 'inlet') q.as.push('direction'); } }
+    // 9. leave out what has nothing to do with the model: runs of pipe with no pit on its ground
+    { const comp = new Map(); let c = 0; const find = n => { while (comp.get(n) !== n) n = comp.get(n); return n; }; for (const n of keep) comp.set(n, n); for (const q of pipes) { const ra = find(q.a), rb = find(q.b); if (ra !== rb) comp.set(ra, rb); }
+      const good = new Set(); for (const n of keep) if (n.on) good.add(find(n)); const before = keep.length; keep = keep.filter(n => good.has(find(n))); const ks = new Set(keep); pipes = pipes.filter(q => ks.has(q.a) && ks.has(q.b)); cnt('offModel', before - keep.length); }
+    // 10. named and handed over
+    const num = {}, tag = { KIP: 'G', KIL: 'G', APG: 'G', FIP: 'F', MH: 'M', JP: 'M', HW: 'H', ND: 'N' }, pits = keep.map((n, i) => { const t = tag[n.kind] || 'P'; num[t] = (num[t] || 0) + 1; n.name = t + num[t]; n.pid = 'c' + i;
+      const lv = out.get(n) || (inn.get(n) || [])[0], sl = n.on ? n.g : fin(n.sl) ? n.sl : lv && fin(lv.us) ? (out.get(n) ? lv.us : lv.ds) + lv.dia / 1000 + COVER : null;
+      return { id: n.pid, name: n.name, x: n.x, y: n.y, type: n.kind, size: n.size || '', sl, as: n.as.join(','), what: (n.real ? (n.txt ? n.txt.toLowerCase() : 'pit') + (n.id ? ' · ' + n.id : '') + ' · ' + n.s : n.kind === 'HW' ? 'end of a line with no pit recorded' : 'joint with no pit recorded') }; });
+    const outPipes = pipes.map((q, i) => ({ id: 'cq' + i, us: q.a.pid, ds: q.b.pid, dia: q.dia, w: q.w || 0, nb: q.nb, usIL: fin(q.us) ? +q.us.toFixed(3) : null, dsIL: fin(q.ds) ? +q.ds.toFixed(3) : null, mat: q.mat, name: q.id, xk: q.xk || 1, as: q.as.join(',') }));
+    const N = info.n; info.pits = pits.length; info.pipes = outPipes.length; info.inlets = keep.filter(isInlet).length; info.manholes = keep.filter(n => n.kind === 'MH' || n.kind === 'JP').length; info.headwalls = keep.filter(n => n.kind === 'HW').length; info.joints = keep.filter(n => n.kind === 'ND').length; info.onModel = keep.filter(n => n.on).length;
+    cnt('deadEnd', keep.filter(n => n.real && n.on && (n.kind === 'MH' || n.kind === 'JP') && !out.get(n) && (inn.get(n) || []).length).length);
+    if (N.left) info.notes.push(N.left + ' pipe' + (N.left > 1 ? 's were' : ' was') + ' left out: a second pipe out of one pit that feeds another part of the network, or the pipe that closed a loop.');
+    return { net: { pits, pipes: outPipes }, info };
+  }
+
+  return { SVC, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, getBuildings, getDrainage, buildDrainage, lgaAt, swSources, swKind, SW, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;

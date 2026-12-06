@@ -35,6 +35,22 @@ brand mark style.
 - **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
   pits take water from the surface, pipes carry it on up to their capacity, and it comes back
   out at the outlets.
+- **The council's network, by itself:** once the simulation area of a searched site is built,
+  Griddy fetches the stormwater pits and pipes the council publishes as open data (the services
+  Groundwork draws: Brisbane, Moreton Bay, Logan, Redland, Toowoomba, Noosa, Sunshine Coast and
+  Gold Coast) and joins them into a network for that area. Recorded invert levels and pit types
+  are used first; what is not recorded is filled in and listed under **Network**, and marked in
+  the pit and pipe tables. **Use the network's capacity in the simulation** switches it in or out,
+  so the same storm can be run with and without it.
+- **From Groundwork or Sandpit:** a simulation area sent from either of them (a link ending in
+  `#gw=…` with the area, the site and the address) opens Griddy straight on that area: the ground
+  is fetched, the buildings and the council's network come, the view goes to 3D and the selected
+  storm starts.
+- **Buildings:** the Queensland Government's building outlines (traced from LiDAR) are fetched
+  with the site and stood on the model as blocks 3 m high (the height can be changed, and they
+  can be switched out). Flow goes round them.
+- **Walls:** **Draw a wall** under Surface, click along its line on the model and double-click
+  to finish. No water crosses a wall, at any depth.
 - **Rainfall:** Brisbane design storms are built in (BoM 2016 IFD, Brisbane CBD). For another site,
   **Get the IFD from the ARR Data Hub** fetches the IFD depth tables at the middle of the surface
   (or a latitude and longitude you type): the Data Hub's default table for the place on the 2030 and
@@ -59,7 +75,27 @@ brand mark style.
 - **Losses:** initial and continuing loss on the pervious share of the surface.
 - **Pits:** weir or orifice, whichever is less, reduced by a blockage factor.
 - **Pipes:** each carries what arrives up to its full-bore Manning capacity under the head
-  available; what will not fit stays on the surface or comes back up at the pit.
+  available; what will not fit stays on the surface or comes back up at the pit. Box culverts
+  and pipes of several barrels carry what their whole section carries.
+- **A network from council open data:** the councils publish lines and points, not a network.
+  Each pipe end is joined to the pit it sits on (within 1 m); ends that meet with no pit get a
+  joint, and a pipe that ends on the run of another is joined to it there. The recorded
+  upstream and downstream inverts are not always at the ends the line is drawn from, so each
+  pair is laid the way that agrees with the ground and with the levels of the pipes it meets.
+  Pipes run from their higher invert to their lower; with no levels, away from an inlet, then
+  with the fall of the ground or the way the line was drawn, and every pit is left with one way
+  out. Missing values are filled in: an invert from the pit's own invert, otherwise 0.6 m of
+  cover and 0.5% fall; a 2.4 m lintel; a 900 × 600 grate; 375 mm for a gully connection (Brisbane
+  records a 100 mm placeholder on most of them); the largest incoming pipe for any other unknown
+  size. A line that ends on the model with no pit is an outlet; one that leaves the area takes
+  its water out of the model. Logan gives depths to invert, not levels: they are taken below the
+  ground model. Roof water lines are left out.
+- **Buildings:** every cell whose middle is inside a building outline is lifted by the building
+  height for the solver (the ground itself is not changed), so flow goes round and the rain that
+  lands on a roof runs off its edges.
+- **Walls:** a wall shuts the faces between the cells it passes between (a face is shut when
+  the line joining the two cell middles crosses the wall), so no path round is left open and
+  the wall takes up no room of its own.
 - **Hazard:** H1 to H6 by the combined curves of ARR 2019 Book 6 Chapter 7.
 - **Ground from contours:** from each cell, sixteen lines are looked along both ways to the
   first contour each way; a line that finds two different levels gives a level by proportion,
@@ -71,7 +107,11 @@ brand mark style.
 Griddy is for a first look at how a site behaves. It is not a design model: there is no
 hydraulic grade line through the network, no storage or travel time in the pipes, and one
 roughness and one loss setting for the whole surface. The LiDAR ground model is bare earth at
-1 m: buildings are not in it, and kerbs and narrow drains only partly. Ground built from
+1 m: kerbs and narrow drains are only partly in it, and a gap between two buildings narrower
+than a cell may close or stay open depending on where the cells fall. A network built from
+council open data is a first pass at the capacity in the ground, not a survey: it is only as
+good as what the council has mapped, pipes that come in from outside the area bring no water
+with them, and every value that was filled in is an assumption. Ground built from
 contours holds nothing smaller than the contour interval, and a hilltop or the floor of a
 hollow is flat at its last contour. Water reaching the edge of the simulation
 area leaves the model, and nothing runs on from outside it. Check anything that matters in DRAINS,
@@ -83,7 +123,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 10   # writes ../index.html, stamped with the iteration number given
+python3 build.py 11   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
@@ -95,6 +135,11 @@ adaptations and are not endorsed by the Bureau.
 Addresses, lot boundaries, ground model, contours and aerial imagery, when a site is searched
 for: © State of Queensland (Department of Resources), CC BY. The ground model includes material
 © Commonwealth of Australia (Geoscience Australia).
+Building outlines: © State of Queensland, CC BY (generated from LiDAR).
+Stormwater pits and pipes: the open data of Brisbane City Council, City of Moreton Bay, Logan
+City Council, Redland City Council, Toowoomba Regional Council, Noosa Shire Council, Sunshine
+Coast Council and City of Gold Coast, each under its own open data licence. The councils map
+their assets and do not warrant the levels and sizes recorded.
 
 ---
 

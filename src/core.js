@@ -154,6 +154,35 @@ function GriddyCoreFactory() {
     for (let k = 0; k < N; k++) { const z = zb[k]; if (z === z) { act[k] = 1; nAct++; if (z < lo) lo = z; if (z > hi) hi = z; } }
     return { W, H, dx, x0, y0, zb, act, nAct, zmin: lo, zmax: hi, epsg: g.epsg || null };
   }
+  // buildings: every cell whose middle is inside an outline is lifted by the building height, so flow has to go round it and the rain that lands on it runs off its edges.
+  // list: [{ rings: [[[x, y], …], …] }] (even–odd, so a courtyard stays open); skip: a Set of cells to leave alone (a pit sits there).
+  // The ground itself (sg.zb) is left as it is: the lifted levels come back as zs, for the solver only.
+  function raiseBuildings(sg, list, h, skip) {
+    const W = sg.W, H = sg.H, dx = sg.dx, zs = new Float32Array(sg.zb), mask = new Uint8Array(W * H); let n = 0, nb = 0;
+    for (const b of list || []) {
+      const rings = b.rings || (b.ring ? [b.ring] : []); let y0 = Infinity, y1 = -Infinity, got = 0; for (const r of rings) for (const p of r) { if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+      for (let j = Math.max(0, Math.ceil((y0 - sg.y0) / dx)), j1 = Math.min(H - 1, Math.floor((y1 - sg.y0) / dx)); j <= j1; j++) {
+        const y = sg.y0 + j * dx + 1e-7, xs = [];
+        for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], c = r[k]; if ((a[1] > y) !== (c[1] > y)) xs.push(a[0] + (y - a[1]) / (c[1] - a[1]) * (c[0] - a[0])); }
+        xs.sort((a, c) => a - c);
+        for (let s = 0; s + 1 < xs.length; s += 2) for (let i = Math.max(0, Math.ceil((xs[s] - sg.x0) / dx)), i1 = Math.min(W - 1, Math.floor((xs[s + 1] - sg.x0) / dx)); i <= i1; i++) { const k = j * W + i; if (!sg.act[k] || mask[k] || (skip && skip.has(k))) continue; mask[k] = 1; zs[k] = sg.zb[k] + h; n++; got++; }
+      }
+      if (got) nb++;
+    }
+    return { zs, mask, n, nb };
+  }
+  // walls: the faces between cells that a wall line runs across. A face is shut when the line joining the two cell middles crosses the wall, so no way round is left open
+  // between one side and the other (a wall takes up no room of its own). walls: [{ pts: [[x, y], …] }]. Returns the face numbers the solver uses: wx east–west faces, wy north–south.
+  function wallFaces(sg, walls) {
+    const W = sg.W, H = sg.H, dx = sg.dx, act = sg.act, X = new Set(), Y = new Set();
+    for (const w of walls || []) { const P = w.pts || w; for (let s = 0; s + 1 < P.length; s++) {
+      // (nudged by a hair, so a wall never runs exactly through the middle of a cell and leaves it joined to both sides)
+      const ax = (P[s][0] - sg.x0) / dx + 1.3e-6, ay = (P[s][1] - sg.y0) / dx + 2.9e-6, bx = (P[s + 1][0] - sg.x0) / dx + 1.3e-6, by = (P[s + 1][1] - sg.y0) / dx + 2.9e-6;
+      if (ay !== by) for (let j = Math.max(0, Math.ceil(Math.min(ay, by))), j1 = Math.min(H - 1, Math.floor(Math.max(ay, by))); j <= j1; j++) { const i = Math.floor(ax + (j - ay) / (by - ay) * (bx - ax)) + 1; if (i >= 1 && i <= W - 1 && act[j * W + i - 1] && act[j * W + i]) X.add(j * (W + 1) + i); }
+      if (ax !== bx) for (let i = Math.max(0, Math.ceil(Math.min(ax, bx))), i1 = Math.min(W - 1, Math.floor(Math.max(ax, bx))); i <= i1; i++) { const j = Math.floor(ay + (i - ax) / (bx - ax) * (by - ay)) + 1; if (j >= 1 && j <= H - 1 && act[(j - 1) * W + i] && act[j * W + i]) Y.add(j * W + i); }
+    } }
+    return { wx: Int32Array.from(X), wy: Int32Array.from(Y) };
+  }
 
   /* ================================================================ rainfall */
   // BoM 2016 design rainfall depths (mm) for Brisbane CBD, 27.4698°S 153.0251°E (nearest grid cell 27.4625°S 153.0375°E)
@@ -317,13 +346,14 @@ function GriddyCoreFactory() {
   const PIPE_N = { RCP: 0.013, FRC: 0.013, uPVC: 0.011, HDPE: 0.011, PP: 0.011, GRP: 0.011, DICL: 0.012, CSP: 0.024, RCBC: 0.013 };
   const fin = v => v != null && v !== '' && isFinite(+v);
   // a network as Groundwork and Sandpit keep it (work.drn): pits { id, x, y, type, size, sl … } and pipes { us, ds, dia, usIL, dsIL, mat … }
+  // (a pipe with a width w is a box culvert w wide and dia high; nb is the number of barrels side by side; xk > 1 adds the capacity of a different pipe laid beside it; 'as' lists what was assumed and not read)
   function normNet(drn) {
     if (!drn || !Array.isArray(drn.pits) || !drn.pits.length) return null;
     const pits = drn.pits.filter(p => p && fin(p.x) && fin(p.y)).map((p, i) => ({ id: String(p.id != null ? p.id : 'p' + i), name: String(p.nameSet || p.name || (p.num != null && p.line != null ? p.num + '/' + p.line : 'P' + (i + 1))), x: +p.x, y: +p.y,
-      type: PIT_TYPES[p.type] ? p.type : 'FIP', size: p.size || '', sl: fin(p.slSet) ? +p.slSet : fin(p.sl) ? +p.sl : null }));
+      type: PIT_TYPES[p.type] ? p.type : 'FIP', size: p.size || '', sl: fin(p.slSet) ? +p.slSet : fin(p.sl) ? +p.sl : null, as: p.as || '', what: p.what || '' }));
     const ids = new Set(pits.map(p => p.id));
     const pipes = (drn.pipes || []).filter(q => q && ids.has(String(q.us)) && ids.has(String(q.ds)) && String(q.us) !== String(q.ds)).map((q, i) => ({ id: String(q.id != null ? q.id : 'q' + i), us: String(q.us), ds: String(q.ds), dia: +q.dia > 0 ? (+q.dia < 5 ? +q.dia * 1000 : +q.dia) : 375,
-      usIL: fin(q.usIL) ? +q.usIL : null, dsIL: fin(q.dsIL) ? +q.dsIL : null, mat: q.mat || 'RCP', n: fin(q.n) ? +q.n : null, name: q.name || '' }));
+      usIL: fin(q.usIL) ? +q.usIL : null, dsIL: fin(q.dsIL) ? +q.dsIL : null, mat: q.mat || 'RCP', n: fin(q.n) ? +q.n : null, name: q.name || '', w: +q.w > 0 ? (+q.w < 20 ? +q.w * 1000 : +q.w) : 0, nb: +q.nb > 1 ? Math.min(40, Math.round(+q.nb)) : 1, xk: +q.xk > 1 ? +q.xk : 1, as: q.as || '' }));
     return { pits, pipes };
   }
   // a Groundwork (.gwk / .json) or Sandpit (.spt) project: its surfaces, its network and its IFD table
@@ -385,21 +415,24 @@ function GriddyCoreFactory() {
   function prepNet(net, sg, o) {
     o = o || {}; if (!net || !net.pits.length) return null;
     const idx = new Map(net.pits.map((p, i) => [p.id, i])), nP = net.pits.length, out = new Array(nP).fill(-1), into = net.pits.map(() => []);
-    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name })).filter(q => q.us != null && q.ds != null);
+    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, w: q.w || 0, nb: q.nb || 1, xk: q.xk || 1, as: q.as || '', usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name })).filter(q => q.us != null && q.ds != null);
     const use = []; for (const q of pipes) { if (out[q.us] >= 0) continue; out[q.us] = use.length; q.k = use.length; use.push(q); }   // one pipe out of each pit
     use.forEach(q => into[q.ds].push(q.k));
     const pits = net.pits.map((p, i) => {
       const ci = Math.floor((p.x - (sg.x0 - sg.dx / 2)) / sg.dx), cj = Math.floor((p.y - (sg.y0 - sg.dx / 2)) / sg.dx), on = ci >= 0 && cj >= 0 && ci < sg.W && cj < sg.H && sg.act[cj * sg.W + ci] === 1, cell = on ? cj * sg.W + ci : -1;
       const zs = on ? sg.zb[cell] : (p.sl != null ? p.sl : NaN), hasOut = out[i] >= 0, T = PIT_TYPES[p.type] || PIT_TYPES.FIP;
-      const g = p.type === 'HW' ? (hasOut ? inletGeom('HW', '', use[out[i]].dia) : null) : inletGeom(p.type, p.size);
-      return { i, id: p.id, name: p.name, type: p.type, size: p.size, x: p.x, y: p.y, cell, zs, sl: p.sl != null ? p.sl : zs, inlet: !!g, P: g ? g.P : 0, A: g ? g.A : 0, grate: g ? g.grate : false, out: out[i], inn: into[i], terminal: !hasOut, plan: pitPlan(p.type, p.size) };
+      let g = p.type === 'HW' ? (hasOut ? inletGeom('HW', '', use[out[i]].dia) : null) : inletGeom(p.type, p.size);
+      if (g && p.type === 'HW') { const q = use[out[i]], w = q.w / 1000; if (w > 0) g = { P: q.nb * (w + q.D), A: q.nb * w * q.D, grate: false }; else if (q.nb > 1) g = { P: g.P * q.nb, A: g.A * q.nb, grate: false }; }   // a culvert mouth: every barrel, and the full width of a box
+      return { i, id: p.id, name: p.name, type: p.type, size: p.size, as: p.as || '', what: p.what || '', x: p.x, y: p.y, cell, zs, sl: p.sl != null ? p.sl : zs, inlet: !!g, P: g ? g.P : 0, A: g ? g.A : 0, grate: g ? g.grate : false, out: out[i], inn: into[i], terminal: !hasOut, plan: pitPlan(p.type, p.size) };
     });
     for (const q of use) {
       const a = pits[q.us], b = pits[q.ds]; q.L = Math.max(0.5, Math.hypot(b.x - a.x, b.y - a.y)); q.assumed = false;
       const za = a.zs === a.zs ? a.zs : (a.sl != null ? a.sl : 0), zb2 = b.zs === b.zs ? b.zs : (b.sl != null ? b.sl : za - 0.01 * q.L);
       if (q.usIL == null) { q.usIL = a.type === 'HW' ? za : za - 0.6 - q.D; q.assumed = true; }
       if (q.dsIL == null) { q.dsIL = b.type === 'HW' ? zb2 : zb2 - 0.6 - q.D; q.assumed = true; if (q.dsIL > q.usIL - 0.005 * q.L) q.dsIL = q.usIL - 0.005 * q.L; }
-      q.S = (q.usIL - q.dsIL) / q.L; q.Ar = Math.PI * q.D * q.D / 4; q.K = q.Ar * Math.pow(q.D / 4, 2 / 3) / q.n; q.Qfull = q.S > 0 ? q.K * Math.sqrt(q.S) : 0; q.Vfull = q.Ar > 0 ? q.Qfull / q.Ar : 0;
+      // (xk: the share of a second, different pipe that runs beside this one)
+      const bw = q.w / 1000, a1 = bw > 0 ? bw * q.D : Math.PI * q.D * q.D / 4, r1 = bw > 0 ? a1 / (2 * (bw + q.D)) : q.D / 4;   // one barrel: its area and hydraulic radius running full
+      q.S = (q.usIL - q.dsIL) / q.L; q.Ar = q.nb * a1 * q.xk; q.K = q.nb * a1 * Math.pow(r1, 2 / 3) / q.n * q.xk; q.Qfull = q.S > 0 ? q.K * Math.sqrt(q.S) : 0; q.Vfull = q.Ar > 0 ? q.Qfull / q.Ar : 0;
     }
     for (const p of pits) { const ils = []; if (p.out >= 0) ils.push(use[p.out].usIL); for (const k of p.inn) ils.push(use[k].dsIL); p.il = ils.length ? Math.min(...ils) : (p.zs === p.zs ? p.zs - 1 : 0); }
     const indeg = pits.map(p => p.inn.length), qu = [], order = []; for (let i = 0; i < nP; i++) if (!indeg[i]) qu.push(i);
@@ -439,6 +472,7 @@ function GriddyCoreFactory() {
       for (let j = 0; j <= H; j++) for (let i = 0; i < W; i++) { const s = j > 0 && a[(j - 1) * W + i], n = j < H && a[j * W + i]; if (s && !n) by.push(j * W + i, (j - 1) * W + i, 1); else if (n && !s) by.push(j * W + i, j * W + i, -1); }
       this.bx = Int32Array.from(bx); this.by = Int32Array.from(by);
       // the network
+      this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null;   // cell faces a wall runs across: nothing passes them
       this.net = c.net || null;
       if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
         this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
@@ -477,6 +511,7 @@ function GriddyCoreFactory() {
           else ny[f] = 0;
         }
       }
+      if (this.wx) { const w = this.wx; for (let k = 0; k < w.length; k++) nx[w[k]] = 0; } if (this.wy) { const w = this.wy; for (let k = 0; k < w.length; k++) ny[w[k]] = 0; }
       // the open edges: out at normal depth
       const bx = this.bx, by = this.by, kb = this.bcOpen ? this.sqS / this.n : 0;
       for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } nx[bx[k]] = q * bx[k + 2]; }
@@ -611,7 +646,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
