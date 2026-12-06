@@ -212,6 +212,15 @@ canvas#gl.drag{cursor:grabbing}
 #wallBar[hidden]{display:none}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
+#lsBox{position:absolute;left:12px;right:12px;bottom:64px;height:min(46%,400px);min-height:230px;z-index:10;display:flex;flex-direction:column;background:#1b1b1b;border:1px solid #5a5a5a;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.55);overflow:hidden}
+#lsBox[hidden]{display:none}
+#lsHd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 12px;border-bottom:1px solid #3a3a3a;color:#fff;font-size:13.5px}
+#lsHd b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lsWrap{flex:1;min-height:0;position:relative}
+#lsCv{display:block;cursor:pointer}
+#lsNote{padding:5px 12px 7px;font-size:11.5px;line-height:1.35;color:var(--t2);border-top:1px solid #2c2c2c}
+.tbl tr.lnk{cursor:pointer}
+.tbl tr.lnk:hover td{background:rgba(255,255,255,.06)}
 .padCn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin-top:9px}
 .padCn label{display:flex;align-items:center;gap:5px;min-width:0}
 .padCn i{flex:none;width:19px;height:19px;border-radius:50%;border:1px solid #ffb066;display:grid;place-items:center;font:700 10.5px/1 Helvetica,Arial,sans-serif;font-style:normal;color:#fff}
@@ -414,6 +423,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       </div>
       <div class="busy" id="busy" hidden></div>
       <div id="netTip" hidden></div>
+      <div id="lsBox" hidden><div id="lsHd"><b id="lsTitle">Long section</b><button class="ib" type="button" id="lsX" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="lsWrap"><canvas id="lsCv"></canvas></div><div id="lsNote"></div></div>
       <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
@@ -444,7 +454,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 13 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 14 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -1329,7 +1339,7 @@ function GriddyView(canvas, Core) {
     V.net = flatMesh(new Float32Array(F), true); V.net.ranges = ranges; V.net.pr = pr; V.dirty = true;
   }
   function setNetState(ns) {   // colour the pipes by how full they are running, and the pits that are surcharging
-    const N = V.net; if (!N || !V.np) return; const A = N.arr;
+    V.ns = ns; const N = V.net; if (!N || !V.np) return; const A = N.arr;
     V.np.pipes.forEach((q, k) => { const Q = ns ? ns.pipeQ[k] : 0, cap = ns ? ns.pipeCap[k] : 0, r = cap > 0 ? Q / cap : 0, c = Q < 1e-4 ? C_PIPE : r > 0.97 ? C_FULL : [0, 1, 2].map(i => C_PIPE[i] + (C_FLOW[i] - C_PIPE[i]) * Math.min(1, 0.35 + r)), R = N.ranges[k]; for (let i = R[0]; i < R[0] + R[1]; i++) { A[i * 10 + 6] = c[0]; A[i * 10 + 7] = c[1]; A[i * 10 + 8] = c[2]; } });
     gl.bindBuffer(gl.ARRAY_BUFFER, N.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, A); V.dirty = true;
   }
@@ -1359,6 +1369,16 @@ function GriddyView(canvas, Core) {
       for (let s = 0; s < K - 1; s++) { const q = o + s * 3, a0 = fade * (1 - s / (K - 1)), a1 = fade * (1 - (s + 1) / (K - 1)); out[m++] = tr[q]; out[m++] = tr[q + 1]; out[m++] = tr[q + 2]; out[m++] = a0; out[m++] = tr[q + 3]; out[m++] = tr[q + 4]; out[m++] = tr[q + 5]; out[m++] = a1; }
     }
     P.m = m / 4; gl.bindBuffer(gl.ARRAY_BUFFER, P.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out.subarray(0, m)); return true;
+  }
+  /* ---------- flow in the pipes: white streaks that run down every pipe that is carrying water, faster where the water is faster (seen through the ground) */
+  const PT = { max: 5000, out: new Float32Array(5000 * 8), m: 0, ph: null }; { const o = lineVao(PT.out); PT.b = o.b; PT.vao = o.vao; }
+  function stepPipes(dtw) {
+    const np = V.np, ns = V.ns, sg = V.sg; if (!np || !ns || !sg || !V.opt.flow || !V.opt.net || V.opt.max) { const had = PT.m > 0; PT.m = 0; return had; }
+    if (!PT.ph || PT.ph.length !== np.pipes.length) PT.ph = new Float32Array(np.pipes.length); const lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), out = PT.out; let m = 0, any = false;
+    for (let k = 0; k < np.pipes.length && m < out.length - 64; k++) { const q = np.pipes[k], Q = ns.pipeQ[k]; if (!(Q > 2e-4)) continue; any = true; const a = np.pits[q.us], b = np.pits[q.ds], L = q.L, vel = Math.min(6, Math.max(0.4, q.Ar > 0 ? Q / q.Ar : 0.4)), n = Math.max(1, Math.round(L / 9)), gap = L / n, dash = Math.min(gap * 0.5, 3.5);
+      PT.ph[k] = (PT.ph[k] + vel * Math.min(0.1, dtw) * 5) % gap; const x0 = lx(a.x), y0 = ly(a.y), z0 = wz(q.usIL + q.D / 2), x1 = lx(b.x), y1 = ly(b.y), z1 = wz(q.dsIL + q.D / 2), al = 0.55 + 0.45 * Math.min(1, ns.pipeCap[k] > 0 ? Q / ns.pipeCap[k] : 1);
+      for (let s = PT.ph[k] - gap; s < L && m < out.length - 8; s += gap) { const s0 = Math.max(0, s) / L, s1 = Math.min(L, s + dash) / L; if (s1 <= s0) continue; out[m++] = x0 + (x1 - x0) * s0; out[m++] = y0 + (y1 - y0) * s0; out[m++] = z0 + (z1 - z0) * s0; out[m++] = 0.15 * al; out[m++] = x0 + (x1 - x0) * s1; out[m++] = y0 + (y1 - y0) * s1; out[m++] = z0 + (z1 - z0) * s1; out[m++] = al; } }
+    PT.m = m / 4; if (m) { gl.bindBuffer(gl.ARRAY_BUFFER, PT.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out.subarray(0, m)); } return any || PT.m > 0;
   }
   /* ---------- rain: streaks falling over the surface, more of them the harder it rains */
   const Rn = { max: 1500, x: new Float32Array(1500), y: new Float32Array(1500), z: new Float32Array(1500), out: new Float32Array(1500 * 8), m: 0, init: false }; { const o = lineVao(Rn.out); Rn.b = o.b; Rn.vao = o.vao; }
@@ -1435,10 +1455,11 @@ function GriddyView(canvas, Core) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.useProgram(pLine.p); gl.uniformMatrix4fv(pLine.u('uMVP'), false, m.MVP); gl.uniform1f(pLine.u('uPt'), 2 * dpr);
     if (o.water && o.flow && P.n && P.m && V.D) { gl.uniform4f(pLine.u('uCol'), 1, 1, 1, 0.85); gl.bindVertexArray(P.vao); gl.drawArrays(gl.LINES, 0, P.m); }
     if (Rn.m) { gl.uniform4f(pLine.u('uCol'), 0.82, 0.9, 1, 0.5); gl.bindVertexArray(Rn.vao); gl.drawArrays(gl.LINES, 0, Rn.m); }
+    if (PT.m && o.net && o.flow) { gl.disable(gl.DEPTH_TEST); gl.uniform4f(pLine.u('uCol'), 1, 1, 1, 0.95); gl.bindVertexArray(PT.vao); gl.drawArrays(gl.LINES, 0, PT.m); gl.enable(gl.DEPTH_TEST); }
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }
 
 /* Griddy heat maps: 2D plan maps of depth, velocity or depth × velocity in hard-edged colour bands, at the critical times of a storm,
@@ -2098,7 +2119,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 13;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 14;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2327,6 +2348,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       if (now) R.push(['Now', fQ(now.pipeQ[q.k]) + (now.pipeCap[q.k] > 0 ? ' of the ' + fQ(now.pipeCap[q.k]) + ' it can take under the head it has' : '')]);
       if (pk) R.push(['Peak flow', fQ(pk.pkPipe[q.k]) + (q.Qfull > 0 ? '  (' + Math.round(pk.pkPipe[q.k] / q.Qfull * 100) + '% of full bore)' : '')]);
       if (!S.netUse) R.push(['', 'The network is switched out of the simulation']); }
+    if (!phone.matches) R.push(['', 'Right-click for the long section of this line']);
     return R;
   }
   // the pit (within 13 px) or, failing one, the pipe (within 7 px) drawn under a point of the 3D or plan view
@@ -2377,6 +2399,62 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     for (let k = 0; k < F.diff.length; k++) { if (!sg.act[k]) continue; const b = e.base.maxH[k] >= MD, a = e.res.maxH[k] >= MD; if (b) w0 += A; if (a) w1 += A; if (pad[k]) continue; const d = F.diff[k]; if (d > maxUp) { maxUp = d; at = k; } if (d < maxDown) maxDown = d; if (d >= 0.01) a10 += A; if (d >= 0.05) a50 += A; if (d >= 0.1) a100 += A; if (d <= -0.01) d10 += A; if (a && !b) wetNew += A; if (b && !a) wetGone += A; }
     return { maxUp, maxDown, at: at >= 0 ? [sg.x0 + (at % sg.W) * sg.dx, sg.y0 + Math.floor(at / sg.W) * sg.dx] : null, a10, a50, a100, d10, wetNew, wetGone, w0, w1, pk0: peakOf(e.base.maxH), pk1: peakOf(e.res.maxH) };
   }
+  /* ---------- the long section of a line of pipes: the ground, the pits, the pipes, the water in them and a hydraulic grade line, moving with the storm.
+   * The solver carries flows, not a grade line, so the HGL drawn is worked back up the line from those flows: from the outlet (or the water standing over it), each pipe at
+   * normal depth while it runs part full, at its friction slope once it runs full or is drowned from below, plus the pit loss, and no higher than the water on the surface at a pit. */
+  const LS = { on: false, pipes: [], ph: 0, hot: -1 };
+  function reachOf(q) { const np = S.netPrep, seen = new Set([q.k]), up = []; let a = np.pits[q.us];
+    for (;;) { let best = null; for (const k of a.inn) { const p = np.pipes[k]; if (!seen.has(k) && (!best || p.Ar > best.Ar)) best = p; } if (!best) break; seen.add(best.k); up.unshift(best); a = np.pits[best.us]; }
+    const dn = []; let b = np.pits[q.ds]; while (b.out >= 0 && !seen.has(b.out)) { const p = np.pipes[b.out]; seen.add(p.k); dn.push(p); b = np.pits[p.ds]; } return up.concat([q], dn); }
+  const partFull = r => { const T = [[0, 0], [0.021, 0.1], [0.088, 0.2], [0.196, 0.3], [0.337, 0.4], [0.5, 0.5], [0.672, 0.6], [0.837, 0.7], [0.977, 0.8], [1, 1]]; if (!(r > 0)) return 0; if (r >= 1) return 1; for (let i = 1; i < T.length; i++) if (r <= T[i][0]) return T[i - 1][1] + (T[i][1] - T[i - 1][1]) * (r - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return 1; };   // depth over diameter of a round pipe carrying r of its full-bore flow
+  // Qof(pipe): its flow; dOf(pit): the depth of water on the surface at it. Returns for each pipe { y (depth of flow), hu, hd (grade line at its ends), full } and for each pit of the line its level hp
+  function hglOf(pipes, Qof, dOf) {
+    const np = S.netPrep, out = pipes.map(() => null), hp = new Array(pipes.length + 1).fill(null); let hg = null;
+    for (let i = pipes.length - 1; i >= 0; i--) { const q = pipes[i], a = np.pits[q.us], b = np.pits[q.ds], Q = Math.max(0, Qof(q) || 0), y = Q > 1e-5 ? q.D * partFull(q.Qfull > 0 ? Q / q.Qfull : 1) : 0, top = p => p.cell >= 0 ? p.zs + Math.max(0, dOf(p) || 0) : Infinity;
+      let tw = q.dsIL + y; if (hg != null) tw = Math.max(tw, hg); else { if (b.toSurface && b.cell >= 0 && dOf(b) > 0.005) tw = Math.max(tw, top(b)); hp[i + 1] = Q > 1e-5 || tw > q.dsIL + 1e-4 ? tw : null; }
+      const full = Q > 1e-5 && (y >= q.D - 1e-6 || tw >= q.dsIL + q.D - 1e-6), hu = full ? Math.max(tw + Math.pow(Q / q.K, 2) * q.L, q.usIL + y) : Math.max(q.usIL + y, Q > 1e-5 ? tw : q.usIL);
+      const V = q.Ar > 0 ? Q / q.Ar : 0; let h = hu + (full ? S.model.ku * V * V / (2 * 9.81) : 0); if (h > top(a)) h = top(a); out[i] = { Q, y, hu: Math.min(hu, h), hd: tw, full }; hp[i] = Q > 1e-5 ? h : null; hg = Q > 1e-5 ? h : null; }
+    return { pipes: out, pits: hp };
+  }
+  function openLong(q) { if (!q || !S.netPrep) return; LS.pipes = reachOf(q); LS.on = true; LS.sel = q.k; LS.ph = 0; const np = S.netPrep, P = LS.pipes, L = P.reduce((a, p) => a + p.L, 0); $('lsBox').hidden = false; $('lsTitle').textContent = 'Long section: ' + np.pits[P[0].us].name + ' to ' + np.pits[P[P.length - 1].ds].name + '  ·  ' + P.length + ' pipe' + (P.length > 1 ? 's' : '') + ', ' + fN(L, 0) + ' m'; netTip(); lsDraw(0); }
+  function closeLong() { LS.on = false; $('lsBox').hidden = true; }
+  function lsDraw(dt) {
+    const np = S.netPrep, cv = $('lsCv'); if (!LS.on || !np || !LS.pipes.every(p => np.pipes[p.k] === p)) return closeLong(); const P = LS.pipes, box = cv.parentNode, w = Math.max(280, box.clientWidth), h = Math.max(200, box.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#1b1b1b'; g.fillRect(0, 0, w, h); g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+    const e = cur(), r = e && e.res, on = S.netUse && r && DISP.net && !(r.pre), pk = S.netUse && r && r.peaks, sg = S.sg, pitD = p => p.cell >= 0 && DISP.h ? DISP.h[p.cell] : 0, now = on ? hglOf(P, q => DISP.net.pipeQ[q.k], pitD) : null, env = pk ? hglOf(P, q => pk.pkPipe[q.k], p => p.cell >= 0 && r.maxH ? r.maxH[p.cell] : 0) : null;
+    // chainage and levels
+    const ch = [0]; for (const q of P) ch.push(ch[ch.length - 1] + q.L); const Lt = ch[ch.length - 1], pits = [np.pits[P[0].us]].concat(P.map(q => np.pits[q.ds])), gl2 = p => p.zs === p.zs ? p.zs : p.sl; let zlo = Infinity, zhi = -Infinity;
+    const grd = []; P.forEach((q, i) => { const a = np.pits[q.us], b = np.pits[q.ds], n = Math.max(1, Math.ceil(q.L / Math.max(sg.dx, 1))); for (let j = i ? 1 : 0; j <= n; j++) { const f = j / n, z = groundXY(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f); grd.push([ch[i] + q.L * f, z === z ? z : null]); } });
+    for (const q of P) { zlo = Math.min(zlo, q.dsIL, q.usIL); zhi = Math.max(zhi, q.usIL + q.D); } for (const p of pits) { const z = gl2(p); if (z != null && z === z) zhi = Math.max(zhi, z); } for (const q of grd) if (q[1] != null) { zhi = Math.max(zhi, q[1]); } for (const H of [now, env]) if (H) for (const v of H.pits) if (v != null) zhi = Math.max(zhi, v);
+    const pad = Math.max(0.4, (zhi - zlo) * 0.12); zlo -= pad; zhi += pad * 1.6; const mL = 52, mR = 16, mT = 30, mB = 46, X = c => mL + c / Lt * (w - mL - mR), Y = z => mT + (zhi - z) / (zhi - zlo) * (h - mT - mB);
+    // grid and axes
+    g.font = '11px Helvetica,Arial,sans-serif'; g.fillStyle = '#9a9a9a'; g.strokeStyle = '#333'; g.lineWidth = 1; const zs = niceUp((zhi - zlo) / 6, [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20]); g.textAlign = 'right'; for (let z = Math.ceil(zlo / zs) * zs; z <= zhi; z += zs) { g.beginPath(); g.moveTo(mL, Y(z)); g.lineTo(w - mR, Y(z)); g.stroke(); g.fillText(z.toFixed(zs < 1 ? 2 : 1), mL - 6, Y(z) + 3.5); }
+    g.textAlign = 'center'; const cs = niceUp(Lt / 8, [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]); for (let c = 0; c <= Lt + 1e-6; c += cs) g.fillText(c + (c === 0 ? ' m' : ''), X(c), h - 8);
+    // the ground
+    g.beginPath(); let pen = false; for (const q of grd) { if (q[1] == null) { pen = false; continue; } if (pen) g.lineTo(X(q[0]), Y(q[1])); else g.moveTo(X(q[0]), Y(q[1])); pen = true; } g.strokeStyle = '#b08a5a'; g.lineWidth = 2; g.stroke();
+    // pipes, with the water in them and streaks that move with it
+    LS.ph += Math.min(0.1, dt || 0); LS.rects = [];
+    P.forEach((q, i) => { const x0 = X(ch[i]), x1 = X(ch[i + 1]), H = now && now.pipes[i], sel = q.k === LS.sel; g.beginPath(); g.moveTo(x0, Y(q.usIL + q.D)); g.lineTo(x1, Y(q.dsIL + q.D)); g.lineTo(x1, Y(q.dsIL)); g.lineTo(x0, Y(q.usIL)); g.closePath(); g.fillStyle = '#3a3d42'; g.fill();
+      if (H && H.Q > 1e-5) { const yu = Math.min(q.D, Math.max(H.y, H.hu - q.usIL)), yd = Math.min(q.D, Math.max(H.y, H.hd - q.dsIL)); g.beginPath(); g.moveTo(x0, Y(q.usIL + yu)); g.lineTo(x1, Y(q.dsIL + yd)); g.lineTo(x1, Y(q.dsIL)); g.lineTo(x0, Y(q.usIL)); g.closePath(); g.fillStyle = H.full ? '#2f7fd6' : '#3d97f0'; g.fill();
+        const V = q.Ar > 0 ? H.Q / q.Ar : 0, gapM = Math.max(6, Lt / 45), off = (LS.ph * Math.max(0.4, Math.min(6, V)) * Math.max(4, Lt / 60)) % gapM; g.save(); g.beginPath(); g.rect(x0, 0, x1 - x0, h); g.clip(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.6; g.lineCap = 'round';
+        for (let c = off - gapM; c < q.L; c += gapM) { const f0 = Math.max(0, c) / q.L, f1 = Math.min(q.L, c + gapM * 0.4) / q.L; if (f1 <= f0) continue; const ym = f => Y(q.usIL + (q.dsIL - q.usIL) * f + (yu + (yd - yu) * f) * 0.5); g.beginPath(); g.moveTo(x0 + (x1 - x0) * f0, ym(f0)); g.lineTo(x0 + (x1 - x0) * f1, ym(f1)); g.stroke(); } g.restore(); }
+      g.beginPath(); g.moveTo(x0, Y(q.usIL + q.D)); g.lineTo(x1, Y(q.dsIL + q.D)); g.moveTo(x0, Y(q.usIL)); g.lineTo(x1, Y(q.dsIL)); g.strokeStyle = sel ? '#ffb066' : '#c9ccd1'; g.lineWidth = sel ? 2 : 1.3; g.stroke();
+      const lab = pipeSize(q).replace(/ \(with.*$/, '') + '  ' + (q.S * 100).toFixed(1) + '%', room = x1 - x0 - 8; g.font = '11px Helvetica,Arial,sans-serif'; g.textAlign = 'center'; if (g.measureText(lab).width < room) { g.fillStyle = '#d8d8d8'; g.fillText(lab, (x0 + x1) / 2, Y(Math.min(q.usIL, q.dsIL)) + 14); }
+      if (H && H.Q > 1e-5) { const t = fQ(H.Q) + (q.Qfull > 0 ? ' (' + Math.round(H.Q / q.Qfull * 100) + '%)' : ''); if (g.measureText(t).width < room) { g.fillStyle = '#7fc0ff'; g.fillText(t, (x0 + x1) / 2, Y(Math.min(q.usIL, q.dsIL)) + 27); } }
+      LS.rects.push([x0, x1, q]); });
+    // pits
+    pits.forEach((p, i) => { const x = X(ch[i]), z = gl2(p), pw = Math.max(5, Math.min(14, p.plan[0] / Lt * (w - mL - mR))), il = Math.min(i < P.length ? P[i].usIL : Infinity, i > 0 ? P[i - 1].dsIL : Infinity); if (z == null || z !== z) return; if (p.type !== 'ND') { g.fillStyle = '#26282c'; g.strokeStyle = '#c9ccd1'; g.lineWidth = 1.2; g.fillRect(x - pw / 2, Y(z), pw, Y(il) - Y(z)); g.strokeRect(x - pw / 2, Y(z), pw, Y(il) - Y(z)); const hv = now && now.pits[i]; if (hv != null && hv > il) { g.fillStyle = '#3d97f0'; g.fillRect(x - pw / 2 + 1, Y(Math.min(hv, z)), pw - 2, Y(il) - Y(Math.min(hv, z))); } }
+      g.font = '700 11px Helvetica,Arial,sans-serif'; g.textAlign = i === 0 ? 'left' : i === pits.length - 1 ? 'right' : 'center'; g.fillStyle = on && DISP.net.pitSur[p.i] > 0.001 ? '#ff7a5c' : '#f2f2f2'; g.fillText(p.name, x, Y(z) - 6); });
+    // grade lines: at the peak flows (dashed), and now
+    const line = (H, col, dash, lw) => { if (!H) return; g.beginPath(); let pen2 = false; const to = (x, z) => { if (z == null) { pen2 = false; return; } if (pen2) g.lineTo(x, Y(z)); else g.moveTo(x, Y(z)); pen2 = true; }; for (let i = 0; i < P.length; i++) { const R = H.pipes[i]; if (!R || !(R.Q > 1e-5)) { pen2 = false; continue; } to(X(ch[i]), H.pits[i]); to(X(ch[i]), R.hu); to(X(ch[i + 1]), R.hd); if (i === P.length - 1) to(X(ch[i + 1]), H.pits[i + 1]); } g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); g.setLineDash([]); };
+    line(env, '#ffd24a', [6, 4], 1.4); line(now, '#59b5ff', [], 2.2);
+    // the key
+    g.font = '11.5px Helvetica,Arial,sans-serif'; g.textAlign = 'left'; let kx = mL; const key = (col, dash, t) => { g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(kx, 14); g.lineTo(kx + 22, 14); g.stroke(); g.setLineDash([]); g.fillStyle = '#ddd'; g.fillText(t, kx + 27, 18); kx += 36 + g.measureText(t).width; };
+    key('#b08a5a', [], 'ground'); if (now) key('#59b5ff', [], 'HGL at ' + fT(DISP.t)); if (env) key('#ffd24a', [6, 4], 'HGL at each pipe\'s peak flow'); if (!now && !env) { g.fillStyle = '#bbb'; g.fillText(S.netUse ? 'Run the storm to see the water and the grade line.' : 'The network is switched out of the simulation.', kx + 6, 18); }
+    $('lsNote').textContent = now || env ? 'The grade line is worked back from the flows the model carries (normal depth part full, friction slope when full, the pit loss at each pit): a guide, not a pressure-flow analysis. Click a pipe for its details.' : 'Levels in metres, chainage along the pipes.';
+  }
+  function lsClick(ev) { const b = $('lsCv').getBoundingClientRect(), x = ev.clientX - b.left, R = (LS.rects || []).find(r => x >= r[0] && x <= r[1]); if (!R) return; LS.sel = R[2].k; const rows = netRows({ pipe: R[2] }); setStatus(rows[0][0] + ': ' + rows[0][1] + ' · ' + rows.slice(1).filter(r => /Length|Inverts|Grade|Full bore|Now|Peak flow/.test(r[0])).map(r => r[0] + ' ' + r[1]).join(' · ')); }
   /* ---------- walls: a line no water crosses, drawn on the model */
   const WD = { on: false, kind: 'wall', pts: [], hover: null };
   function wallUi() { const bar = $('wallBar'); bar.hidden = !WD.on; if (WD.on) { const n = WD.pts.length, L = n > 1 ? wallLen(WD) : 0, pad = WD.kind === 'pad'; $('wallN').textContent = pad ? (n ? 'Pad: ' + n + ' corner' + (n > 1 ? 's' : '') + (n > 2 ? ', ' + haNum(Core.polyArea(WD.pts)) : '') : 'Pad: click each corner') : n ? 'Wall: ' + n + ' point' + (n > 1 ? 's, ' + fN(L, 1) + ' m' : '') : 'Wall: click along its line'; $('wallUndo').disabled = !n; $('wallDone').disabled = n < (pad ? 3 : 2); } $('gl').classList.toggle('draw', WD.on); labelsDirty = true; }
@@ -2902,7 +2980,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       const MAXR = 250, AS = { type: 'kind of pit', lintel: 'lintel length', grate: 'grate size', outlet: 'that it is an outlet', inlet: 'that it is a culvert mouth', size: 'size', us: 'upstream invert', ds: 'downstream invert', direction: 'flow direction', twin: 'carries the capacity of a second pipe beside it' }, why = a => a ? 'Assumed: ' + a.split(',').map(k => AS[k] || k).join(', ') : '';
       const sizeOf = q => (q.nb > 1 ? q.nb + ' × ' : '') + (q.w ? q.w + ' × ' + q.dia : String(q.dia)) + (q.xk > 1 ? ' +' : '');
       const t1 = el('table', { class: 'tbl' }, [el('tr', null, ['Pit', 'Type', 'Level', 'Takes water'].map(h => el('th', { text: h })))].concat(np.pits.slice(0, MAXR).map(p => el('tr', { title: [p.what, why(p.as)].filter(Boolean).join('\n') }, [el('td', { text: p.name }), el('td', { text: p.type + (p.size ? ' ' + String(p.size).replace(' lintel', '') : '') + (p.as ? ' *' : '') }), el('td', { text: p.zs === p.zs ? p.zs.toFixed(2) : '–' }), el('td', { class: p.cell < 0 ? 'w' : '', text: p.cell < 0 ? 'off surface' : p.inlet ? 'yes' : p.terminal ? (p.toSurface ? 'outlet' : 'leaves') : 'sealed' })]))));
-      const t2 = el('table', { class: 'tbl' }, [el('tr', null, ['Pipe', 'Size', 'Grade', 'Full bore'].map(h => el('th', { text: h })))].concat(np.pipes.slice(0, MAXR).map(q => el('tr', { title: [q.name, why(q.as)].filter(Boolean).join('\n') }, [el('td', { text: np.pits[q.us].name + ' → ' + np.pits[q.ds].name }), el('td', { text: sizeOf(q) + (/size/.test(q.as) ? ' *' : '') }), el('td', { class: q.S <= 0 ? 'w' : '', text: (q.S * 100).toFixed(2) + '%' + (/us|ds/.test(q.as) ? ' *' : '') }), el('td', { text: fQ(q.Qfull) })]))));
+      const t2 = el('table', { class: 'tbl' }, [el('tr', null, ['Pipe', 'Size', 'Grade', 'Full bore'].map(h => el('th', { text: h })))].concat(np.pipes.slice(0, MAXR).map(q => el('tr', { class: 'lnk', onclick: () => openLong(q), title: [q.name, why(q.as), 'Click for the long section of this line'].filter(Boolean).join('\n') }, [el('td', { text: np.pits[q.us].name + ' → ' + np.pits[q.ds].name }), el('td', { text: sizeOf(q) + (/size/.test(q.as) ? ' *' : '') }), el('td', { class: q.S <= 0 ? 'w' : '', text: (q.S * 100).toFixed(2) + '%' + (/us|ds/.test(q.as) ? ' *' : '') }), el('td', { text: fQ(q.Qfull) })]))));
       const more = (n, what) => n > MAXR ? el('p', { class: 'hint', text: 'The first ' + MAXR + ' of ' + fN(n, 0) + ' ' + what + '. The results file lists them all.' }) : null;
       b.append(sub('Pits'), t1, more(np.pits.length, 'pits'), sub('Pipes'), t2, more(np.pipes.length, 'pipes'), I ? el('p', { class: 'hint', text: '* filled in or guessed. Rest the pointer on a row, or on the pit or pipe in the view, to see which value and the council\'s own description of the asset.' }) : null, el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the network', onclick: () => { S.net = null; S.netName = ''; S.netInfo = null; clearResults('The network was removed'); dressGrid(); prepNetwork(); uiAll(); } })));
     },
@@ -2992,7 +3070,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         + '<div class="wsSub">How it works</div><ul><li><b>Surface flow.</b> The surface is cut into square cells. Each time step moves water between neighbouring cells with the local inertial form of the shallow water equations (Bates et al. 2010; de Almeida et al. 2012), with Manning friction and a time step that shortens as the water deepens. Volume is conserved, and the balance is reported under Results.</li>'
         + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share. Under Rainfall, <i>Get the IFD from the ARR Data Hub</i> asks the Data Hub for the IFD depth tables at the middle of the surface (or a latitude and longitude you type): its default table for the place on the 2030 and 1961–1990 baselines, and each dataset behind it. You choose which the storms use; the results file records it.</li>'
         + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet. Rest the pointer on a pit or a pipe in the view (or tap it) for its size, levels and capacity, what was assumed about it, and what it is carrying.</li>'
-        + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
+        + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. While a storm plays, white streaks run down every pipe that is carrying water. Right-click a pipe (or click its row under Network) for the long section of its line: the ground, the pits and pipes, the water in them moving, and a hydraulic grade line worked back from the flows, now and at each pipe\'s peak. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
         + '<li><b>The council\'s network.</b> For a searched site, Griddy fetches the stormwater pits and pipes the council publishes as open data (the services Groundwork draws: Brisbane, Moreton Bay, Logan, Redland, Toowoomba, Noosa, Sunshine Coast and Gold Coast) and joins them into a network: pipes are joined at the pits they end on, recorded invert levels and pit types are used first, and what is not recorded is filled in (0.6 m of cover, 0.5% grade, a 2.4 m lintel, a 375 mm gully connection) and listed under Network. Pipes run from their higher invert to their lower; with no levels, the way the line was drawn or the fall of the ground decides. Switch the network out under Network to see the surface without it.</li>'
         + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
         + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model as in Sandpit (click the corners; it starts flat at the existing level in its middle; set its level, the level of any corner and its batter slope), or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
@@ -3074,9 +3152,9 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     requestAnimationFrame(loop); const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; if (SM.on) { if (SM.dirty) smPaint(); return; } const e = cur(), r = e && e.res;
     if (DISP.playing && r && r.frames.length > 1) { DISP.pos += dt * (r.frames.length - 1) / Math.max(4, Math.min(70, S.playSecs)); if (DISP.pos >= r.frames.length - 1) { DISP.pos = r.frames.length - 1; DISP.playing = false; } DISP.dirty = true; }
     if (DISP.dirty && S.sg) { DISP.dirty = false; showFrame(); uiRun(); uiHud(!DISP.playing); uiLegend(); drawProbe(); const sk = DISP.net ? Array.from(DISP.net.pitSur, v => v > 0.001 ? 1 : 0).join('') : ''; if (sk !== lastSur) { lastSur = sk; labelsDirty = true; } if (S.probes.length) labelsDirty = true; }
-    if (HM.on) { if (HM.dirty) hmDraw(); if ($('vec').firstChild) drawVec(); return; }
-    const a = View.stepFlow(dt), b = View.stepRain(dt);
-    if (View.V.dirty || a || b) View.draw(); placeLabels();
+    if (HM.on) { if (HM.dirty) hmDraw(); if ($('vec').firstChild) drawVec(); if (LS.on) lsDraw(dt); return; }
+    const a = View.stepFlow(dt), b = View.stepRain(dt), c = View.stepPipes(dt);
+    if (View.V.dirty || a || b || c) View.draw(); placeLabels(); if (LS.on) lsDraw(dt);
   }
 
   /* ================================================================ mouse, touch and keys */
@@ -3091,7 +3169,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
       else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; if (pinch > 0 && d > 0) View.zoom(pinch / d); View.pan(m[0] - mid[0], m[1] - mid[1]); pinch = d; mid = m; }
     });
-    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY, e.pointerType === 'touch'); } };
+    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY, e.pointerType === 'touch'); else if (moved < 4 && btn === 2 && e.type === 'pointerup' && !WD.on) { const hit = netAt(e.clientX, e.clientY), np = S.netPrep; if (hit) openLong(hit.pipe || (hit.pit.out >= 0 ? np.pipes[hit.pit.out] : hit.pit.inn.length ? np.pipes[hit.pit.inn[0]] : null)); } } };   // (a right-click that is not a drag: the long section of that line of pipes)
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { $('wsXY').textContent = ''; clearTimeout(hoverT); if (e.pointerType !== 'touch') netTip(); });   // (a finger lifting is a leave too: the box it asked for stays)
     cv.addEventListener('dblclick', e => { if (WD.on) { e.preventDefault(); wallFinish(); } });
     cv.addEventListener('wheel', e => { e.preventDefault(); View.zoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0015), e.clientX, e.clientY); }, { passive: false });
@@ -3104,7 +3182,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
     if (SM.on) return smKey(e);
     if (WD.on) { if (k === 'Enter') { e.preventDefault(); wallFinish(); } else if (k === 'Escape') wallCancel(); else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); WD.pts.pop(); wallUi(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
-    if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') closeMenu(); }); }
+    if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') { if (LS.on) closeLong(); closeMenu(); } }); }
 
   /* ================================================================ menus */
   let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
@@ -3136,6 +3214,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     $('tbSlider').addEventListener('input', ev => { const r = cur() && cur().res; if (!r || r.frames.length < 2) return; DISP.live = false; DISP.playing = false; const t = +ev.target.value / 1000 * r.tEnd; let p = r.frames.length - 1; for (let i = 0; i < r.frames.length - 1; i++) if (t <= r.frames[i + 1].t) { p = i + (t - r.frames[i].t) / Math.max(1e-6, r.frames[i + 1].t - r.frames[i].t); break; } DISP.pos = clamp(p, 0, r.frames.length - 1); if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; });
     $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
     $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroDemo').addEventListener('click', loadDemo);
+    $('lsX').addEventListener('click', closeLong); $('lsCv').addEventListener('click', lsClick);
     $('wallUndo').addEventListener('click', () => { WD.pts.pop(); wallUi(); }); $('wallDone').addEventListener('click', wallFinish); $('wallCancel').addEventListener('click', () => wallCancel());
     $('mapClose').addEventListener('click', () => { hmSet(false); uiPane(); }); $('mapSave').addEventListener('click', hmSave); $('mapAll').addEventListener('click', () => { HM.single = -1; HM.dirty = true; }); $('mapPrev').addEventListener('click', () => hmStep(-1)); $('mapNext').addEventListener('click', () => hmStep(1));
     $('mapCv').addEventListener('pointermove', ev => { if (ev.pointerType !== 'touch') hmHover(ev); }); $('mapCv').addEventListener('pointerleave', () => { $('mapTip').hidden = true; });
@@ -3147,7 +3226,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, LS, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

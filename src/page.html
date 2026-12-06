@@ -212,6 +212,15 @@ canvas#gl.drag{cursor:grabbing}
 #wallBar[hidden]{display:none}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
+#lsBox{position:absolute;left:12px;right:12px;bottom:64px;height:min(46%,400px);min-height:230px;z-index:10;display:flex;flex-direction:column;background:#1b1b1b;border:1px solid #5a5a5a;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.55);overflow:hidden}
+#lsBox[hidden]{display:none}
+#lsHd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 12px;border-bottom:1px solid #3a3a3a;color:#fff;font-size:13.5px}
+#lsHd b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lsWrap{flex:1;min-height:0;position:relative}
+#lsCv{display:block;cursor:pointer}
+#lsNote{padding:5px 12px 7px;font-size:11.5px;line-height:1.35;color:var(--t2);border-top:1px solid #2c2c2c}
+.tbl tr.lnk{cursor:pointer}
+.tbl tr.lnk:hover td{background:rgba(255,255,255,.06)}
 .padCn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin-top:9px}
 .padCn label{display:flex;align-items:center;gap:5px;min-width:0}
 .padCn i{flex:none;width:19px;height:19px;border-radius:50%;border:1px solid #ffb066;display:grid;place-items:center;font:700 10.5px/1 Helvetica,Arial,sans-serif;font-style:normal;color:#fff}
@@ -414,6 +423,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       </div>
       <div class="busy" id="busy" hidden></div>
       <div id="netTip" hidden></div>
+      <div id="lsBox" hidden><div id="lsHd"><b id="lsTitle">Long section</b><button class="ib" type="button" id="lsX" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="lsWrap"><canvas id="lsCv"></canvas></div><div id="lsNote"></div></div>
       <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">

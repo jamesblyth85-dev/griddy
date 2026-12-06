@@ -151,7 +151,7 @@ function GriddyView(canvas, Core) {
     V.net = flatMesh(new Float32Array(F), true); V.net.ranges = ranges; V.net.pr = pr; V.dirty = true;
   }
   function setNetState(ns) {   // colour the pipes by how full they are running, and the pits that are surcharging
-    const N = V.net; if (!N || !V.np) return; const A = N.arr;
+    V.ns = ns; const N = V.net; if (!N || !V.np) return; const A = N.arr;
     V.np.pipes.forEach((q, k) => { const Q = ns ? ns.pipeQ[k] : 0, cap = ns ? ns.pipeCap[k] : 0, r = cap > 0 ? Q / cap : 0, c = Q < 1e-4 ? C_PIPE : r > 0.97 ? C_FULL : [0, 1, 2].map(i => C_PIPE[i] + (C_FLOW[i] - C_PIPE[i]) * Math.min(1, 0.35 + r)), R = N.ranges[k]; for (let i = R[0]; i < R[0] + R[1]; i++) { A[i * 10 + 6] = c[0]; A[i * 10 + 7] = c[1]; A[i * 10 + 8] = c[2]; } });
     gl.bindBuffer(gl.ARRAY_BUFFER, N.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, A); V.dirty = true;
   }
@@ -181,6 +181,16 @@ function GriddyView(canvas, Core) {
       for (let s = 0; s < K - 1; s++) { const q = o + s * 3, a0 = fade * (1 - s / (K - 1)), a1 = fade * (1 - (s + 1) / (K - 1)); out[m++] = tr[q]; out[m++] = tr[q + 1]; out[m++] = tr[q + 2]; out[m++] = a0; out[m++] = tr[q + 3]; out[m++] = tr[q + 4]; out[m++] = tr[q + 5]; out[m++] = a1; }
     }
     P.m = m / 4; gl.bindBuffer(gl.ARRAY_BUFFER, P.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out.subarray(0, m)); return true;
+  }
+  /* ---------- flow in the pipes: white streaks that run down every pipe that is carrying water, faster where the water is faster (seen through the ground) */
+  const PT = { max: 5000, out: new Float32Array(5000 * 8), m: 0, ph: null }; { const o = lineVao(PT.out); PT.b = o.b; PT.vao = o.vao; }
+  function stepPipes(dtw) {
+    const np = V.np, ns = V.ns, sg = V.sg; if (!np || !ns || !sg || !V.opt.flow || !V.opt.net || V.opt.max) { const had = PT.m > 0; PT.m = 0; return had; }
+    if (!PT.ph || PT.ph.length !== np.pipes.length) PT.ph = new Float32Array(np.pipes.length); const lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), out = PT.out; let m = 0, any = false;
+    for (let k = 0; k < np.pipes.length && m < out.length - 64; k++) { const q = np.pipes[k], Q = ns.pipeQ[k]; if (!(Q > 2e-4)) continue; any = true; const a = np.pits[q.us], b = np.pits[q.ds], L = q.L, vel = Math.min(6, Math.max(0.4, q.Ar > 0 ? Q / q.Ar : 0.4)), n = Math.max(1, Math.round(L / 9)), gap = L / n, dash = Math.min(gap * 0.5, 3.5);
+      PT.ph[k] = (PT.ph[k] + vel * Math.min(0.1, dtw) * 5) % gap; const x0 = lx(a.x), y0 = ly(a.y), z0 = wz(q.usIL + q.D / 2), x1 = lx(b.x), y1 = ly(b.y), z1 = wz(q.dsIL + q.D / 2), al = 0.55 + 0.45 * Math.min(1, ns.pipeCap[k] > 0 ? Q / ns.pipeCap[k] : 1);
+      for (let s = PT.ph[k] - gap; s < L && m < out.length - 8; s += gap) { const s0 = Math.max(0, s) / L, s1 = Math.min(L, s + dash) / L; if (s1 <= s0) continue; out[m++] = x0 + (x1 - x0) * s0; out[m++] = y0 + (y1 - y0) * s0; out[m++] = z0 + (z1 - z0) * s0; out[m++] = 0.15 * al; out[m++] = x0 + (x1 - x0) * s1; out[m++] = y0 + (y1 - y0) * s1; out[m++] = z0 + (z1 - z0) * s1; out[m++] = al; } }
+    PT.m = m / 4; if (m) { gl.bindBuffer(gl.ARRAY_BUFFER, PT.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out.subarray(0, m)); } return any || PT.m > 0;
   }
   /* ---------- rain: streaks falling over the surface, more of them the harder it rains */
   const Rn = { max: 1500, x: new Float32Array(1500), y: new Float32Array(1500), z: new Float32Array(1500), out: new Float32Array(1500 * 8), m: 0, init: false }; { const o = lineVao(Rn.out); Rn.b = o.b; Rn.vao = o.vao; }
@@ -257,8 +267,9 @@ function GriddyView(canvas, Core) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.useProgram(pLine.p); gl.uniformMatrix4fv(pLine.u('uMVP'), false, m.MVP); gl.uniform1f(pLine.u('uPt'), 2 * dpr);
     if (o.water && o.flow && P.n && P.m && V.D) { gl.uniform4f(pLine.u('uCol'), 1, 1, 1, 0.85); gl.bindVertexArray(P.vao); gl.drawArrays(gl.LINES, 0, P.m); }
     if (Rn.m) { gl.uniform4f(pLine.u('uCol'), 0.82, 0.9, 1, 0.5); gl.bindVertexArray(Rn.vao); gl.drawArrays(gl.LINES, 0, Rn.m); }
+    if (PT.m && o.net && o.flow) { gl.disable(gl.DEPTH_TEST); gl.uniform4f(pLine.u('uCol'), 1, 1, 1, 0.95); gl.bindVertexArray(PT.vao); gl.drawArrays(gl.LINES, 0, PT.m); gl.enable(gl.DEPTH_TEST); }
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }

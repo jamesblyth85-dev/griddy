@@ -56,6 +56,15 @@ brand mark style.
   after and as the change (the change in water level is the afflux). **Save the report (.pdf)**
   makes an A3 PDF: a summary page (the earthworks, the highest rise and where, the areas that
   rise 10, 50 and 100 mm) and a sheet for each of the four.
+- **Flow in the pipes:** while a storm plays, white streaks run down every pipe that is carrying
+  water (seen through the ground), as they do over the surface, faster where the flow is faster.
+- **Long section of a line of pipes:** right-click a pipe or a pit (or click a pipe's row under
+  **Network**) for the long section of its line, from the top of the line to the outlet: the
+  ground, the pits and pipes, the water in them moving, and a hydraulic grade line now and at
+  each pipe's peak flow. It follows the storm as it plays. The solver carries flows, not a
+  grade line, so the line is worked back up from those flows (normal depth part full, friction
+  slope when full or drowned, the pit loss at each pit, no higher than the water at the
+  surface): a guide, not a pressure-flow analysis.
 - **Pit and pipe details:** rest the pointer on a pit or a pipe in the 3D or plan view (or tap
   it) for what it is: kind and size, levels, grade and full-bore capacity, the council's own
   description, what was assumed about it, and, once a storm has run, what it is carrying now
@@ -138,7 +147,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 13   # writes ../index.html, stamped with the iteration number given
+python3 build.py 14   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
