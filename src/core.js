@@ -254,6 +254,18 @@ function GriddyCoreFactory() {
     return { wx: Int32Array.from(X), wy: Int32Array.from(Y) };
   }
 
+  // a flow gauge: the faces between cells that its line crosses, each with the sense in which a flow across it counts (+1: from the left of the line,
+  // as drawn, to its right), and the cells either side. Returns { fx, sx, fy, sy, cells, lo (the mean ground on the left less that on the right) }
+  function gaugeFaces(sg, pts) {
+    const W = sg.W, H = sg.H, dx = sg.dx, act = sg.act, X = new Map(), Y = new Map(), cells = new Set(); let zl = 0, nl = 0, zr = 0, nr = 0;
+    for (let s = 0; s + 1 < pts.length; s++) {
+      const ax = (pts[s][0] - sg.x0) / dx + 1.3e-6, ay = (pts[s][1] - sg.y0) / dx + 2.9e-6, bx = (pts[s + 1][0] - sg.x0) / dx + 1.3e-6, by = (pts[s + 1][1] - sg.y0) / dx + 2.9e-6, up = by > ay ? 1 : -1, east = bx > ax ? 1 : -1;
+      if (ay !== by) for (let j = Math.max(0, Math.ceil(Math.min(ay, by))), j1 = Math.min(H - 1, Math.floor(Math.max(ay, by))); j <= j1; j++) { const i = Math.floor(ax + (j - ay) / (by - ay) * (bx - ax)) + 1, f = j * (W + 1) + i; if (i >= 1 && i <= W - 1 && act[j * W + i - 1] && act[j * W + i] && !X.has(f)) { X.set(f, up); cells.add(j * W + i - 1); cells.add(j * W + i); const L = up > 0 ? j * W + i - 1 : j * W + i, R = up > 0 ? j * W + i : j * W + i - 1; zl += sg.zb[L]; nl++; zr += sg.zb[R]; nr++; } }
+      if (ax !== bx) for (let i = Math.max(0, Math.ceil(Math.min(ax, bx))), i1 = Math.min(W - 1, Math.floor(Math.max(ax, bx))); i <= i1; i++) { const j = Math.floor(ay + (i - ax) / (bx - ax) * (by - ay)) + 1, f = j * W + i; if (j >= 1 && j <= H - 1 && act[(j - 1) * W + i] && act[j * W + i] && !Y.has(f)) { Y.set(f, -east); cells.add((j - 1) * W + i); cells.add(j * W + i); const L = east > 0 ? j * W + i : (j - 1) * W + i, R = east > 0 ? (j - 1) * W + i : j * W + i; zl += sg.zb[L]; nl++; zr += sg.zb[R]; nr++; } }
+    }
+    return { fx: Int32Array.from(X.keys()), sx: Float32Array.from(X.values()), fy: Int32Array.from(Y.keys()), sy: Float32Array.from(Y.values()), cells: Int32Array.from(cells), lo: nl && nr ? zl / nl - zr / nr : 0 };
+  }
+
   /* ================================================================ rainfall */
   // BoM 2016 design rainfall depths (mm) for Brisbane CBD, 27.4698°S 153.0251°E (nearest grid cell 27.4625°S 153.0375°E)
   const BRIS_D = [[1, 2.63, 2.98, 4.06, 4.78, 5.49, 6.41, 7.10], [2, 4.37, 4.95, 6.80, 8.08, 9.33, 11.0, 12.3], [3, 6.16, 6.97, 9.55, 11.3, 13.1, 15.4, 17.1], [4, 7.83, 8.87, 12.1, 14.3, 16.5, 19.4, 21.5],
@@ -545,6 +557,9 @@ function GriddyCoreFactory() {
       // the network
       this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null; this.sx = c.sx || null; this.sy = c.sy || null; this.ux = c.ux || null; this.uy = c.uy || null;   // sx, sy: the crest level of a check dam on a face (far below everything where there is none)   // cell faces a wall runs across: nothing passes them
       this.net = c.net || null;
+      // flow gauges: the flow across each line, every step, from the faces it crosses and the pipes that pass under it; kept as the mean flow over each interval
+      this.gauges = (c.gauges || []).map(g => ({ fx: Int32Array.from(g.fx || []), sx: Float32Array.from(g.sx || []), fy: Int32Array.from(g.fy || []), sy: Float32Array.from(g.sy || []), pk: Int32Array.from(g.pipes || []), sp: Float32Array.from(g.sp || []), qs: 0, qp: 0, vs: 0, vp: 0, ls: 0, lp: 0, hi: 0, thi: 0, lo: 0, tlo: 0, t: [0], s: [0], p: [0] }));
+      this.gEvery = Math.max(2, this.tEnd / 900); this.gNext = this.gEvery; this.gLast = 0; this.gq = new Float64Array(this.gauges.length);
       if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
         this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
     }
@@ -591,9 +606,11 @@ function GriddyCoreFactory() {
       for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } ny[by[k]] = q * by[k + 2]; }
       // new depths; if any cell would be drained below zero, hold its outflows back to what it has and work them again
       const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; this.update(nx, ny, h2, k1, ex, dx / dt * 0.999);
+      if (this.gauges.length) for (let g = 0; g < this.gauges.length; g++) { const G_ = this.gauges[g]; let s = 0; for (let i = 0; i < G_.fx.length; i++) s += nx[G_.fx[i]] * G_.sx[i]; for (let i = 0; i < G_.fy.length; i++) s += ny[G_.fy[i]] * G_.sy[i]; this.gq[g] = s * dx; }
       let bo = 0; for (let k = 0; k < bx.length; k += 3) bo += nx[bx[k]] * bx[k + 2]; for (let k = 0; k < by.length; k += 3) bo += ny[by[k]] * by[k + 2]; this.vol.out += bo * dx * dt;
       this.h = h2; this.h2 = h; this.qx = nx; this.qx2 = qx; this.qy = ny; this.qy2 = qy;
       if (this.net) this.netStep(dt);
+      if (this.gauges.length) this.gaugeStep(dt);
       this.t += dt; this.dt = dt; this.steps++;
       if (this.steps % this.velEvery === 0) this.velocities();
       if (this.done) this.flushMax();
@@ -627,6 +644,14 @@ function GriddyCoreFactory() {
       for (let k = 0; k < nq; k++) st[Q[k]] = 0;
       this.hmax = hm; this.store = sum * this.A; this.wet = wet; this.vol.clip += clip * this.A; this.nFix = nq;
     }
+    gaugeStep(dt) {   // (this.gq: the surface flow across each gauge this step; the pipes are added here)
+      const t1 = this.t + dt, take = t1 >= this.gNext - 1e-9 || this.done;
+      for (let g = 0; g < this.gauges.length; g++) { const G_ = this.gauges[g]; let qp = 0; if (this.pipeQ) for (let i = 0; i < G_.pk.length; i++) qp += this.pipeQ[G_.pk[i]] * G_.sp[i]; const qs = this.gq[g], q = qs + qp;
+        G_.qs = qs; G_.qp = qp; G_.vs += qs * dt; G_.vp += qp * dt; if (q > G_.hi) { G_.hi = q; G_.thi = t1; } if (q < G_.lo) { G_.lo = q; G_.tlo = t1; }
+        if (take) { const span = t1 - this.gLast; G_.t.push(t1); G_.s.push(span > 0 ? (G_.vs - G_.ls) / span : qs); G_.p.push(span > 0 ? (G_.vp - G_.lp) / span : qp); G_.ls = G_.vs; G_.lp = G_.vp; } }
+      if (take) { this.gLast = t1; this.gNext = t1 + this.gEvery; }
+    }
+    gaugeOut() { return this.gauges.length ? this.gauges.map(G_ => ({ t: Float32Array.from(G_.t), s: Float32Array.from(G_.s), p: Float32Array.from(G_.p), qs: G_.qs, qp: G_.qp, vs: G_.vs, vp: G_.vp, hi: G_.hi, thi: G_.thi, lo: G_.lo, tlo: G_.tlo })) : null; }
     flushMax() { const h = this.h, mx = this.maxH; for (let c = 0; c < h.length; c++) if (h[c] > mx[c]) mx[c] = h[c]; }   // (the depths as they stand, into the highest so far: for a look at them between steps)
     netStep(dt) {
       const N = this.net, h = this.h, A = this.A, pits = N.pits, pipes = N.pipes, F = this.F, Ku = this.Ku, zb = this.zb; this.pitIn.fill(0);
@@ -752,6 +777,9 @@ function GriddyCoreFactory() {
     // the depth at each pit, a point apiece, and new depths put back at the pits
     probeV: GS_HEAD + `layout(location=0) in vec4 a; uniform vec2 uDst; flat out ivec2 vSrc; void main() { vSrc = ivec2(a.zw); gl_Position = vec4((a.xy + 0.5) / uDst * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }`,
     probeF: GS_HEAD + `uniform sampler2D uH; flat in ivec2 vSrc; out vec4 o; void main() { o = vec4(texelFetch(uH, vSrc, 0).r); }`,
+    // the flow across each face a gauge crosses, with its sense
+    gaugeV: GS_HEAD + `layout(location=0) in vec4 a; layout(location=1) in float b; uniform vec2 uDst; flat out ivec2 vSrc; flat out float vB; void main() { vSrc = ivec2(a.zw); vB = b; gl_Position = vec4((a.xy + 0.5) / uDst * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }`,
+    gaugeF: GS_HEAD + `uniform sampler2D uQ; flat in ivec2 vSrc; flat in float vB; out vec4 o; void main() { vec2 q = texelFetch(uQ, vSrc, 0).rg; o = vec4((abs(vB) < 1.5 ? q.r : q.g) * sign(vB)); }`,
     putV: GS_HEAD + `layout(location=0) in vec3 a; uniform vec2 uDst; flat out float vH; void main() { vH = a.z; gl_Position = vec4((a.xy + 0.5) / uDst * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }`,
     putF: GS_HEAD + `flat in float vH; out vec4 o; void main() { o = vec4(vH); }`,
     // the running maxima of speed, depth x speed and hazard
@@ -789,14 +817,19 @@ function GriddyCoreFactory() {
       this.fFlux = fbo(this.tQ[1]); this.fHold = fbo(this.tG); this.fUpd = [fbo(this.tH[1], this.tQ[0], this.tM[1]), fbo(this.tH[0], this.tQ[0], this.tM[0])]; this.fH = [fbo(this.tH[0]), fbo(this.tH[1])]; this.fV = [fbo(this.tV[1]), fbo(this.tV[0])]; this.fP = fbo(this.tP);
       // the deepest water: eight by eight blocks at a time, down to a patch small enough to read; the pits have a row of that patch each… and all of it is read in one go
       const P = this.net ? this.net.pits : [], cells = [], at = new Map(); for (const p of P) if (p.cell >= 0 && !at.has(p.cell)) { at.set(p.cell, cells.length); cells.push(p.cell); } this.pitCells = cells;
-      const lv = []; let w = TW, h = TH; do { w = Math.ceil(w / 8); h = Math.ceil(h / 8); lv.push([w, h]); } while (w * h > 1600); const top = lv[lv.length - 1], PW = this.PW = Math.max(top[0], Math.min(256, Math.max(1, cells.length))), prow = Math.ceil(cells.length / PW), PH = this.PH = top[1] + prow; this.top = top;
+      const gf = []; this.gRange = this.gauges.map(G_ => { const a = gf.length; G_.fx.forEach((f, i) => gf.push([f % (W + 1), (f / (W + 1)) | 0, G_.sx[i]])); G_.fy.forEach((f, i) => gf.push([f % W, (f / W) | 0, 2 * G_.sy[i]])); return [a, gf.length]; }); this.nG = gf.length;   // (each face: its texel, and which flow (1 east-west, 2 north-south) with its sense)
+      const lv = []; let w = TW, h = TH; do { w = Math.ceil(w / 8); h = Math.ceil(h / 8); lv.push([w, h]); } while (w * h > 1600); const top = lv[lv.length - 1], PW = this.PW = Math.max(top[0], Math.min(256, Math.max(1, cells.length + gf.length))), prow = Math.ceil((cells.length + gf.length) / PW), PH = this.PH = top[1] + prow; this.top = top;
       this.lv = lv.slice(0, -1).map(s => { const t = tex(gl.R32F, gl.RED, null, s[0], s[1]); return { w: s[0], h: s[1], t, f: fbo(t) }; }); this.tB = tex(gl.RGBA32F, gl.RGBA, null, PW, PH); this.fB = fbo(this.tB); this.rbB = new Float32Array(PW * PH * 4);
       if (cells.length) { const a = new Float32Array(cells.length * 4), b = this.putData = new Float32Array(cells.length * 3); cells.forEach((cc, k) => { a[k * 4] = k % PW; a[k * 4 + 1] = top[1] + ((k / PW) | 0); a[k * 4 + 2] = b[k * 3] = cc % W; a[k * 4 + 3] = b[k * 3 + 1] = (cc / W) | 0; });
         this.vaoProbe = gl.createVertexArray(); gl.bindVertexArray(this.vaoProbe); this.bufProbe = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufProbe); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
         this.vaoPut = gl.createVertexArray(); gl.bindVertexArray(this.vaoPut); this.bufPut = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPut); gl.bufferData(gl.ARRAY_BUFFER, b, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); }
+      if (gf.length) { const a = new Float32Array(gf.length * 4), sgn = new Float32Array(gf.length); gf.forEach((q, m) => { const k = cells.length + m; a[m * 4] = k % PW; a[m * 4 + 1] = top[1] + ((k / PW) | 0); a[m * 4 + 2] = q[0]; a[m * 4 + 3] = q[1]; sgn[m] = q[2]; });
+        this.vaoGauge = gl.createVertexArray(); gl.bindVertexArray(this.vaoGauge); this.bufGauge = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufGauge); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+        this.bufGaugeS = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufGaugeS); gl.bufferData(gl.ARRAY_BUFFER, sgn, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); }
       this.cur = 0; this.curV = 0; this.counted = true; this.fresh = false; this.rb = null; this.gpuMs = 0;
       this.pFlux = this.prog('flux' + (this.faces ? 'F' : ''), GS_QUAD, GS.flux(this.faces)); this.pHold = this.prog('hold', GS_QUAD, GS.hold); this.pUpd = this.prog('update', GS_QUAD, GS.update); this.pPeak = this.prog('peak', GS_QUAD, GS.peak); this.pMaxv = this.prog('maxv', GS_QUAD, GS.maxv); this.pFrame = this.prog('frame', GS_QUAD, GS.frame); this.pPeaks = this.prog('peaks', GS_QUAD, GS.peaks);
       if (cells.length) { this.pProbe = this.prog('probe', GS.probeV, GS.probeF); this.pPut = this.prog('put', GS.putV, GS.putF); }
+      if (gf.length) this.pGauge = this.prog('gauge', GS.gaugeV, GS.gaugeF);
       const e = gl.getError(); if (e) throw new Error('the graphics card reported an error setting up (' + e + ')');
     }
     prog(key, vs, fs) {
@@ -819,10 +852,13 @@ function GriddyCoreFactory() {
       let src = hB, sw = TW, sh = TH; for (const L of this.lv) { u = this.pass(this.pPeak, L.f, L.w, L.h, { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri(); src = L.t; sw = L.w; sh = L.h; }
       u = this.pass(this.pPeak, this.fB, this.top[0], this.top[1], { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri();
       const nc = this.pitCells.length; if (nc) { u = this.pass(this.pProbe, this.fB, this.PW, this.PH, { uH: hB }); gl.uniform2f(u.uDst, this.PW, this.PH); gl.bindVertexArray(this.vaoProbe); gl.drawArrays(gl.POINTS, 0, nc); }
+      if (this.nG) { u = this.pass(this.pGauge, this.fB, this.PW, this.PH, { uQ: this.tQ[0] }); gl.uniform2f(u.uDst, this.PW, this.PH); gl.bindVertexArray(this.vaoGauge); gl.drawArrays(gl.POINTS, 0, this.nG); }
       const B = this.rbB; gl.bindFramebuffer(gl.FRAMEBUFFER, this.fB); gl.readPixels(0, 0, this.PW, this.PH, gl.RGBA, gl.FLOAT, B);
       let hm = 0; for (let j = 0; j < this.top[1]; j++) for (let i = 0, o = j * this.PW * 4; i < this.top[0]; i++, o += 4) if (B[o] > hm) hm = B[o]; if (!(hm >= 0)) throw new Error('the graphics card returned a depth that is not a number'); this.hmax = hm;
+      if (this.nG) { const o0 = this.top[1] * this.PW * 4 + nc * 4; this.gRange.forEach((r, g) => { let s = 0; for (let m = r[0]; m < r[1]; m++) s += B[o0 + m * 4]; this.gq[g] = s * dx; }); }
       if (this.net) { const h = this.h, cells = this.pitCells, o0 = this.top[1] * this.PW * 4, pd = this.putData; for (let k = 0; k < nc; k++) h[cells[k]] = B[o0 + k * 4]; this.netStep(dt);
         if (nc) { for (let k = 0; k < nc; k++) pd[k * 3 + 2] = h[cells[k]]; u = this.pass(this.pPut, this.fH[b], TW, TH, {}); gl.uniform2f(u.uDst, TW, TH); gl.bindVertexArray(this.vaoPut); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPut); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pd); gl.drawArrays(gl.POINTS, 0, nc); } }
+      if (this.gauges.length) this.gaugeStep(dt);
       this.t += dt; this.dt = dt; this.steps++; this.fresh = false; this.freshMax = false;
       if (this.steps % this.velEvery === 0) this.velocities();
     }
@@ -837,7 +873,7 @@ function GriddyCoreFactory() {
     frame() { this.velocities(); this.sync(); const N = this.N, h = this.h, u = this.u, v = this.v, Hh = new Uint16Array(N), U = new Int16Array(N), V = new Int16Array(N); for (let k = 0; k < N; k++) { const d = h[k] * 1000 + 0.5; Hh[k] = d > 65535 ? 65535 : d; U[k] = u[k] * 1000; V[k] = v[k] * 1000; } return { h: Hh, u: U, v: V }; }
     stats() { this.sync(); return super.stats(); }
     flushMax() { if (this.freshMax) return; const R = this.readAll(this.pPeaks, { uH: this.tH[this.cur], uM: this.tM[this.cur], uV: this.tV[this.curV] }), N = this.N, a = this.maxH, b = this.maxV, c = this.maxDV, d = this.maxHz; for (let k = 0, o = 0; k < N; k++, o += 4) { a[k] = R[o]; b[k] = R[o + 1]; c[k] = R[o + 2]; d[k] = R[o + 3]; } this.freshMax = true; }
-    dispose() { const gl = this.gl; if (!gl || this.X.lost) return; for (const t of this.T) gl.deleteTexture(t); for (const f of this.F_) gl.deleteFramebuffer(f); if (this.bufProbe) { gl.deleteBuffer(this.bufProbe); gl.deleteBuffer(this.bufPut); gl.deleteVertexArray(this.vaoProbe); gl.deleteVertexArray(this.vaoPut); } this.T = []; this.F_ = []; this.gl = null; }
+    dispose() { const gl = this.gl; if (!gl || this.X.lost) return; for (const t of this.T) gl.deleteTexture(t); for (const f of this.F_) gl.deleteFramebuffer(f); if (this.bufProbe) { gl.deleteBuffer(this.bufProbe); gl.deleteBuffer(this.bufPut); gl.deleteVertexArray(this.vaoProbe); gl.deleteVertexArray(this.vaoPut); } if (this.bufGauge) { gl.deleteBuffer(this.bufGauge); gl.deleteBuffer(this.bufGaugeS); gl.deleteVertexArray(this.vaoGauge); } this.T = []; this.F_ = []; this.gl = null; }
   }
   // how fast this processor works a wet grid (cells x steps a second), measured once on a small one
   let CPU_RATE = 0;
@@ -870,7 +906,7 @@ function GriddyCoreFactory() {
     let sim = null, running = false, outDt = 60, nextOut = 0, kOut = 0, lastPrev = 0, budget = 28, gap = 0, rate = 0, wall0 = 0, sim0 = 0, token = 0;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const post = (m, tr) => scope.postMessage(m, tr || []);
-    let cost = 0, busy = 0; const sendFrame = (store, final) => { const t00 = now(), f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final, busy };
+    let cost = 0, busy = 0; const sendFrame = (store, final) => { const t00 = now(), f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), gauges: sim.gaugeOut(), final: !!final, busy };
       if (final || (store && kOut % 8 === 0)) { sim.flushMax(); m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
       post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); const t1 = now(); cost = cost ? cost * 0.7 + (t1 - t00) * 0.3 : t1 - t00; lastPrev = t1; };
     // a run on the graphics card that the card drops (the driver resets, the tab loses it) is handed back, to be made again on the processor
@@ -925,7 +961,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
