@@ -598,7 +598,7 @@
     try { const bmp = await Site.getAerial([x0, y0, x1, y1], wk, site && site.epoch, 2048); if (S.sg !== sg) return; View.setAerial(bmp); S.aerialBlob = bmp.blob || null; O.terrain = 'aerial'; if (site) site.aerialOk = true;
       if (!quiet) setStatus('Aerial imagery © State of Queensland (Department of Resources), CC BY. Laid on the surface as EPSG:' + wk + '.'); }
     catch (e) { if (site) site.aerialOk = false; if (!quiet) setStatus('The aerial could not be fetched (' + (e && e.message || e) + '). It needs an internet connection and a surface in Queensland MGA coordinates.', 'warn'); }
-    if (!quiet) busy(''); View.V.dirty = true; if (S.pane === 'surface') uiPane();
+    if (!quiet) busy(''); View.V.dirty = true; uiLayers(); if (S.pane === 'surface') uiPane();   // (the photo comes after the model: its switch joins the Layers list then)
   }
 
   /* ================================================================ search for a site: a full-screen map to move about on; the area to simulate is drawn on it, trimmed out, and shown in 3D */
@@ -1689,7 +1689,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   function hover(x, y) { const onPit = netTip(x, y) && !WD.on && !BE.on && netAt(x, y) && !!netAt(x, y).pit; $('gl').classList.toggle('overPit', onPit); const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
     o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
   function clickMap(x, y, touch) { if (!S.sg) return; if (WD.on) return wallClick(x, y); if (BE.on) return; if (touch && netTip(x, y)) return;   // (a tap on a pit or pipe shows what it is; a tap anywhere else adds a point)
-    const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
+    const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); uiLayers(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
   function bindKeys() { window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'o' || e.key === 'O')) { e.preventDefault(); if (/o/i.test(e.key)) openProjectClick(); else saveProject(e.shiftKey); return; } if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !/^(range|checkbox|radio|button)$/.test(e.target.type)) return; if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z') && !e.shiftKey && MV.stack.length) { e.preventDefault(); undoMove(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
     if (SM.on) return smKey(e);
     if (BE.on) { if (k === 'Enter') { e.preventDefault(); beDone(); } else if (k === 'Escape') beCancel(); else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
