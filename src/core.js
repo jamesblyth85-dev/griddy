@@ -157,19 +157,42 @@ function GriddyCoreFactory() {
   // buildings: every cell whose middle is inside an outline is lifted by the building height, so flow has to go round it and the rain that lands on it runs off its edges.
   // list: [{ rings: [[[x, y], …], …] }] (even–odd, so a courtyard stays open); skip: a Set of cells to leave alone (a pit sits there).
   // The ground itself (sg.zb) is left as it is: the lifted levels come back as zs, for the solver only.
+  // list: [{ ring | rings, h (its own height, else the general one), ucr (the clear height of an undercroft: the building stands off the ground, and water passes beneath up to that height) }]
+  // Returns { zs (the bed with the buildings on it), mask (1 solid, 2 undercroft), n, nu (cells of each), nb, id (the building of each cell, -1 none), top (roof level, for pointing at one), uc (clear height by cell, or null) }
   function raiseBuildings(sg, list, h, skip) {
-    const W = sg.W, H = sg.H, dx = sg.dx, zs = new Float32Array(sg.zb), mask = new Uint8Array(W * H); let n = 0, nb = 0;
+    const W = sg.W, H = sg.H, dx = sg.dx, zs = new Float32Array(sg.zb), top = new Float32Array(sg.zb), mask = new Uint8Array(W * H), id = new Int32Array(W * H).fill(-1); let n = 0, nb = 0, nu = 0, uc = null, bi = -1;
     for (const b of list || []) {
+      bi++; const hb = b.h > 0 ? +b.h : h; if (!(hb > 0)) continue; const cl = b.ucr > 0 ? Math.min(+b.ucr, Math.max(0.1, hb - 0.2)) : 0;
       const rings = b.rings || (b.ring ? [b.ring] : []); let y0 = Infinity, y1 = -Infinity, got = 0; for (const r of rings) for (const p of r) { if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
       for (let j = Math.max(0, Math.ceil((y0 - sg.y0) / dx)), j1 = Math.min(H - 1, Math.floor((y1 - sg.y0) / dx)); j <= j1; j++) {
         const y = sg.y0 + j * dx + 1e-7, xs = [];
         for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], c = r[k]; if ((a[1] > y) !== (c[1] > y)) xs.push(a[0] + (y - a[1]) / (c[1] - a[1]) * (c[0] - a[0])); }
         xs.sort((a, c) => a - c);
-        for (let s = 0; s + 1 < xs.length; s += 2) for (let i = Math.max(0, Math.ceil((xs[s] - sg.x0) / dx)), i1 = Math.min(W - 1, Math.floor((xs[s + 1] - sg.x0) / dx)); i <= i1; i++) { const k = j * W + i; if (!sg.act[k] || mask[k] || (skip && skip.has(k))) continue; mask[k] = 1; zs[k] = sg.zb[k] + h; n++; got++; }
+        for (let s = 0; s + 1 < xs.length; s += 2) for (let i = Math.max(0, Math.ceil((xs[s] - sg.x0) / dx)), i1 = Math.min(W - 1, Math.floor((xs[s + 1] - sg.x0) / dx)); i <= i1; i++) { const k = j * W + i; if (!sg.act[k] || mask[k]) continue; id[k] = bi; top[k] = sg.zb[k] + hb; got++;
+          if (cl) { mask[k] = 2; if (!uc) uc = new Float32Array(W * H); uc[k] = cl; nu++; } else if (!(skip && skip.has(k))) { mask[k] = 1; zs[k] = sg.zb[k] + hb; n++; } }
       }
       if (got) nb++;
     }
-    return { zs, mask, n, nb };
+    return { zs, mask, n, nu, nb, id, top, uc };
+  }
+  // an undercroft: the opening on every face of a cell under the building reaches no higher than the soffit (the ground there plus the clear height).
+  // Returns { ux, uy }: the soffit level by face (far above everything where there is none), or nulls with no undercroft
+  function underFaces(sg, zb, uc) {
+    if (!uc) return { ux: null, uy: null }; const W = sg.W, H = sg.H, ux = new Float32Array((W + 1) * H).fill(1e30), uy = new Float32Array(W * (H + 1)).fill(1e30);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, cl = uc[k]; if (!(cl > 0)) continue; const s = zb[k] + cl, fx = j * (W + 1) + i;
+      if (s < ux[fx]) ux[fx] = s; if (s < ux[fx + 1]) ux[fx + 1] = s; if (s < uy[k]) uy[k] = s; if (s < uy[k + W]) uy[k + W] = s; }
+    return { ux, uy };
+  }
+  // check dams: a line across a flow path with a level crest, a set height above the lowest ground it crosses. The faces it runs across get that crest level:
+  // water builds up behind it and passes over as over a weir (1.7 H^1.5 a metre), and where the ground stands above the crest the dam does nothing.
+  // dams: [{ pts, h }]. Returns { sx, sy (crest level by face, or null with no dams), per: [{ crest, low, faces }] }
+  function damFaces(sg, dams) {
+    const W = sg.W, H = sg.H, zb = sg.zb, per = []; let sx = null, sy = null;
+    for (const d of dams || []) { const f = wallFaces(sg, [d]), hh = Math.max(0.05, +d.h || 0.5); let low = Infinity;
+      for (const k of f.wx) { const i = k % (W + 1), j = (k / (W + 1)) | 0, z = Math.max(zb[j * W + i - 1], zb[j * W + i]); if (z < low) low = z; } for (const k of f.wy) { const z = Math.max(zb[k - W], zb[k]); if (z < low) low = z; }
+      if (!(low < Infinity)) { per.push({ crest: null, low: null, faces: 0 }); continue; } const crest = low + hh; if (!sx) { sx = new Float32Array((W + 1) * H).fill(-1e30); sy = new Float32Array(W * (H + 1)).fill(-1e30); }
+      for (const k of f.wx) if (crest > sx[k]) sx[k] = crest; for (const k of f.wy) if (crest > sy[k]) sy[k] = crest; per.push({ crest, low, faces: f.wx.length + f.wy.length }); }
+    return { sx, sy, per };
   }
   /* ---------- earthworks: pads as Sandpit makes them (an outline with a level at each corner and a batter slope), and a design surface laid over the ground */
   function earclip(P) {   // a plain outline cut into triangles: [[i, j, k], …]
@@ -463,7 +486,7 @@ function GriddyCoreFactory() {
   function prepNet(net, sg, o) {
     o = o || {}; if (!net || !net.pits.length) return null;
     const idx = new Map(net.pits.map((p, i) => [p.id, i])), nP = net.pits.length, out = new Array(nP).fill(-1), into = net.pits.map(() => []);
-    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, w: q.w || 0, nb: q.nb || 1, xk: q.xk || 1, as: q.as || '', usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name })).filter(q => q.us != null && q.ds != null);
+    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, w: q.w || 0, nb: q.nb || 1, xk: q.xk || 1, as: q.as || '', usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name, hand: !!q.il0 })).filter(q => q.us != null && q.ds != null);
     const use = []; for (const q of pipes) { if (out[q.us] >= 0) continue; out[q.us] = use.length; q.k = use.length; use.push(q); }   // one pipe out of each pit
     use.forEach(q => into[q.ds].push(q.k));
     const pits = net.pits.map((p, i) => {
@@ -503,7 +526,7 @@ function GriddyCoreFactory() {
     constructor(c) {
       const W = this.W = c.W, H = this.H = c.H, N = this.N = W * H; this.dx = c.dx; this.A = c.dx * c.dx;
       this.act = c.act; this.zb = new Float32Array(N); let nA = 0; for (let k = 0; k < N; k++) { if (c.act[k]) { this.zb[k] = c.zb[k]; nA++; } else this.zb[k] = 1e30; } this.nAct = nA;
-      this.h = new Float32Array(N); this.h2 = new Float32Array(N); this.fac = new Float32Array(N);
+      this.h = new Float32Array(N); this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N);
       this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1));
       this.u = new Float32Array(N); this.v = new Float32Array(N); this.maxH = new Float32Array(N); this.maxV = new Float32Array(N); this.maxDV = new Float32Array(N); this.maxHz = new Uint8Array(N); this.vNow = 0; this.dvNow = 0;
       this.n = c.n > 0 ? c.n : 0.04; this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
@@ -520,7 +543,7 @@ function GriddyCoreFactory() {
       for (let j = 0; j <= H; j++) for (let i = 0; i < W; i++) { const s = j > 0 && a[(j - 1) * W + i], n = j < H && a[j * W + i]; if (s && !n) by.push(j * W + i, (j - 1) * W + i, 1); else if (n && !s) by.push(j * W + i, j * W + i, -1); }
       this.bx = Int32Array.from(bx); this.by = Int32Array.from(by);
       // the network
-      this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null;   // cell faces a wall runs across: nothing passes them
+      this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null; this.sx = c.sx || null; this.sy = c.sy || null; this.ux = c.ux || null; this.uy = c.uy || null;   // sx, sy: the crest level of a check dam on a face (far below everything where there is none)   // cell faces a wall runs across: nothing passes them
       this.net = c.net || null;
       if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
         this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
@@ -536,14 +559,15 @@ function GriddyCoreFactory() {
       const W = this.W, H = this.H, dx = this.dx, zb = this.zb, h = this.h, act = this.act, W1 = W + 1;
       const n2 = this.n * this.n, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
       let dt = this.alpha * dx / Math.sqrt(G * Math.max(this.hmax, 0.005)); if (dt > this.dtMax) dt = this.dtMax; if (this.t + dt >= this.tEnd) { dt = this.tEnd - this.t; this.done = true; } if (!(dt > 0)) { this.done = true; return; }
-      const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2;
+      const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2, sx = this.sx, sy = this.sy, ux = this.ux, uy = this.uy, cf = fr * Math.sqrt(G), cf2 = cf * cf, cw = Math.min(cf, 1.7), cw2 = cw * cw;   // the most a face passes: critical flow (and over a check dam, the weir rate if that is less), as a multiple of depth^1.5
       // flows across the faces between cells: east–west …
       for (let j = 0; j < H; j++) {
         let f = j * W1 + 1, c = j * W + 1; nx[f - 1] = 0;
         for (let i = 1; i < W; i++, f++, c++) {
           const hl = h[c - 1], hr = h[c]; if (hl <= hmin && hr <= hmin) { nx[f] = 0; continue; }
-          const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr, hf = (el > er ? el : er) - (zl > zr ? zl : zr);
-          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const qm = fr * hf * Math.sqrt(G * hf); nx[f] = q > qm ? qm : q < -qm ? -qm : q; }
+          const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sx !== null && sx[f] > zm) { zm = sx[f]; wr = true; }   // a check dam on this face: water passes only over its crest, as over a weir
+          let hf = (el > er ? el : er) - zm; if (ux !== null && hf > ux[f] - zm) hf = ux[f] - zm;   // under a building with an undercroft the opening stops at the soffit
+          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
           else nx[f] = 0;
         }
         nx[f] = 0;
@@ -554,8 +578,9 @@ function GriddyCoreFactory() {
         let f = j * W;
         for (let i = 0; i < W; i++, f++) {
           const hl = h[f - W], hr = h[f]; if (hl <= hmin && hr <= hmin) { ny[f] = 0; continue; }
-          const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr, hf = (el > er ? el : er) - (zl > zr ? zl : zr);
-          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const qm = fr * hf * Math.sqrt(G * hf); ny[f] = q > qm ? qm : q < -qm ? -qm : q; }
+          const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sy !== null && sy[f] > zm) { zm = sy[f]; wr = true; }
+          let hf = (el > er ? el : er) - zm; if (uy !== null && hf > uy[f] - zm) hf = uy[f] - zm;
+          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
           else ny[f] = 0;
         }
       }
@@ -565,33 +590,44 @@ function GriddyCoreFactory() {
       for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } nx[bx[k]] = q * bx[k + 2]; }
       for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } ny[by[k]] = q * by[k + 2]; }
       // new depths; if any cell would be drained below zero, hold its outflows back to what it has and work them again
-      const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; let ok = this.update(nx, ny, h2, k1, ex, true);
-      if (!ok) {
-        const fac = this.fac, av = dx / dt * 0.999;
-        for (let j = 0; j < H; j++) { let c = j * W, fw = j * W1; for (let i = 0; i < W; i++, c++, fw++) { if (!act[c]) { fac[c] = 1; continue; } const qw = nx[fw], qe = nx[fw + 1], qs = ny[c], qn = ny[c + W], o = (qw < 0 ? -qw : 0) + (qe > 0 ? qe : 0) + (qs < 0 ? -qs : 0) + (qn > 0 ? qn : 0), a = h[c] * av; fac[c] = o > a ? a / o : 1; } }
-        for (let j = 0; j < H; j++) { let f = j * W1 + 1, c = j * W + 1; for (let i = 1; i < W; i++, f++, c++) { const q = nx[f]; if (q > 0) nx[f] = q * fac[c - 1]; else if (q < 0) nx[f] = q * fac[c]; } }
-        for (let j = 1; j < H; j++) { let f = j * W; for (let i = 0; i < W; i++, f++) { const q = ny[f]; if (q > 0) ny[f] = q * fac[f - W]; else if (q < 0) ny[f] = q * fac[f]; } }
-        for (let k = 0; k < bx.length; k += 3) nx[bx[k]] *= fac[bx[k + 1]];
-        for (let k = 0; k < by.length; k += 3) ny[by[k]] *= fac[by[k + 1]];
-        this.update(nx, ny, h2, k1, ex, false);
-      }
+      const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; this.update(nx, ny, h2, k1, ex, dx / dt * 0.999);
       let bo = 0; for (let k = 0; k < bx.length; k += 3) bo += nx[bx[k]] * bx[k + 2]; for (let k = 0; k < by.length; k += 3) bo += ny[by[k]] * by[k + 2]; this.vol.out += bo * dx * dt;
       this.h = h2; this.h2 = h; this.qx = nx; this.qx2 = qx; this.qy = ny; this.qy2 = qy;
       if (this.net) this.netStep(dt);
       this.t += dt; this.dt = dt; this.steps++;
       if (this.steps % this.velEvery === 0) this.velocities();
+      if (this.done) this.flushMax();
     }
-    update(nx, ny, h2, k1, ex, check) {
-      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH; let hm = 0, sum = 0, wet = 0, clip = 0;
+    // new depths from the face flows. A cell that would be drained below zero has its outflows held back to what it holds, and what its neighbours
+    // were to get from it is taken off them again; a neighbour left short by that is treated the same way, until none is. (Only those cells are touched.)
+    update(nx, ny, h2, k1, ex, av) {
+      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH, Q = this.fixQ, st = this.fixS; let hm = 0, sum = 0, wet = 0, clip = 0, nq = 0;
       for (let j = 0; j < H; j++) { let c = j * W, fw = j * W1;
         for (let i = 0; i < W; i++, c++, fw++) {
           if (!act[c]) { h2[c] = 0; continue; }
-          let hn = h[c] + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + ex;
-          if (hn < 0) { if (check && hn < -1e-7) return false; clip -= hn; hn = 0; }
-          h2[c] = hn; sum += hn; if (hn > hm) hm = hn; if (hn > 0.01) wet++; if (hn > mx[c]) mx[c] = hn;
+          const h0 = h[c]; if (h0 > mx[c]) mx[c] = h0;   // (the highest depth so far: the depth this step started from)
+          let hn = h0 + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + ex;
+          if (hn < 0) { if (hn < -1e-7) { h2[c] = hn; st[c] = 1; Q[nq++] = c; continue; } clip -= hn; hn = 0; }
+          h2[c] = hn; sum += hn; if (hn > hm) hm = hn; if (hn > 0.01) wet++;
         } }
-      this.hmax = hm; this.store = sum * this.A; this.wet = wet; this.vol.clip += clip * this.A; return true;
+      for (let k = 0; k < nq; k++) {   // st: 1 waiting here with what it would be left with (not yet counted), 2 held back
+        const c = Q[k]; if (st[c] !== 1) continue; const i = c % W, fw = c + ((c / W) | 0), qw = nx[fw], qe = nx[fw + 1], qs = ny[c], qn = ny[c + W];
+        const o = (qw < 0 ? -qw : 0) + (qe > 0 ? qe : 0) + (qs < 0 ? -qs : 0) + (qn > 0 ? qn : 0), a = h[c] * av, f = o > a ? a / o : 1, g = (1 - f) * k1; let v = h2[c]; st[c] = 2;
+        if (f < 1) for (let s = 0; s < 4; s++) {
+          let d, nb; if (s === 0) { if (!(qw < 0)) continue; d = -qw * g; nx[fw] = qw * f; nb = i > 0 ? c - 1 : -1; } else if (s === 1) { if (!(qe > 0)) continue; d = qe * g; nx[fw + 1] = qe * f; nb = i < W - 1 ? c + 1 : -1; }
+          else if (s === 2) { if (!(qs < 0)) continue; d = -qs * g; ny[c] = qs * f; nb = c - W; } else { if (!(qn > 0)) continue; d = qn * g; ny[c + W] = qn * f; nb = c + W < h2.length ? c + W : -1; }
+          v += d; if (nb < 0 || !act[nb]) continue;
+          const s0 = st[nb], o0 = h2[nb]; let w = o0 - d;
+          if (s0 === 1) { h2[nb] = w; continue; }   // (it is waiting its turn already)
+          if (w < 0) { if (w < -1e-7 && s0 !== 2) { sum -= o0; if (o0 > 0.01) wet--; h2[nb] = w; st[nb] = 1; Q[nq++] = nb; continue; } clip -= w; w = 0; }
+          h2[nb] = w; sum -= o0 - w; if (o0 > 0.01 && !(w > 0.01)) wet--; if (s0 === 0) { st[nb] = 3; Q[nq++] = nb; }
+        }
+        if (v < 0) { clip -= v; v = 0; } h2[c] = v; sum += v; if (v > hm) hm = v; if (v > 0.01) wet++;
+      }
+      for (let k = 0; k < nq; k++) st[Q[k]] = 0;
+      this.hmax = hm; this.store = sum * this.A; this.wet = wet; this.vol.clip += clip * this.A; this.nFix = nq;
     }
+    flushMax() { const h = this.h, mx = this.maxH; for (let c = 0; c < h.length; c++) if (h[c] > mx[c]) mx[c] = h[c]; }   // (the depths as they stand, into the highest so far: for a look at them between steps)
     netStep(dt) {
       const N = this.net, h = this.h, A = this.A, pits = N.pits, pipes = N.pipes, F = this.F, Ku = this.Ku, zb = this.zb; this.pitIn.fill(0);
       for (const i of N.order) {
@@ -646,22 +682,24 @@ function GriddyCoreFactory() {
     let sim = null, running = false, outDt = 60, nextOut = 0, kOut = 0, lastPrev = 0, budget = 28, gap = 0, rate = 0, wall0 = 0, sim0 = 0, token = 0;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const post = (m, tr) => scope.postMessage(m, tr || []);
-    const sendFrame = (store, final) => { const f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final };
-      if (final || (store && kOut % 8 === 0)) { m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
-      post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); lastPrev = now(); };
+    let cost = 0, busy = 0; const sendFrame = (store, final) => { const t00 = now(), f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final, busy };
+      if (final || (store && kOut % 8 === 0)) { sim.flushMax(); m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
+      post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); const t1 = now(); cost = cost ? cost * 0.7 + (t1 - t00) * 0.3 : t1 - t00; lastPrev = t1; };
     const loop = (tk) => {
       if (!running || !sim || tk !== token) return; const t0 = now();
       while (!sim.done && now() - t0 < budget) {
         if (rate > 0 && sim.t - sim0 > (now() - wall0) / 1000 * rate) break;
         for (let i = 0; i < 4 && !sim.done; i++) { sim.step(); if (sim.t >= nextOut && !sim.done) { sendFrame(true, false); nextOut += outDt; } }
       }
+      busy += now() - t0;   // (the time spent working the model out, whatever the pace it is shown at)
       if (sim.done) { sendFrame(true, true); running = false; post({ type: 'done' }); return; }
-      if (now() - lastPrev > 90) sendFrame(false, false);
-      setTimeout(() => loop(tk), gap);
+      if (now() - lastPrev > Math.max(90, cost * 12)) sendFrame(false, false);   // (a look at the run every 90 ms, or less often on a grid so big that making the picture takes a while)
+      if (gap > 0 || !yieldCh) setTimeout(() => loop(tk), gap); else { yieldTk = tk; yieldCh.port2.postMessage(0); }   // (back at once after letting messages in: a timer would idle 4 ms of every 32)
     };
+    let yieldCh = null, yieldTk = 0; try { if (typeof MessageChannel !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') { yieldCh = new MessageChannel(); yieldCh.port1.onmessage = () => loop(yieldTk); } } catch (e) { yieldCh = null; }
     scope.onmessage = e => {
       const m = e.data;
-      if (m.type === 'init') { token++; running = false; try { sim = new Sim(m.cfg); } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0; sendFrame(true, false); post({ type: 'ready' }); }
+      if (m.type === 'init') { token++; running = false; try { sim = new Sim(m.cfg); } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0; sendFrame(true, false); post({ type: 'ready' }); }
       else if (m.type === 'run') { if (sim && !sim.done && !running) { running = true; wall0 = now(); sim0 = sim.t; token++; const tk = token; setTimeout(() => loop(tk), 0); } }
       else if (m.type === 'pause') { running = false; if (sim) sendFrame(false, false); }
       else if (m.type === 'rate') { rate = m.rate || 0; wall0 = now(); if (sim) sim0 = sim.t; }
@@ -694,7 +732,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

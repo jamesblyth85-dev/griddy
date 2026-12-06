@@ -207,9 +207,23 @@ canvas#gl.drag{cursor:grabbing}
 #choices .choice:hover{background:var(--c4)}
 .hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
 .hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
-#vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#vec,#pitFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 #wallBar{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:rgba(20,20,20,.94);border:1px solid #666;border-radius:8px;padding:6px 8px 6px 12px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;max-width:calc(100% - 16px)}
 #wallBar[hidden]{display:none}
+#bldBox{position:absolute;z-index:10;width:268px;max-width:calc(100% - 12px);background:rgba(17,17,17,.97);border:1px solid #5a5a5a;border-radius:8px;padding:9px 11px 11px;font-size:12.5px;color:#ddd;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+#bldBox[hidden]{display:none}
+#bldBox .bbH{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #444}
+#bldBox .bbH b{color:#fff;font-size:13.5px}
+#bldBox .bbX{background:none;border:0;color:#bbb;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+#bldBox .bbR{display:flex;align-items:center;gap:6px;margin-top:7px}
+#bldBox .bbR span{flex:1;min-width:0}
+#bldBox .bbR input{width:74px;flex:none;height:30px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:14px;outline:none;font-variant-numeric:tabular-nums}
+#bldBox .bbR input:focus{border-color:#fff;box-shadow:0 0 0 3px rgba(164,83,44,.45)}
+#bldBox .bbR .btn{flex:none;min-width:30px}
+#bldBox .bbN{color:var(--t2);font-size:11.5px;margin-top:4px;line-height:1.35}
+#bldBox .bbN.warn{color:var(--warn)}
+#bldBox .bbB{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+#bldBox .btn.pri{background:var(--hl);border-color:var(--hl);color:#111}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
 #lsBox{position:absolute;left:12px;right:12px;bottom:64px;height:min(46%,400px);min-height:230px;z-index:10;display:flex;flex-direction:column;background:#1b1b1b;border:1px solid #5a5a5a;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.55);overflow:hidden}
@@ -375,6 +389,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #legendBox .lgBar,#legendBox .lgTicks{width:120px}
   #timeBar .tm{min-width:0;font-size:12px}
   .f input[type=number],.f input[type=text],.f select{font-size:16px;height:36px}
+  #bldBox .bbR input{font-size:16px;height:36px;width:84px}
   #wsStatus{gap:8px;font-size:12px}
   #hero .hBox{padding:16px}
   #hero h1{font-size:20px}
@@ -405,7 +420,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <aside id="wsPanel"><div id="wsPanelHd"><span id="wsPanelT">Surface</span><button class="ib" type="button" id="wsPanelX" title="Close the side panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="wsTabs"></div><div id="wsPanelBd"></div></aside>
     <main id="wsCanvas">
       <canvas id="gl" tabindex="0"></canvas>
-      <svg id="vec" aria-hidden="true"></svg>
+      <svg id="vec" aria-hidden="true"></svg><svg id="pitFx" aria-hidden="true"></svg>
       <div id="labels"></div>
       <svg id="north" viewBox="0 0 44 44" role="button" aria-label="North up"><title>Turn the view so north is up</title><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><g id="northG"><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#111">N</text></g></svg>
       <div id="hudCard" hidden><div class="hT"><span id="hudName">Storm</span><span class="chip idle" id="hudChip">READY</span></div><div class="hS" id="hudTime"></div><div class="hS" id="hudRain"></div><div class="hC"><canvas id="hudChart"></canvas></div></div>
@@ -424,7 +439,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="busy" id="busy" hidden></div>
       <div id="netTip" hidden></div>
       <div id="lsBox" hidden><div id="lsHd"><b id="lsTitle">Long section</b><button class="ib" type="button" id="lsX" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="lsWrap"><canvas id="lsCv"></canvas></div><div id="lsNote"></div></div>
-      <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
+      <div id="bldBox" hidden></div><div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
         <div class="hBox">
@@ -454,7 +469,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 14 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 15 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -642,19 +657,42 @@ function GriddyCoreFactory() {
   // buildings: every cell whose middle is inside an outline is lifted by the building height, so flow has to go round it and the rain that lands on it runs off its edges.
   // list: [{ rings: [[[x, y], …], …] }] (even–odd, so a courtyard stays open); skip: a Set of cells to leave alone (a pit sits there).
   // The ground itself (sg.zb) is left as it is: the lifted levels come back as zs, for the solver only.
+  // list: [{ ring | rings, h (its own height, else the general one), ucr (the clear height of an undercroft: the building stands off the ground, and water passes beneath up to that height) }]
+  // Returns { zs (the bed with the buildings on it), mask (1 solid, 2 undercroft), n, nu (cells of each), nb, id (the building of each cell, -1 none), top (roof level, for pointing at one), uc (clear height by cell, or null) }
   function raiseBuildings(sg, list, h, skip) {
-    const W = sg.W, H = sg.H, dx = sg.dx, zs = new Float32Array(sg.zb), mask = new Uint8Array(W * H); let n = 0, nb = 0;
+    const W = sg.W, H = sg.H, dx = sg.dx, zs = new Float32Array(sg.zb), top = new Float32Array(sg.zb), mask = new Uint8Array(W * H), id = new Int32Array(W * H).fill(-1); let n = 0, nb = 0, nu = 0, uc = null, bi = -1;
     for (const b of list || []) {
+      bi++; const hb = b.h > 0 ? +b.h : h; if (!(hb > 0)) continue; const cl = b.ucr > 0 ? Math.min(+b.ucr, Math.max(0.1, hb - 0.2)) : 0;
       const rings = b.rings || (b.ring ? [b.ring] : []); let y0 = Infinity, y1 = -Infinity, got = 0; for (const r of rings) for (const p of r) { if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
       for (let j = Math.max(0, Math.ceil((y0 - sg.y0) / dx)), j1 = Math.min(H - 1, Math.floor((y1 - sg.y0) / dx)); j <= j1; j++) {
         const y = sg.y0 + j * dx + 1e-7, xs = [];
         for (const r of rings) for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], c = r[k]; if ((a[1] > y) !== (c[1] > y)) xs.push(a[0] + (y - a[1]) / (c[1] - a[1]) * (c[0] - a[0])); }
         xs.sort((a, c) => a - c);
-        for (let s = 0; s + 1 < xs.length; s += 2) for (let i = Math.max(0, Math.ceil((xs[s] - sg.x0) / dx)), i1 = Math.min(W - 1, Math.floor((xs[s + 1] - sg.x0) / dx)); i <= i1; i++) { const k = j * W + i; if (!sg.act[k] || mask[k] || (skip && skip.has(k))) continue; mask[k] = 1; zs[k] = sg.zb[k] + h; n++; got++; }
+        for (let s = 0; s + 1 < xs.length; s += 2) for (let i = Math.max(0, Math.ceil((xs[s] - sg.x0) / dx)), i1 = Math.min(W - 1, Math.floor((xs[s + 1] - sg.x0) / dx)); i <= i1; i++) { const k = j * W + i; if (!sg.act[k] || mask[k]) continue; id[k] = bi; top[k] = sg.zb[k] + hb; got++;
+          if (cl) { mask[k] = 2; if (!uc) uc = new Float32Array(W * H); uc[k] = cl; nu++; } else if (!(skip && skip.has(k))) { mask[k] = 1; zs[k] = sg.zb[k] + hb; n++; } }
       }
       if (got) nb++;
     }
-    return { zs, mask, n, nb };
+    return { zs, mask, n, nu, nb, id, top, uc };
+  }
+  // an undercroft: the opening on every face of a cell under the building reaches no higher than the soffit (the ground there plus the clear height).
+  // Returns { ux, uy }: the soffit level by face (far above everything where there is none), or nulls with no undercroft
+  function underFaces(sg, zb, uc) {
+    if (!uc) return { ux: null, uy: null }; const W = sg.W, H = sg.H, ux = new Float32Array((W + 1) * H).fill(1e30), uy = new Float32Array(W * (H + 1)).fill(1e30);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, cl = uc[k]; if (!(cl > 0)) continue; const s = zb[k] + cl, fx = j * (W + 1) + i;
+      if (s < ux[fx]) ux[fx] = s; if (s < ux[fx + 1]) ux[fx + 1] = s; if (s < uy[k]) uy[k] = s; if (s < uy[k + W]) uy[k + W] = s; }
+    return { ux, uy };
+  }
+  // check dams: a line across a flow path with a level crest, a set height above the lowest ground it crosses. The faces it runs across get that crest level:
+  // water builds up behind it and passes over as over a weir (1.7 H^1.5 a metre), and where the ground stands above the crest the dam does nothing.
+  // dams: [{ pts, h }]. Returns { sx, sy (crest level by face, or null with no dams), per: [{ crest, low, faces }] }
+  function damFaces(sg, dams) {
+    const W = sg.W, H = sg.H, zb = sg.zb, per = []; let sx = null, sy = null;
+    for (const d of dams || []) { const f = wallFaces(sg, [d]), hh = Math.max(0.05, +d.h || 0.5); let low = Infinity;
+      for (const k of f.wx) { const i = k % (W + 1), j = (k / (W + 1)) | 0, z = Math.max(zb[j * W + i - 1], zb[j * W + i]); if (z < low) low = z; } for (const k of f.wy) { const z = Math.max(zb[k - W], zb[k]); if (z < low) low = z; }
+      if (!(low < Infinity)) { per.push({ crest: null, low: null, faces: 0 }); continue; } const crest = low + hh; if (!sx) { sx = new Float32Array((W + 1) * H).fill(-1e30); sy = new Float32Array(W * (H + 1)).fill(-1e30); }
+      for (const k of f.wx) if (crest > sx[k]) sx[k] = crest; for (const k of f.wy) if (crest > sy[k]) sy[k] = crest; per.push({ crest, low, faces: f.wx.length + f.wy.length }); }
+    return { sx, sy, per };
   }
   /* ---------- earthworks: pads as Sandpit makes them (an outline with a level at each corner and a batter slope), and a design surface laid over the ground */
   function earclip(P) {   // a plain outline cut into triangles: [[i, j, k], …]
@@ -948,7 +986,7 @@ function GriddyCoreFactory() {
   function prepNet(net, sg, o) {
     o = o || {}; if (!net || !net.pits.length) return null;
     const idx = new Map(net.pits.map((p, i) => [p.id, i])), nP = net.pits.length, out = new Array(nP).fill(-1), into = net.pits.map(() => []);
-    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, w: q.w || 0, nb: q.nb || 1, xk: q.xk || 1, as: q.as || '', usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name })).filter(q => q.us != null && q.ds != null);
+    const pipes = net.pipes.map((q, k) => ({ k, us: idx.get(q.us), ds: idx.get(q.ds), dia: q.dia, D: q.dia / 1000, w: q.w || 0, nb: q.nb || 1, xk: q.xk || 1, as: q.as || '', usIL: q.usIL, dsIL: q.dsIL, n: q.n || PIPE_N[q.mat] || 0.013, mat: q.mat, id: q.id, name: q.name, hand: !!q.il0 })).filter(q => q.us != null && q.ds != null);
     const use = []; for (const q of pipes) { if (out[q.us] >= 0) continue; out[q.us] = use.length; q.k = use.length; use.push(q); }   // one pipe out of each pit
     use.forEach(q => into[q.ds].push(q.k));
     const pits = net.pits.map((p, i) => {
@@ -988,7 +1026,7 @@ function GriddyCoreFactory() {
     constructor(c) {
       const W = this.W = c.W, H = this.H = c.H, N = this.N = W * H; this.dx = c.dx; this.A = c.dx * c.dx;
       this.act = c.act; this.zb = new Float32Array(N); let nA = 0; for (let k = 0; k < N; k++) { if (c.act[k]) { this.zb[k] = c.zb[k]; nA++; } else this.zb[k] = 1e30; } this.nAct = nA;
-      this.h = new Float32Array(N); this.h2 = new Float32Array(N); this.fac = new Float32Array(N);
+      this.h = new Float32Array(N); this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N);
       this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1));
       this.u = new Float32Array(N); this.v = new Float32Array(N); this.maxH = new Float32Array(N); this.maxV = new Float32Array(N); this.maxDV = new Float32Array(N); this.maxHz = new Uint8Array(N); this.vNow = 0; this.dvNow = 0;
       this.n = c.n > 0 ? c.n : 0.04; this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
@@ -1005,7 +1043,7 @@ function GriddyCoreFactory() {
       for (let j = 0; j <= H; j++) for (let i = 0; i < W; i++) { const s = j > 0 && a[(j - 1) * W + i], n = j < H && a[j * W + i]; if (s && !n) by.push(j * W + i, (j - 1) * W + i, 1); else if (n && !s) by.push(j * W + i, j * W + i, -1); }
       this.bx = Int32Array.from(bx); this.by = Int32Array.from(by);
       // the network
-      this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null;   // cell faces a wall runs across: nothing passes them
+      this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null; this.sx = c.sx || null; this.sy = c.sy || null; this.ux = c.ux || null; this.uy = c.uy || null;   // sx, sy: the crest level of a check dam on a face (far below everything where there is none)   // cell faces a wall runs across: nothing passes them
       this.net = c.net || null;
       if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
         this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
@@ -1021,14 +1059,15 @@ function GriddyCoreFactory() {
       const W = this.W, H = this.H, dx = this.dx, zb = this.zb, h = this.h, act = this.act, W1 = W + 1;
       const n2 = this.n * this.n, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
       let dt = this.alpha * dx / Math.sqrt(G * Math.max(this.hmax, 0.005)); if (dt > this.dtMax) dt = this.dtMax; if (this.t + dt >= this.tEnd) { dt = this.tEnd - this.t; this.done = true; } if (!(dt > 0)) { this.done = true; return; }
-      const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2;
+      const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2, sx = this.sx, sy = this.sy, ux = this.ux, uy = this.uy, cf = fr * Math.sqrt(G), cf2 = cf * cf, cw = Math.min(cf, 1.7), cw2 = cw * cw;   // the most a face passes: critical flow (and over a check dam, the weir rate if that is less), as a multiple of depth^1.5
       // flows across the faces between cells: east–west …
       for (let j = 0; j < H; j++) {
         let f = j * W1 + 1, c = j * W + 1; nx[f - 1] = 0;
         for (let i = 1; i < W; i++, f++, c++) {
           const hl = h[c - 1], hr = h[c]; if (hl <= hmin && hr <= hmin) { nx[f] = 0; continue; }
-          const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr, hf = (el > er ? el : er) - (zl > zr ? zl : zr);
-          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const qm = fr * hf * Math.sqrt(G * hf); nx[f] = q > qm ? qm : q < -qm ? -qm : q; }
+          const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sx !== null && sx[f] > zm) { zm = sx[f]; wr = true; }   // a check dam on this face: water passes only over its crest, as over a weir
+          let hf = (el > er ? el : er) - zm; if (ux !== null && hf > ux[f] - zm) hf = ux[f] - zm;   // under a building with an undercroft the opening stops at the soffit
+          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
           else nx[f] = 0;
         }
         nx[f] = 0;
@@ -1039,8 +1078,9 @@ function GriddyCoreFactory() {
         let f = j * W;
         for (let i = 0; i < W; i++, f++) {
           const hl = h[f - W], hr = h[f]; if (hl <= hmin && hr <= hmin) { ny[f] = 0; continue; }
-          const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr, hf = (el > er ? el : er) - (zl > zr ? zl : zr);
-          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const qm = fr * hf * Math.sqrt(G * hf); ny[f] = q > qm ? qm : q < -qm ? -qm : q; }
+          const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sy !== null && sy[f] > zm) { zm = sy[f]; wr = true; }
+          let hf = (el > er ? el : er) - zm; if (uy !== null && hf > uy[f] - zm) hf = uy[f] - zm;
+          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
           else ny[f] = 0;
         }
       }
@@ -1050,33 +1090,44 @@ function GriddyCoreFactory() {
       for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } nx[bx[k]] = q * bx[k + 2]; }
       for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } ny[by[k]] = q * by[k + 2]; }
       // new depths; if any cell would be drained below zero, hold its outflows back to what it has and work them again
-      const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; let ok = this.update(nx, ny, h2, k1, ex, true);
-      if (!ok) {
-        const fac = this.fac, av = dx / dt * 0.999;
-        for (let j = 0; j < H; j++) { let c = j * W, fw = j * W1; for (let i = 0; i < W; i++, c++, fw++) { if (!act[c]) { fac[c] = 1; continue; } const qw = nx[fw], qe = nx[fw + 1], qs = ny[c], qn = ny[c + W], o = (qw < 0 ? -qw : 0) + (qe > 0 ? qe : 0) + (qs < 0 ? -qs : 0) + (qn > 0 ? qn : 0), a = h[c] * av; fac[c] = o > a ? a / o : 1; } }
-        for (let j = 0; j < H; j++) { let f = j * W1 + 1, c = j * W + 1; for (let i = 1; i < W; i++, f++, c++) { const q = nx[f]; if (q > 0) nx[f] = q * fac[c - 1]; else if (q < 0) nx[f] = q * fac[c]; } }
-        for (let j = 1; j < H; j++) { let f = j * W; for (let i = 0; i < W; i++, f++) { const q = ny[f]; if (q > 0) ny[f] = q * fac[f - W]; else if (q < 0) ny[f] = q * fac[f]; } }
-        for (let k = 0; k < bx.length; k += 3) nx[bx[k]] *= fac[bx[k + 1]];
-        for (let k = 0; k < by.length; k += 3) ny[by[k]] *= fac[by[k + 1]];
-        this.update(nx, ny, h2, k1, ex, false);
-      }
+      const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; this.update(nx, ny, h2, k1, ex, dx / dt * 0.999);
       let bo = 0; for (let k = 0; k < bx.length; k += 3) bo += nx[bx[k]] * bx[k + 2]; for (let k = 0; k < by.length; k += 3) bo += ny[by[k]] * by[k + 2]; this.vol.out += bo * dx * dt;
       this.h = h2; this.h2 = h; this.qx = nx; this.qx2 = qx; this.qy = ny; this.qy2 = qy;
       if (this.net) this.netStep(dt);
       this.t += dt; this.dt = dt; this.steps++;
       if (this.steps % this.velEvery === 0) this.velocities();
+      if (this.done) this.flushMax();
     }
-    update(nx, ny, h2, k1, ex, check) {
-      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH; let hm = 0, sum = 0, wet = 0, clip = 0;
+    // new depths from the face flows. A cell that would be drained below zero has its outflows held back to what it holds, and what its neighbours
+    // were to get from it is taken off them again; a neighbour left short by that is treated the same way, until none is. (Only those cells are touched.)
+    update(nx, ny, h2, k1, ex, av) {
+      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH, Q = this.fixQ, st = this.fixS; let hm = 0, sum = 0, wet = 0, clip = 0, nq = 0;
       for (let j = 0; j < H; j++) { let c = j * W, fw = j * W1;
         for (let i = 0; i < W; i++, c++, fw++) {
           if (!act[c]) { h2[c] = 0; continue; }
-          let hn = h[c] + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + ex;
-          if (hn < 0) { if (check && hn < -1e-7) return false; clip -= hn; hn = 0; }
-          h2[c] = hn; sum += hn; if (hn > hm) hm = hn; if (hn > 0.01) wet++; if (hn > mx[c]) mx[c] = hn;
+          const h0 = h[c]; if (h0 > mx[c]) mx[c] = h0;   // (the highest depth so far: the depth this step started from)
+          let hn = h0 + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + ex;
+          if (hn < 0) { if (hn < -1e-7) { h2[c] = hn; st[c] = 1; Q[nq++] = c; continue; } clip -= hn; hn = 0; }
+          h2[c] = hn; sum += hn; if (hn > hm) hm = hn; if (hn > 0.01) wet++;
         } }
-      this.hmax = hm; this.store = sum * this.A; this.wet = wet; this.vol.clip += clip * this.A; return true;
+      for (let k = 0; k < nq; k++) {   // st: 1 waiting here with what it would be left with (not yet counted), 2 held back
+        const c = Q[k]; if (st[c] !== 1) continue; const i = c % W, fw = c + ((c / W) | 0), qw = nx[fw], qe = nx[fw + 1], qs = ny[c], qn = ny[c + W];
+        const o = (qw < 0 ? -qw : 0) + (qe > 0 ? qe : 0) + (qs < 0 ? -qs : 0) + (qn > 0 ? qn : 0), a = h[c] * av, f = o > a ? a / o : 1, g = (1 - f) * k1; let v = h2[c]; st[c] = 2;
+        if (f < 1) for (let s = 0; s < 4; s++) {
+          let d, nb; if (s === 0) { if (!(qw < 0)) continue; d = -qw * g; nx[fw] = qw * f; nb = i > 0 ? c - 1 : -1; } else if (s === 1) { if (!(qe > 0)) continue; d = qe * g; nx[fw + 1] = qe * f; nb = i < W - 1 ? c + 1 : -1; }
+          else if (s === 2) { if (!(qs < 0)) continue; d = -qs * g; ny[c] = qs * f; nb = c - W; } else { if (!(qn > 0)) continue; d = qn * g; ny[c + W] = qn * f; nb = c + W < h2.length ? c + W : -1; }
+          v += d; if (nb < 0 || !act[nb]) continue;
+          const s0 = st[nb], o0 = h2[nb]; let w = o0 - d;
+          if (s0 === 1) { h2[nb] = w; continue; }   // (it is waiting its turn already)
+          if (w < 0) { if (w < -1e-7 && s0 !== 2) { sum -= o0; if (o0 > 0.01) wet--; h2[nb] = w; st[nb] = 1; Q[nq++] = nb; continue; } clip -= w; w = 0; }
+          h2[nb] = w; sum -= o0 - w; if (o0 > 0.01 && !(w > 0.01)) wet--; if (s0 === 0) { st[nb] = 3; Q[nq++] = nb; }
+        }
+        if (v < 0) { clip -= v; v = 0; } h2[c] = v; sum += v; if (v > hm) hm = v; if (v > 0.01) wet++;
+      }
+      for (let k = 0; k < nq; k++) st[Q[k]] = 0;
+      this.hmax = hm; this.store = sum * this.A; this.wet = wet; this.vol.clip += clip * this.A; this.nFix = nq;
     }
+    flushMax() { const h = this.h, mx = this.maxH; for (let c = 0; c < h.length; c++) if (h[c] > mx[c]) mx[c] = h[c]; }   // (the depths as they stand, into the highest so far: for a look at them between steps)
     netStep(dt) {
       const N = this.net, h = this.h, A = this.A, pits = N.pits, pipes = N.pipes, F = this.F, Ku = this.Ku, zb = this.zb; this.pitIn.fill(0);
       for (const i of N.order) {
@@ -1131,22 +1182,24 @@ function GriddyCoreFactory() {
     let sim = null, running = false, outDt = 60, nextOut = 0, kOut = 0, lastPrev = 0, budget = 28, gap = 0, rate = 0, wall0 = 0, sim0 = 0, token = 0;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const post = (m, tr) => scope.postMessage(m, tr || []);
-    const sendFrame = (store, final) => { const f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final };
-      if (final || (store && kOut % 8 === 0)) { m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
-      post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); lastPrev = now(); };
+    let cost = 0, busy = 0; const sendFrame = (store, final) => { const t00 = now(), f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final, busy };
+      if (final || (store && kOut % 8 === 0)) { sim.flushMax(); m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
+      post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); const t1 = now(); cost = cost ? cost * 0.7 + (t1 - t00) * 0.3 : t1 - t00; lastPrev = t1; };
     const loop = (tk) => {
       if (!running || !sim || tk !== token) return; const t0 = now();
       while (!sim.done && now() - t0 < budget) {
         if (rate > 0 && sim.t - sim0 > (now() - wall0) / 1000 * rate) break;
         for (let i = 0; i < 4 && !sim.done; i++) { sim.step(); if (sim.t >= nextOut && !sim.done) { sendFrame(true, false); nextOut += outDt; } }
       }
+      busy += now() - t0;   // (the time spent working the model out, whatever the pace it is shown at)
       if (sim.done) { sendFrame(true, true); running = false; post({ type: 'done' }); return; }
-      if (now() - lastPrev > 90) sendFrame(false, false);
-      setTimeout(() => loop(tk), gap);
+      if (now() - lastPrev > Math.max(90, cost * 12)) sendFrame(false, false);   // (a look at the run every 90 ms, or less often on a grid so big that making the picture takes a while)
+      if (gap > 0 || !yieldCh) setTimeout(() => loop(tk), gap); else { yieldTk = tk; yieldCh.port2.postMessage(0); }   // (back at once after letting messages in: a timer would idle 4 ms of every 32)
     };
+    let yieldCh = null, yieldTk = 0; try { if (typeof MessageChannel !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') { yieldCh = new MessageChannel(); yieldCh.port1.onmessage = () => loop(yieldTk); } } catch (e) { yieldCh = null; }
     scope.onmessage = e => {
       const m = e.data;
-      if (m.type === 'init') { token++; running = false; try { sim = new Sim(m.cfg); } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0; sendFrame(true, false); post({ type: 'ready' }); }
+      if (m.type === 'init') { token++; running = false; try { sim = new Sim(m.cfg); } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0; sendFrame(true, false); post({ type: 'ready' }); }
       else if (m.type === 'run') { if (sim && !sim.done && !running) { running = true; wall0 = now(); sim0 = sim.t; token++; const tk = token; setTimeout(() => loop(tk), 0); } }
       else if (m.type === 'pause') { running = false; if (sim) sendFrame(false, false); }
       else if (m.type === 'rate') { rate = m.rate || 0; wall0 = now(); if (sim) sim0 = sim.t; }
@@ -1179,7 +1232,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
@@ -1219,13 +1272,16 @@ function GriddyView(canvas, Core) {
   /* ---------- shaders */
   const prog = (vs, fs) => { const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float;\n' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; return { p, u: n => (n in U ? U[n] : (U[n] = gl.getUniformLocation(p, n))) }; };
-  const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV;
-    void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
-    `in vec3 vN; in float vZ; in vec2 vUV; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
+  const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; layout(location=2) in vec2 aPad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV; out vec2 vPad; out vec2 vXY;
+    void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vPad = aPad; vXY = aPos.xy; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
+    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
     void main(){ vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
+      if (vPad.x > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
+        float bt = step(0.5, vPad.y), s0 = (bt > 0.5 ? vXY.x - vXY.y : vXY.x + vXY.y) / 1.2, w0 = max(fwidth(s0), 1e-6), k = exp2(ceil(log2(max(w0 / 0.14, 1.0)))), s = s0 / k, w = w0 / k, ln = 1.0 - smoothstep(0.1, 0.1 + w * 1.3, abs(fract(s) - 0.5));   /* (lines 1.2 m apart, or twice, four times… that where they would be closer than about seven pixels) */
+        c = mix(mix(vec3(0.78, 0.63, 0.44), vec3(0.66, 0.52, 0.36), bt), vec3(0.43, 0.30, 0.18), ln * 0.8) * (0.52 + 0.62 * d); }
       if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, l1 = lv * (1.0 - smoothstep(0.0, 1.1 + 0.6 * ae, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7 + 0.7 * ae, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
         float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0, 0.98, 0.9) : vec3(0.1), max(l1 * (0.3 + 0.32 * ae) * dense, l5 * (0.55 + 0.37 * ae) * dense5) * uCon); }   /* (on the aerial the lines are wider and stronger, or they are lost in the picture) */
       o = vec4(c, 1.0); }`);
@@ -1240,9 +1296,11 @@ function GriddyView(canvas, Core) {
       vec3 V = normalize(uEye - vW); float spec = pow(max(dot(reflect(-uL, n), V), 0.0), 70.0) * 0.4, fres = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.22;
       col = col * (0.84 + 0.16 * max(dot(n, uL), 0.0)) + vec3(spec) + fres * vec3(0.62, 0.76, 0.9);
       o = vec4(col, a * uAlpha); }`);
-  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0; out vec3 vN; out vec4 vC;
-    void main(){ vN = aNor; vC = aCol; gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
-    `in vec3 vN; in vec4 vC; uniform vec3 uL; uniform float uAlpha; out vec4 o; void main(){ o = vec4(vC.rgb * (0.5 + 0.6 * max(dot(normalize(vN), uL), 0.0)), vC.a * uAlpha); }`);
+  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out vec4 vC; out vec2 vUV;
+    void main(){ vN = aNor; vC = aCol; vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
+    `in vec3 vN; in vec4 vC; in vec2 vUV; uniform vec3 uL; uniform float uAlpha; uniform int uAer; uniform sampler2D uTex; out vec4 o;
+    void main(){ float d = max(dot(normalize(vN), uL), 0.0); vec3 c = vC.rgb * (0.5 + 0.6 * d); if (uAer == 1 && vN.z > 1.5) c = texture(uTex, vUV).rgb * (0.74 + 0.4 * d);   /* (a roof, marked by a normal of length two, wears the aerial photograph) */
+      o = vec4(c, vC.a * uAlpha); }`);
   const pLine = prog(`layout(location=0) in vec4 aPos; uniform mat4 uMVP; uniform float uPt; out float vA; void main(){ vA = aPos.w; gl_Position = uMVP * vec4(aPos.xyz, 1.0); gl_PointSize = uPt; }`,
     `in float vA; uniform vec4 uCol; out vec4 o; void main(){ o = vec4(uCol.rgb, uCol.a * vA); }`);
 
@@ -1270,6 +1328,7 @@ function GriddyView(canvas, Core) {
     for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; if (act[a] && act[b] && act[c] && act[d]) { idx[m++] = a; idx[m++] = b; idx[m++] = d; idx[m++] = a; idx[m++] = d; idx[m++] = c; } }
     const T = V.terr = { n: m, pos: buf(pos), grad: buf(grad), vao: gl.createVertexArray() }; gl.bindVertexArray(T.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, T.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, T.grad); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+    if (sg.pad) { const pd = new Float32Array(N * 2); for (let k = 0; k < N; k++) { const mk = sg.pad[k]; if (mk) { pd[k * 2] = 1; if (mk === 2) pd[k * 2 + 1] = 1; } } T.col = buf(pd); gl.bindBuffer(gl.ARRAY_BUFFER, T.col); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); }   // (where the earthworks are)
     T.idx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, T.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, m), gl.STATIC_DRAW);
     const Wt = V.water = { n: m, hsArr: new Float32Array(N * 2), vao: gl.createVertexArray() }; Wt.hs = buf(Wt.hsArr, gl.DYNAMIC_DRAW); gl.bindVertexArray(Wt.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, T.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, Wt.hs); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
@@ -1287,7 +1346,7 @@ function GriddyView(canvas, Core) {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24); gl.bindVertexArray(null); return o; }
 
   /* ---------- buildings and walls as solids: what stands on the ground and turns the flow */
-  const C_BW = hex('#aaa59b'), C_BR = hex('#d8d4cb'), C_WALL = hex('#a4482b'), C_WTOP = hex('#cf7a58');
+  const C_BW = hex('#aaa59b'), C_BR = hex('#d8d4cb'), C_WALL = hex('#a4482b'), C_WTOP = hex('#cf7a58'), C_DAM = hex('#4d5357'), C_DTOP = hex('#ffd24a'), C_EDGE = hex('#f4f1ea');
   function triangulate(R) {   // a plain outline (no holes) cut into triangles: indices into R
     const n = R.length, T = [], Q = []; if (n < 3) return T; let A = 0; for (let i = 0, j = n - 1; i < n; j = i++) A += R[j][0] * R[i][1] - R[i][0] * R[j][1];
     for (let i = 0; i < n; i++) Q.push(A > 0 ? i : n - 1 - i);
@@ -1304,15 +1363,16 @@ function GriddyView(canvas, Core) {
   // o: { blds: [{ ring: [[E, N], …], z0, z1 }], walls: [{ pts: [[E, N, z], …] }], wallH } in map coordinates and real levels
   function setSolids(o) {
     free(V.solids); V.solids = null; V.dirty = true; const sg = V.sg; if (!sg || !o) return;
-    const F = [], lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), v = (x, y, z, n, c) => F.push(x, y, z, n[0], n[1], n[2], c[0], c[1], c[2], 1), UP = [0, 0, 1];
+    const F = [], lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), v = (x, y, z, n, c) => F.push(x, y, z, n[0], n[1], n[2], c[0], c[1], c[2], 1), UP = [0, 0, 1], ROOF = [0, 0, 2];
     const face = (p, q, z0p, z1p, z0q, z1q, n, c) => { v(p[0], p[1], z0p, n, c); v(q[0], q[1], z0q, n, c); v(q[0], q[1], z1q, n, c); v(p[0], p[1], z0p, n, c); v(q[0], q[1], z1q, n, c); v(p[0], p[1], z1p, n, c); };
     for (const b of o.blds || []) { const R = b.ring.map(p => [lx(p[0]), ly(p[1])]); if (R.length > 3 && Math.abs(R[0][0] - R[R.length - 1][0]) < 1e-6 && Math.abs(R[0][1] - R[R.length - 1][1]) < 1e-6) R.pop(); if (R.length < 3) continue;
       let A = 0; for (let i = 0, j = R.length - 1; i < R.length; j = i++) A += R[j][0] * R[i][1] - R[i][0] * R[j][1]; const sgn = A > 0 ? 1 : -1;
       for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], nx = (q[1] - p[1]) * sgn, ny = -(q[0] - p[0]) * sgn, l = Math.hypot(nx, ny) || 1; face(p, q, b.z0, b.z1, b.z0, b.z1, [nx / l, ny / l, 0], C_BW); }
-      const T = triangulate(R); for (let i = 0; i < T.length; i++) v(R[T[i]][0], R[T[i]][1], b.z1, UP, C_BR); }
-    const wh = o.wallH || 1.8, th = Math.max(0.12, Math.min(0.3, sg.dx * 0.12));
-    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], ox = n[0] * th, oy = n[1] * th;
-      const p1 = [p[0] + ox, p[1] + oy], q1 = [q[0] + ox, q[1] + oy], p2 = [p[0] - ox, p[1] - oy], q2 = [q[0] - ox, q[1] - oy], za = a[2] - 0.3, zb = b[2] - 0.3, ta = a[2] + wh, tb = b[2] + wh;
+      const T = triangulate(R), up = b.plain ? UP : ROOF; for (let i = 0; i < T.length; i++) v(R[T[i]][0], R[T[i]][1], b.z1, up, C_BR);
+      const et = Math.max(0.16, Math.min(0.5, sg.dx * 0.12)), ze = b.z1 + 0.03; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey); if (!(l > 1e-6)) continue; const ox = -ey / l * et * sgn, oy = ex / l * et * sgn, a = [p[0] + ox, p[1] + oy], c = [q[0] + ox, q[1] + oy]; v(p[0], p[1], ze, UP, C_EDGE); v(q[0], q[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(p[0], p[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(a[0], a[1], ze, UP, C_EDGE); } }
+    const wh = o.wallH || 1.8, th = Math.max(0.12, Math.min(0.3, sg.dx * 0.12)), C_W0 = C_WALL, C_W1 = C_WTOP;
+    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], tw = w.top != null ? Math.max(0.3, Math.min(0.9, sg.dx * 0.3)) : th, ox = n[0] * tw, oy = n[1] * tw;
+      const p1 = [p[0] + ox, p[1] + oy], q1 = [q[0] + ox, q[1] + oy], p2 = [p[0] - ox, p[1] - oy], q2 = [q[0] - ox, q[1] - oy], za = a[2] - 0.3, zb = b[2] - 0.3, ta = w.top != null ? w.top : a[2] + wh, tb = w.top != null ? w.top : b[2] + wh, C_WALL = w.top != null ? C_DAM : C_W0, C_WTOP = w.top != null ? C_DTOP : C_W1; if (ta < za && tb < zb) continue;
       face(p1, q1, za, ta, zb, tb, n, C_WALL); face(p2, q2, za, ta, zb, tb, m, C_WALL);
       v(p1[0], p1[1], ta, UP, C_WTOP); v(q1[0], q1[1], tb, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p1[0], p1[1], ta, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p2[0], p2[1], ta, UP, C_WTOP);
       if (i === 0) face(p1, p2, za, ta, za, ta, [-dx / l, -dy / l, 0], C_WALL); if (i === w.pts.length - 2) face(q1, q2, zb, tb, zb, tb, [dx / l, dy / l, 0], C_WALL); }
@@ -1414,6 +1474,12 @@ function GriddyView(canvas, Core) {
     for (let s = 0; s <= n; s++) { const t = s / n, x = a[0] + d[0] * t, y = a[1] + d[1] * t, z = a[2] + d[2] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H) continue; const k = j * W + i; if (!sg.act[k]) continue; if (z <= wz(sg.zb[k] + (V.D && V.opt.water ? V.D.h[k] : 0))) return k; }
     return -1;
   }
+  function pickTop(cx, cy, top) {
+    const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return -1; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), n = Math.min(8000, Math.ceil(len / (sg.dx * 0.4))), W = sg.W, H = sg.H;
+    for (let s = 0; s <= n; s++) { const t = s / n, x = a[0] + d[0] * t, y = a[1] + d[1] * t, z = a[2] + d[2] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H) continue; const k = j * W + i; if (!sg.act[k]) continue; if (z <= wz(top[k])) return k; }
+    return -1;
+  }
   // the ground point under the pointer, in scene metres [x, y] (or null off the surface): for drawing on the map
   // where a ray through the screen point meets the level plane through the middle of the ground: for a point that is not over the surface
   function pickPlane(cx, cy) { const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return null; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1), dz = b[2] - a[2]; if (Math.abs(dz) < 1e-9) return null; const t = (wz((sg.zmin + sg.zmax) / 2) - a[2]) / dz; return t > 0 && isFinite(t) ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : null; }
@@ -1445,7 +1511,7 @@ function GriddyView(canvas, Core) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, LUT.tint); gl.uniform1i(pTerr.u('uLut'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V.aerial || LUT.tint); gl.uniform1i(pTerr.u('uTex'), 1);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindVertexArray(V.terr.vao); gl.drawElements(gl.TRIANGLES, V.terr.n, gl.UNSIGNED_INT, 0); gl.disable(gl.POLYGON_OFFSET_FILL);
     common(pFlat); gl.uniform1f(pFlat.u('uAlpha'), 1); if (V.skirt && V.skirt.n) { gl.bindVertexArray(V.skirt.vao); gl.drawArrays(gl.TRIANGLES, 0, V.skirt.n); }
-    if (V.solids && V.solids.n && o.solids !== false) { gl.bindVertexArray(V.solids.vao); gl.drawArrays(gl.TRIANGLES, 0, V.solids.n); }
+    if (V.solids && V.solids.n && o.solids !== false) { if (mode === 1) { gl.uniform1i(pFlat.u('uAer'), 1); gl.uniform4f(pFlat.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5); gl.uniform1i(pFlat.u('uTex'), 1); } gl.bindVertexArray(V.solids.vao); gl.drawArrays(gl.TRIANGLES, 0, V.solids.n); if (mode === 1) gl.uniform1i(pFlat.u('uAer'), 0); }
     // pits and pipes: solid where they show, ghosted where the ground hides them
     if (V.net && o.net) { gl.bindVertexArray(V.net.vao); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthFunc(gl.GREATER); gl.depthMask(false); gl.uniform1f(pFlat.u('uAlpha'), 0.5); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); }
     // water
@@ -1459,7 +1525,7 @@ function GriddyView(canvas, Core) {
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickTop, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }
 
 /* Griddy heat maps: 2D plan maps of depth, velocity or depth × velocity in hard-edged colour bands, at the critical times of a storm,
@@ -1569,7 +1635,7 @@ function GriddyMaps() {
     else     { let y = ay + 14 * u; ctx.fillStyle = '#111'; font(14.5, 700); ctx.fillText(Q.name.toUpperCase() + ' (' + Q.unit + ')', lx, y); y += 12 * u; const sw = 26 * u, shh = Math.min(24 * u, (ah * 0.52) / (cols.length + 1));
       for (let i = cols.length - 1; i >= 0; i--) { ctx.fillStyle = css(cols[i]); ctx.fillRect(lx, y, sw, shh); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.8 * u; ctx.strokeRect(lx, y, sw, shh); ctx.fillStyle = '#111'; font(14, 400); ctx.fillText(i === cols.length - 1 ? 'over ' + fB(D.edges[i]) : fB(D.edges[i]) + ' – ' + fB(D.edges[i + 1]), lx + sw + 8 * u, y + shh / 2 + 4.5 * u); y += shh; }
       ctx.fillStyle = '#e9e9e9'; ctx.fillRect(lx, y, sw, shh); ctx.strokeStyle = '#000'; ctx.strokeRect(lx, y, sw, shh); ctx.fillStyle = '#111'; font(14, 400); ctx.fillText('under ' + fB(D.edges[0]), lx + sw + 8 * u, y + shh / 2 + 4.5 * u); y += shh + 16 * u;
-      font(12, 400); ctx.fillStyle = '#444'; const notes = [D.q === 'depth' ? 'Ground shows where the water is shallower than the first band.' : 'Mapped where the water is at least ' + MIN_D * 1000 + ' mm deep.']; if (D.cint) notes.push('Ground contours at ' + D.cint + ' m.'); if (D.net) notes.push('Pits and pipes in black.'); if (D.bld && D.bld.length) notes.push('Buildings in grey.'); if (D.walls && D.walls.length) notes.push('Walls in red.');
+      font(12, 400); ctx.fillStyle = '#444'; const notes = [D.q === 'depth' ? 'Ground shows where the water is shallower than the first band.' : 'Mapped where the water is at least ' + MIN_D * 1000 + ' mm deep.']; if (D.cint) notes.push('Ground contours at ' + D.cint + ' m.'); if (D.net) notes.push('Pits and pipes in black.'); if (D.bld && D.bld.length) notes.push('Buildings in grey.'); if (D.walls && D.walls.length) notes.push('Walls in red.'); if (D.dams && D.dams.length) notes.push('Check dams in green.');
       for (const t of notes) { const words = t.split(' '); let line = ''; for (const w of words) { if (ctx.measureText(line + ' ' + w).width > LW && line) { ctx.fillText(line, lx, y); y += 14.5 * u; line = w; } else line = line ? line + ' ' + w : w; } ctx.fillText(line, lx, y); y += 17 * u; }
       D._legendEnd = y; }
     if (!n) { ctx.fillStyle = '#333'; font(17, 400); ctx.textAlign = 'center'; ctx.fillText(D.empty || 'Run this storm to draw its heat maps.', ax + aw / 2, ay + ah / 2); ctx.textAlign = 'left'; return rects; }
@@ -1586,9 +1652,10 @@ function GriddyMaps() {
       ctx.textAlign = 'right'; ctx.fillText(mxT, mx + mw, one ? y1 : y2); ctx.textAlign = 'left';
       if (one && ctx.measureText(lab).width < mw - tw - mxW - 22 * u) ctx.fillText(lab, mx + tw + 10 * u, y1); else ctx.fillText(fit(lab, one ? mw : mw - mxW - 8 * u), mx, y2);
       tc.putImageData(renderMap(p.sg || sg, p.F, p.edges || D.edges, p.cols || cols, mw, mh, { shade: D.shade, cint: D.shade ? D.cint : 0, lw: lwp, mask: p.mask, div: p.div, none: p.none }), 0, 0); ctx.drawImage(tmp, mx, my);
-      if ((D.bld && D.bld.length) || (D.walls && D.walls.length)) {   // what stands on the ground: buildings as grey blocks, walls as heavy lines
+      if ((D.bld && D.bld.length) || (D.walls && D.walls.length) || (D.dams && D.dams.length)) {   // what stands on the ground: buildings as grey blocks, walls as heavy lines
         const X = E => mx + (E - x0w) / wid * mw, Y = Nn => my + (1 - (Nn - y0w) / hei) * mh; ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-        if (D.bld && D.bld.length) { ctx.beginPath(); for (const bl of D.bld) for (const r of bl.rings || [bl.ring]) { r.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.closePath(); } ctx.fillStyle = '#cfccc6'; ctx.fill('evenodd'); ctx.strokeStyle = '#4a4a4a'; ctx.lineWidth = 0.9 * u; ctx.stroke(); }
+        if (D.bld && D.bld.length) for (const und of [false, true]) { ctx.beginPath(); let any = false; for (const bl of D.bld) { if ((bl.ucr > 0) !== und) continue; any = true; for (const r of bl.rings || [bl.ring]) { r.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.closePath(); } } if (!any) continue; ctx.strokeStyle = '#4a4a4a'; if (und) { ctx.setLineDash([5 * u, 3 * u]); ctx.lineWidth = 1.5 * u; ctx.stroke(); ctx.setLineDash([]); } else { ctx.fillStyle = '#cfccc6'; ctx.fill('evenodd'); ctx.lineWidth = 0.9 * u; ctx.stroke(); } }
+        for (const w of D.dams || []) for (const pass of [0, 1]) { ctx.strokeStyle = pass ? '#1f6f4a' : '#fff'; ctx.lineWidth = (pass ? 2.2 : 4.2) * u * (D.single ? 1.3 : 1); ctx.beginPath(); w.pts.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.stroke(); }
         for (const w of D.walls || []) for (const pass of [0, 1]) { ctx.strokeStyle = pass ? '#8c2f14' : '#fff'; ctx.lineWidth = (pass ? 2.4 : 4.4) * u * (D.single ? 1.3 : 1); ctx.beginPath(); w.pts.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.stroke(); }
         ctx.restore(); }
       if (D.pads && D.pads.length) { const X = E => mx + (E - x0w) / wid * mw, Y = Nn => my + (1 - (Nn - y0w) / hei) * mh; ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.lineJoin = 'round';   // the earthworks: a dashed outline
@@ -2119,7 +2186,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 14;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 15;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2140,7 +2207,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     src: null, srcName: '', surfaces: [], sg: null, cell: 'auto', exAuto: true, ex: 1, epsg: null, zone: 56, datum: '20',
     net: null, netName: '', netPrep: null, netUse: true, netInfo: null, netBusy: false, netMsg: '',
     bld: null, bldOn: true, bldH: 3, bldBusy: false, bldMsg: '', walls: [],
-    pads: [], padsOn: true, padBat: 2, padSeq: 1, dsurf: null,
+    pads: [], padsOn: true, padBat: 2, padSeq: 1, dsurf: null, dams: [], damH: 0.5, perf: null,
     ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '', hub: null, hubSel: '', hubErr: null, loc: null, siteFrom: 'dem',
     events: [], cur: 0,
     site: null,
@@ -2187,23 +2254,25 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
   function startRun(e, fast, pre) {   // pre: the 'before' run of a before and after, on the existing ground without the earthworks
     if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return;
-    stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor(72e6 / (6 * N)), 30, 240), outDt = niceStep(tEnd / maxF);
-    let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < 330e6) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
+    stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor((phone.matches ? 72e6 : 300e6) / (6 * N)), 24, 240), outDt = niceStep(tEnd / maxF);
+    let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < (phone.matches ? 330e6 : 620e6)) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
     e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now(), pre: !!pre };
-    const sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
-    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, blockage: M.blockage, ku: M.ku };
+    const slow = S.perf ? S.perf.wall * Math.pow(S.perf.dx / sg.dx, 3) * (tEnd / S.perf.tEnd) > 90 : N > 300000, sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
+    const uf = sg0 && sg.uc ? Core.underFaces(sg, sg.z0, sg.uc) : sg;
+    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, sx: pre ? null : sg.sx, sy: pre ? null : sg.sy, ux: uf.ux, uy: uf.uy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, blockage: M.blockage, ku: M.ku };
     RUN.ev = e; RUN.state = 'running'; RUN.eng = spawnEngine(onEngine); RUN.last = { type: 'init', cfg, outDt, budget: RUN.eng.shim ? 20 : 28, gap: RUN.eng.shim ? 1 : 0, rate: fast ? 0 : tEnd / S.playSecs };
     RUN.eng.post(RUN.last); RUN.eng.post({ type: 'run' });
-    if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus((pre ? 'Before: simulating ' : RUN.impact ? 'After: simulating ' : 'Simulating ') + e.name + ', ' + e.sub + (pre ? ' on the existing ground, ' : RUN.impact ? ' with the earthworks, ' : ' on ') + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…'); uiAll();
+    if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus((pre ? 'Before: simulating ' : RUN.impact ? 'After: simulating ' : 'Simulating ') + e.name + ', ' + e.sub + (pre ? ' without ' + worksName() + ', ' : RUN.impact ? ' with ' + worksName() + ', ' : ' on ') + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…' + (slow ? ' At this cell size it takes a while. The run is kept as it goes: when it is done, Replay plays it at normal speed.' : '')); uiAll();
   }
   function onEngine(m, E) {
     if (E !== RUN.eng) return; const e = RUN.ev; if (!e || !e.res) return; const r = e.res;
-    if (m.type === 'frame') { const f = { t: m.t, h: m.h, u: m.u, v: m.v, stats: m.stats, net: m.net }; r.live = f; r.t = m.t; r.stats = m.stats; if (m.k >= 0) r.frames.push(f); if (m.maxH) { r.maxH = m.maxH; r.maxV = m.maxV; r.maxDV = m.maxDV; r.maxHz = m.maxHz; r.peaks = m.peaks; r.rng = null; } if (HM.on && e === cur() && m.k >= 0 && m.k % 12 === 0) HM.dirty = true; if (e === cur() && (DISP.live || O.max)) DISP.dirty = true; uiRun(); if (S.pane === 'results' && e === cur() && m.k >= 0 && performance.now() - lastRes > 1200 && $('wsPanelBd').scrollTop < 40) { lastRes = performance.now(); uiPane(); } }
+    if (m.type === 'frame') { const f = { t: m.t, h: m.h, u: m.u, v: m.v, stats: m.stats, net: m.net }; r.live = f; r.t = m.t; r.stats = m.stats; if (m.busy > 0) r.busy = m.busy / 1000; if (m.k >= 0) r.frames.push(f); if (m.maxH) { r.maxH = m.maxH; r.maxV = m.maxV; r.maxDV = m.maxDV; r.maxHz = m.maxHz; r.peaks = m.peaks; r.rng = null; } if (HM.on && e === cur() && m.k >= 0 && m.k % 12 === 0) HM.dirty = true; if (e === cur() && (DISP.live || O.max)) DISP.dirty = true; uiRun(); if (S.pane === 'results' && e === cur() && m.k >= 0 && performance.now() - lastRes > 1200 && $('wsPanelBd').scrollTop < 40) { lastRes = performance.now(); uiPane(); } }
     else if (m.type === 'done') { r.status = 'done'; r.live = null; r.wall = (performance.now() - r.wall) / 1000; RUN.eng.kill(); RUN.eng = null; RUN.ev = null; RUN.state = 'idle';
+      S.perf = { dx: S.sg.dx, wall: r.busy > 0 ? r.busy : r.wall, tEnd: r.tEnd };
       if (r.pre) { e.base = { maxH: r.maxH, maxV: r.maxV, maxDV: r.maxDV, maxHz: r.maxHz, stats: r.stats, bed: RUN.bed, wall: r.wall }; e.res = null; RUN.impact = true; startRun(e, true, false); uiAll(); return; }   // the 'before' is kept, and the 'after' starts
       if (RUN.impact) { RUN.impact = false; const I = impactStats(e); if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; } HM.cmp = true; HM.single = -1; HM.dirty = true;
-        setStatus('Before and after are both done. ' + (I ? (I.maxUp >= 0.01 ? 'Off the earthworks the water level rises by up to ' + fN(I.maxUp, 2) + ' m (' + haNum(I.a10) + ' rises 10 mm or more)' : 'Off the earthworks the water level rises nowhere by 10 mm') + (I.maxDown <= -0.01 ? ' and falls by up to ' + fN(-I.maxDown, 2) + ' m' : '') + '. ' : '') + 'See the before and after maps, or save the report, under Earthworks.'); uiAll(); return; }
-      const s = r.stats; setStatus(e.name + ', ' + e.sub + ': done in ' + fN(r.wall, 1) + ' s (' + fN(s.steps, 0) + ' steps). Peak depth ' + fN(peakOf(r.maxH), 2) + ' m; volume balance within ' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%.');
+        setStatus('Before and after are both done. ' + (I ? (I.maxUp >= 0.01 ? (S.sg.pad ? 'Off the earthworks the' : 'The') + ' water level rises by up to ' + fN(I.maxUp, 2) + ' m (' + haNum(I.a10) + ' rises 10 mm or more)' : 'The water level rises nowhere by 10 mm' + (S.sg.pad ? ' off the earthworks' : '')) + (I.maxDown <= -0.01 ? ' and falls by up to ' + fN(-I.maxDown, 2) + ' m' : '') + '. ' : '') + 'See the before and after maps, or save the report, under Earthworks.'); uiAll(); return; }
+      const s = r.stats; setStatus(e.name + ', ' + e.sub + ': done in ' + (r.wall < 120 ? fN(r.wall, 1) + ' s' : fN(r.wall / 60, 1) + ' min') + ' (' + fN(s.steps, 0) + ' steps). Peak depth ' + fN(peakOf(r.maxH), 2) + ' m; volume balance within ' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%.' + (r.wall > 40 ? ' The run is kept: Replay plays it back at normal speed.' : ''));
       if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; }
       const nx = RUN.queue.shift(); if (nx) startRun(nx, true); uiAll(); }
     else if (m.type === 'error') { setStatus('The simulation stopped: ' + m.msg, 'err'); stopRun(true); uiAll(); }
@@ -2215,7 +2284,9 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function resumeRun() { if (RUN.state === 'paused' && RUN.eng) { RUN.eng.post({ type: 'run' }); RUN.state = 'running'; RUN.ev.res.status = 'running'; if (RUN.ev === cur()) DISP.live = true; uiAll(); } }
   // (keepBase: only the earthworks changed, so a 'before' that was run still stands)
   function clearResults(why, keepBase) { RUN.queue = []; RUN.impact = false; stopRun(true); let had = false; for (const e of S.events) { if (e.res) had = true; e.res = null; if (!keepBase) e.base = null; } DISP.live = true; DISP.pos = 0; DISP.playing = false; DISP.dirty = true; if (had && why) setStatus(why + ': the results were cleared. Run the storm again.', 'warn'); }
-  function runClick() { const e = cur(); if (!e) return; if (RUN.ev === e && RUN.state === 'running') return pauseRun(); if (RUN.ev === e && RUN.state === 'paused') return resumeRun(); RUN.queue = []; startRun(e, false); }
+  function runClick() { const e = cur(); if (!e) return; if (RUN.ev === e && RUN.state === 'running') return pauseRun(); if (RUN.ev === e && RUN.state === 'paused') return resumeRun(); if (e.res && e.res.status === 'done' && e.res.frames.length > 1) return replay(); RUN.queue = []; startRun(e, false); }
+  // a storm that has been simulated does not need simulating again: its frames are kept, and play back at the speed chosen (Reset clears them, to simulate afresh)
+  function replay() { const e = cur(), r = e && e.res; if (!r || r.frames.length < 2) return; DISP.pos = 0; DISP.live = false; DISP.playing = true; if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; setStatus('Replaying the kept run of ' + e.name + ', ' + e.sub.split(' · ')[0] + ' (' + r.frames.length + ' frames' + (r.trimmed ? ': only the end of it is still held' : '') + '). Reset clears it, to simulate afresh.'); uiRun(); }
   function runAll() { if (!S.sg) return setStatus('Import a surface first.', 'warn'); const todo = S.events.filter(e => !(e.res && e.res.status === 'done') && e !== RUN.ev); if (!todo.length) return setStatus('Every storm event already has results.'); if (RUN.ev) RUN.queue = todo; else { RUN.queue = todo.slice(1); S.cur = S.events.indexOf(todo[0]); startRun(todo[0], true); } uiAll(); }
 
   /* ================================================================ what is on show: the frame for the current time, as depths and colours */
@@ -2244,15 +2315,17 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function setSurface(g, name, keepNet) {
     if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && (S.netInfo || !netFits(S.net, g))) { S.net = null; S.netName = ''; S.netInfo = null; }
-    if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
+    if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; S.dams = []; bldMenuClose(); beStop(); bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
   const netFits = (net, g) => net.pits.some(p => p.x >= g.x0 - g.cx && p.x <= g.x0 + g.W * g.cx && p.y >= g.y0 - g.cy && p.y <= g.y0 + g.H * g.cy);
   // the cell size Griddy picks: the finest that keeps a storm to a watchable run time (smaller cells also need shorter time steps)
+  // the most cells a model may have: what the solver, the 3D view and the saved frames of a run can hold (less on a phone, or a computer short of memory)
+  const maxCells = () => phone.matches ? 450000 : navigator.deviceMemory && navigator.deviceMemory < 8 ? 900000 : 1600000;
   function autoDx(g) { const k = phone.matches ? 0.5 : 1, wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy); for (const c of [0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50, 100]) { if (c < src * 0.999) continue; if ((wid / c) * (hei / c) <= Math.min(120000, 30000 * c) * k) return c; } return Core.niceCell(Math.sqrt(wid * hei / (120000 * k))); }
   function rebuildGrid() {
     clearResults('The grid changed'); const g = S.src; if (!g) return; let dx = S.cell === 'auto' ? autoDx(g) : +S.cell;
-    while ((g.W * g.cx / dx) * (g.H * g.cy / dx) > 450000) dx = Core.niceCell(dx * 1.5);
+    while ((g.W * g.cx / dx) * (g.H * g.cy / dx) > maxCells()) dx = Core.niceCell(dx * 1.5);
     S.sg = Core.makeSimGrid(g, dx); const sg = S.sg, rel = Math.max(0.1, sg.zmax - sg.zmin), ext = Math.max(sg.W, sg.H) * sg.dx, ratio = rel / ext;
     if (S.exAuto) S.ex = ratio > 0.12 ? 1 : ratio > 0.06 ? 1.5 : ratio > 0.03 ? 2 : ratio > 0.012 ? 3 : 5;
     O.cint = niceUp(rel / 22, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]); if (S.cintSet) O.cint = S.cintSet;
@@ -2273,23 +2346,24 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // the grid as the solver sees it: every cell under a building lifted by the building height (not where a pit sits), and the faces the walls cross shut.
   // The ground itself (sg.zb) is left alone, so levels, pits and the look of the ground do not change.
   function dressGrid() {
-    const sg = S.sg; if (!sg) return; sg.zs = null; sg.bld = null; sg.nBld = 0; sg.nBldCells = 0; if (!sg.z0) sg.z0 = new Float32Array(sg.zb);   // z0: the existing ground, kept as it came
+    const sg = S.sg; if (!sg) return; sg.zs = null; sg.bld = null; sg.nBld = 0; sg.nBldCells = 0; sg.nUc = 0; sg.bldId = sg.bldTop = sg.uc = sg.ux = sg.uy = null; if (!sg.z0) sg.z0 = new Float32Array(sg.zb);   // z0: the existing ground, kept as it came
     // the earthworks first: a design surface and the pads become the ground itself (sg.zb), so levels, pits, contours and the look of the model all follow
     let ew = null; if (S.padsOn && (S.dsurf || S.pads.length)) { let z = sg.z0, mask = null, cut = 0, fill = 0, per = [];
       if (S.dsurf) { const r = Core.applySurface(sg, z, S.dsurf.g); z = r.z; mask = r.mask; cut += r.cut; fill += r.fill; S.dsurf.n = r.n; S.dsurf.cut = r.cut; S.dsurf.fill = r.fill; }
       if (S.pads.length) { const r = Core.applyPads(sg, z, S.pads); z = r.z; cut += r.cut; fill += r.fill; per = r.per; if (mask) for (let k = 0; k < mask.length; k++) { if (r.mask[k]) mask[k] = r.mask[k]; } else mask = r.mask; }
       ew = { z, mask, cut, fill, per }; }
     if (ew || sg.pad) { sg.zb.set(ew ? ew.z : sg.z0); sg.pad = ew ? ew.mask : null; sg.ew = ew ? { cut: ew.cut, fill: ew.fill, per: ew.per } : null; sg._shade = null; sg._pre = null; let lo = Infinity, hi = -Infinity; for (let k = 0; k < sg.zb.length; k++) if (sg.act[k]) { const v = sg.zb[k]; if (v < lo) lo = v; if (v > hi) hi = v; } sg.zmin = lo; sg.zmax = hi; View.setGrid(sg, S.ex, true); }
-    OV.pads = S.padsOn ? S.pads.map(p => { const P = [], step = Math.max(sg.dx, 1), n = p.pts.length; for (let i = 0; i < n; i++) { const a = p.pts[i], b = p.pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let j = 0; j < k; j++) P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k, j === 0 ? i + 1 : 0]); } return P; }) : [];
-    if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(sg, S.bld.list, S.bldH, pitCells()); if (r.n) { sg.zs = r.zs; sg.bld = r.mask; sg.nBld = r.nb; sg.nBldCells = r.n; } }
-    const wf = Core.wallFaces(sg, S.walls); sg.wx = wf.wx; sg.wy = wf.wy; solids(); HM.dirty = true;
+    OV.pads = S.padsOn ? S.pads.map(p => { const P = [], step = Math.max(sg.dx, 1), n = p.pts.length, zz = Core.padLevels(p), tilt = Math.max(...zz) - Math.min(...zz) >= 0.0005; for (let i = 0; i < n; i++) { const a = p.pts[i], b = p.pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let j = 0; j < k; j++) P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k, j === 0 && tilt ? i + 1 : 0]); } return P; }) : [];
+    if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(sg, S.bld.list, S.bldH, pitCells()); if (r.n || r.nu) { sg.zs = r.zs; sg.bld = r.mask; sg.nBld = r.nb; sg.nBldCells = r.n; sg.nUc = r.nu; sg.bldId = r.id; sg.bldTop = r.top; sg.uc = r.uc; const uf = Core.underFaces(sg, sg.zb, r.uc); sg.ux = uf.ux; sg.uy = uf.uy; } }
+    const wf = Core.wallFaces(sg, S.walls); sg.wx = wf.wx; sg.wy = wf.wy; const df = Core.damFaces(sg, S.dams); sg.sx = df.sx; sg.sy = df.sy; sg.dam = df.per; solids(); HM.dirty = true;
   }
   function solids() {   // the buildings and walls as blocks in the 3D view
     const sg = S.sg; if (!sg) return; const B = [], Wl = [], step = Math.max(sg.dx, 1);
-    if (S.bld && S.bldOn && sg.bld) for (const b of S.bld.list.slice(0, 12000)) { let sum = 0, n = 0, lo = Infinity; for (const p of b.ring.concat([b.c])) { const z = groundXY(p[0], p[1]); if (z === z) { sum += z; n++; if (z < lo) lo = z; } } if (n) B.push({ ring: b.ring, z0: lo - 0.4, z1: sum / n + S.bldH }); }
+    if (S.bld && S.bldOn && sg.bld) for (const b of S.bld.list.slice(0, 12000)) { let sum = 0, n = 0, lo = Infinity; for (const p of b.ring.concat([b.c])) { const z = groundXY(p[0], p[1]); if (z === z) { sum += z; n++; if (z < lo) lo = z; } } const hb = b.h > 0 ? +b.h : S.bldH, cl = b.ucr > 0 ? Math.min(+b.ucr, Math.max(0.1, hb - 0.2)) : 0; if (n && hb > 0) B.push({ ring: b.ring, z0: cl ? sum / n + cl : lo - 0.4, z1: sum / n + hb, plain: !!b.own }); }
     for (const w of S.walls) { const P = []; let zl = NaN;
       for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let j = i ? 1 : 0; j <= k; j++) { const x = a[0] + (b[0] - a[0]) * j / k, y = a[1] + (b[1] - a[1]) * j / k; let z = groundXY(x, y); if (z !== z) z = zl; P.push([x, y, z]); if (z === z) zl = z; } }
       let zn = NaN; for (let i = P.length - 1; i >= 0; i--) { if (P[i][2] === P[i][2]) zn = P[i][2]; else P[i][2] = zn; } if (P.length > 1 && P.every(q => q[2] === q[2])) Wl.push({ pts: P }); }
+    S.dams.forEach((w, di) => { const I = sg.dam && sg.dam[di]; if (!I || I.crest == null) return; const P = []; for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let j = i ? 1 : 0; j <= k; j++) { const x = a[0] + (b[0] - a[0]) * j / k, y = a[1] + (b[1] - a[1]) * j / k, z = groundXY(x, y); P.push([x, y, z === z ? Math.min(z, I.crest) : I.low]); } } if (P.length > 1) Wl.push({ pts: P, top: I.crest }); });
     View.setSolids({ blds: B, walls: Wl, wallH: 1.8 });
   }
   let bldSeq = 0, netSeq = 0;
@@ -2299,12 +2373,13 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const seq = ++bldSeq; S.bldBusy = true; S.bldMsg = ''; if (S.pane === 'surface') uiPane();
     try { const all = await Site.getBuildings(surfBox(), wk); if (seq !== bldSeq || S.src !== src) return null;
       const list = all.filter(b => cellOf(b.c[0], b.c[1]) >= 0 || b.ring.filter(p => cellOf(p[0], p[1]) >= 0).length * 2 >= b.ring.length);
-      S.bld = { list, by: 'Queensland Government building outlines (from LiDAR)' }; clearResults('The buildings changed'); dressGrid(); if (!list.length) S.bldMsg = 'The State has no building outlines over this area.';
+      const own = S.bld ? S.bld.list.filter(b => b.own) : [];   // (the ones drawn here stay)
+      S.bld = { list: list.concat(own), by: 'Queensland Government building outlines (from LiDAR)' }; bldMenuClose(); beStop(); clearResults('The buildings changed'); dressGrid(); if (!list.length) S.bldMsg = 'The State has no building outlines over this area.';
       if (!quiet) setStatus(list.length ? bldLine() + '.' : S.bldMsg, list.length ? '' : 'warn'); return S.bld;
     } catch (e) { if (seq !== bldSeq) return null; S.bldMsg = 'The building outlines could not be fetched (' + String(e && e.message || e) + ').'; if (!quiet) setStatus(S.bldMsg, 'warn'); return null; }
     finally { if (seq === bldSeq) { S.bldBusy = false; uiAll(); } }
   }
-  const bldLine = () => { const sg = S.sg; return fN(sg.nBld, 0) + ' building' + (sg.nBld === 1 ? '' : 's') + ' stand' + (sg.nBld === 1 ? 's' : '') + ' on the model as ' + (sg.nBld === 1 ? 'a block' : 'blocks') + ' ' + S.bldH + ' m high (' + haNum(sg.nBldCells * sg.dx * sg.dx) + ' the flow has to go round)'; };
+  const bldLine = () => { const sg = S.sg; return fN(sg.nBld, 0) + ' building' + (sg.nBld === 1 ? '' : 's') + ' stand' + (sg.nBld === 1 ? 's' : '') + ' on the model as ' + (sg.nBld === 1 ? 'a block' : 'blocks') + ' ' + S.bldH + ' m high' + (S.bld.list.some(b => b.h > 0) ? ' unless set otherwise' : '') + ' (' + haNum(sg.nBldCells * sg.dx * sg.dx) + ' the flow has to go round' + (sg.nUc ? ', ' + haNum(sg.nUc * sg.dx * sg.dx) + ' of undercroft it can pass beneath' : '') + ')'; };
   // the council's pits and pipes over the model, joined into a network (see Site.buildDrainage)
   async function fetchCouncil(quiet) {
     const wk = surfWkid(), src = S.src; if (!S.sg) return null; if (!wk) { S.netMsg = 'Council pits and pipes need a surface in MGA coordinates: a searched site, or a file that says its zone.'; if (!quiet) setStatus(S.netMsg, 'warn'); return null; }
@@ -2343,12 +2418,12 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       if (pk) { if (p.inlet) R.push(['Over the storm', 'peak ' + fQ(pk.pkCap[p.i]) + ' in, ' + fVol(pk.vCap[p.i]) + ' in all']); if (pk.pkSur[p.i] > 0.0005) R.push(['Surcharge', 'peak ' + fQ(pk.pkSur[p.i]) + ', ' + fVol(pk.vSur[p.i]) + ' in all']); }
       if (!S.netUse) R.push(['', 'The network is switched out of the simulation']); }
     else { const q = hit.pipe, a = np.pits[q.us], b = np.pits[q.ds];
-      R.push([a.name + ' → ' + b.name, pipeSize(q)]); R.push(['Length', q.L.toFixed(1) + ' m']); R.push(['Inverts', q.usIL.toFixed(2) + ' m down to ' + q.dsIL.toFixed(2) + ' m']); R.push(['Grade', (q.S * 100).toFixed(2) + '%' + (q.S > 0 ? '  (1 in ' + Math.round(1 / q.S) + ')' : '')]);
+      R.push([a.name + ' → ' + b.name, pipeSize(q)]); R.push(['Length', q.L.toFixed(1) + ' m']); R.push(['Inverts', q.usIL.toFixed(2) + ' m down to ' + q.dsIL.toFixed(2) + ' m' + (q.hand ? '  (set by hand)' : '')]); R.push(['Grade', (q.S * 100).toFixed(2) + '%' + (q.S > 0 ? '  (1 in ' + Math.round(1 / q.S) + ')' : '')]);
       R.push(['Full bore', fQ(q.Qfull) + (q.Vfull > 0 ? ' at ' + q.Vfull.toFixed(1) + ' m/s' : '')]); if (q.name) R.push(['Asset', q.name]); if (q.as) R.push(['Assumed', asWords(q.as)]);
       if (now) R.push(['Now', fQ(now.pipeQ[q.k]) + (now.pipeCap[q.k] > 0 ? ' of the ' + fQ(now.pipeCap[q.k]) + ' it can take under the head it has' : '')]);
       if (pk) R.push(['Peak flow', fQ(pk.pkPipe[q.k]) + (q.Qfull > 0 ? '  (' + Math.round(pk.pkPipe[q.k] / q.Qfull * 100) + '% of full bore)' : '')]);
       if (!S.netUse) R.push(['', 'The network is switched out of the simulation']); }
-    if (!phone.matches) R.push(['', 'Right-click for the long section of this line']);
+    if (!phone.matches) R.push(['', 'Right-click to set its invert levels, or for the long section of the line']);
     return R;
   }
   // the pit (within 13 px) or, failing one, the pipe (within 7 px) drawn under a point of the 3D or plan view
@@ -2367,12 +2442,20 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   /* ---------- earthworks: pads drawn as in Sandpit (an outline, a level at each corner, a batter out to the ground) or brought in, and the storm run before and after them */
   const pitCells = () => { const skip = new Set(); if (S.net) for (const p of S.net.pits) { const k = cellOf(p.x, p.y); if (k >= 0) skip.add(k); } return skip; };
   // the bed of the 'before' run: the existing ground, with the buildings on it
-  function preBed() { const sg = S.sg, s0 = Object.assign({}, sg, { zb: sg.z0 }); if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(s0, S.bld.list, S.bldH, pitCells()); if (r.n) return r.zs; } return sg.z0; }
+  function preBed() { const sg = S.sg, s0 = Object.assign({}, sg, { zb: sg.z0 }); if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(s0, S.bld.list, S.bldH, pitCells()); if (r.n || r.nu) return r.zs; } return sg.z0; }
   function earthChanged(why) { clearResults(why || 'The earthworks changed', true); dressGrid(); prepNetwork(); buildOverlay(); DISP.dirty = true; HM.dirty = true; uiAll(); }
-  function addPad(pts, o) { const sg = S.sg, P = pts.map(q => [+q[0], +q[1]]); let cx = 0, cy = 0; for (const q of P) { cx += q[0]; cy += q[1]; } cx /= P.length; cy /= P.length; const k = cellOf(cx, cy); let z0 = k >= 0 ? sg.z0[k] : NaN;
+  function addPad(pts, o) { const sg = S.sg, P = pts.map(q => [+q[0], +q[1]]); let cx = 0, cy = 0; for (const q of P) { cx += q[0]; cy += q[1]; } cx /= P.length; cy /= P.length; const k = cellOf(cx, cy); let z0 = k >= 0 ? sg.z0[k] : NaN; const st = o && o.z ? null : padStartLevel(P, (o && o.bat) || S.padBat); if (st && st.z === st.z) z0 = st.z;
     if (!(z0 === z0)) { const zs = P.map(q => cellOf(q[0], q[1])).filter(c => c >= 0).map(c => sg.z0[c]); z0 = zs.length ? zs.reduce((a, v) => a + v, 0) / zs.length : (sg.zmin + sg.zmax) / 2; }
-    const pad = { id: S.padSeq++, name: (o && o.name) || 'Pad ' + (S.pads.length + 1), pts: P, z: o && o.z ? o.z.slice() : P.map(() => Math.round(z0 * 100) / 100), bat: (o && o.bat) || S.padBat }; S.pads.push(pad); return pad; }
-  function padDrawn(pts) { const pad = addPad(pts); S.padsOn = true; S.pane = 'earth'; earthChanged('A pad was added'); const e = S.sg.ew && S.sg.ew.per[S.pads.length - 1]; setStatus(pad.name + ': ' + haNum(Core.polyArea(pad.pts)) + ', flat at ' + pad.z[0].toFixed(2) + ' m (the existing level in its middle), batters 1 in ' + pad.bat + (e ? '; ' + fN(e.cut, 0) + ' m³ of cut and ' + fN(e.fill, 0) + ' m³ of fill' : '') + '. Set its level under Earthworks.'); if (!phone.matches) document.body.classList.remove('wsNoPanel'); uiAll(); }
+    const pad = { id: S.padSeq++, name: (o && o.name) || 'Pad ' + (S.pads.length + 1), pts: P, z: o && o.z ? o.z.slice() : P.map(() => Math.round(z0 * 100) / 100), bat: (o && o.bat) || S.padBat, st }; S.pads.push(pad); return pad; }
+  // the level of a flat pad at which its cut and its fill are the same (batters included), and the ground at its lowest corner
+  function padBalance(P, bat) { const sg = S.sg, zc = P.map(q => cellOf(q[0], q[1])).filter(c => c >= 0).map(c => sg.z0[c]); let low = zc.length ? Math.min(...zc) : NaN, lo = Infinity, hi = -Infinity;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    for (let y = y0; y <= y1 + sg.dx * 0.5; y += sg.dx) for (let x = x0; x <= x1 + sg.dx * 0.5; x += sg.dx) { const c = cellOf(x, y); if (c >= 0 && inPoly(P, x, y)) { const z = sg.z0[c]; if (z < lo) lo = z; if (z > hi) hi = z; } }
+    if (!(lo < Infinity)) return { z: NaN, low }; if (!(low === low)) low = lo; const net = z => { const e = Core.applyPads(sg, sg.z0, [{ pts: P, z: P.map(() => z), bat }]).per[0]; return e.fill - e.cut; };
+    if (hi - lo < 0.002) return { z: (lo + hi) / 2, low }; for (let i = 0; i < 15; i++) { const m = (lo + hi) / 2; if (net(m) > 0) hi = m; else lo = m; } return { z: (lo + hi) / 2, low }; }
+  // the level a new pad starts at: balanced, but standing 0.5 m clear of the ground at its lowest corner at least (on flat ground a balanced pad would not stand up at all)
+  function padStartLevel(P, bat) { const b = padBalance(P, bat), min = b.low + 0.5, z = b.z === b.z ? Math.max(b.z, min) : min; return { z: Math.round(z * 100) / 100, bal: b.z, raised: !(b.z >= min) }; }
+  function padDrawn(pts) { const pad = addPad(pts); S.padsOn = true; S.pane = 'earth'; earthChanged('A pad was added'); const e = S.sg.ew && S.sg.ew.per[S.pads.length - 1]; setStatus(pad.name + ': ' + haNum(Core.polyArea(pad.pts)) + ', flat at ' + pad.z[0].toFixed(2) + ' m (' + (pad.st && pad.st.raised ? '0.5 m above the ground at its lowest corner: cut and fill would balance at ' + pad.st.bal.toFixed(2) + ' m, which is too low to stand clear' : 'where its cut and fill balance') + '), batters 1 in ' + pad.bat + (e ? '; ' + fN(e.cut, 0) + ' m³ of cut and ' + fN(e.fill, 0) + ' m³ of fill' : '') + '. Set its level under Earthworks.'); if (!phone.matches) document.body.classList.remove('wsNoPanel'); uiAll(); }
   function setDesign(g, name) { const sg = S.sg; if (!sg) throw new Error('search for a site or import the existing surface first'); let n = 0; for (let j = 0; j < sg.H && n < 4; j += Math.max(1, Math.floor(sg.H / 60))) for (let i = 0; i < sg.W; i += Math.max(1, Math.floor(sg.W / 60))) { if (!sg.act[j * sg.W + i]) continue; const v = Core.gridAt(g, sg.x0 + i * sg.dx, sg.y0 + j * sg.dx); if (v === v) n++; }
     if (!n) throw new Error('that design surface does not lie over the model: check that both use the same coordinates'); S.dsurf = { g, name }; S.padsOn = true; S.pane = 'earth'; earthChanged('A design surface was added'); setStatus(name + ' is laid over the ground as the design surface: ' + haNum(S.dsurf.n * sg.dx * sg.dx) + ', ' + fN(S.dsurf.cut, 0) + ' m³ of cut and ' + fN(S.dsurf.fill, 0) + ' m³ of fill.'); }
   function setPadsFrom(p, name) {   // a Sandpit or Groundwork project: its earthworks pads, or failing them its design surface
@@ -2380,8 +2463,9 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     if (on.length) { on.forEach((q, i) => addPad(q.pts, { z: q.z, bat: q.bat, name: q.name || 'Pad ' + (S.pads.length + 1) })); S.padsOn = true; S.pane = 'earth'; earthChanged('Pads were added'); const E = S.sg.ew; return setStatus(name + ': ' + on.length + ' earthworks pad' + (on.length > 1 ? 's' : '') + (p.pads.length > on.length ? ' (' + (p.pads.length - on.length) + ' more ' + (p.pads.length - on.length > 1 ? 'lie' : 'lies') + ' off the model)' : '') + ', ' + fN(E.cut, 0) + ' m³ of cut and ' + fN(E.fill, 0) + ' m³ of fill. Retaining walls and feature lines do not come with the pads: for those, export the design surface from Sandpit and import that.'); }
     const d = p.surfaces.find(g => /^Design surface/.test(g.name)); if (d) return setDesign(d, name + ' – ' + d.name); throw new Error(p.pads.length ? 'the pads in that project lie off the model: check that both use the same coordinates' : 'no earthworks pads or design surface were found in that project');
   }
-  function runImpact() { const e = cur(), sg = S.sg; if (!sg || !e) return; if (!sg.pad) return setStatus('Draw or import a pad first: with no earthworks there is no before and after.', 'warn'); RUN.queue = []; e.base = null; e.res = null; startRun(e, true, true); uiAll(); }
-  const impactReady = e => !!(e && e.base && e.res && e.res.status === 'done' && e.res.maxH && S.sg && S.sg.pad && e.base.maxH.length === S.sg.W * S.sg.H);
+  const worksName = () => S.sg && S.sg.pad ? (S.dams.length ? 'the earthworks and check dams' : 'the earthworks') : 'the check dams';
+  function runImpact() { const e = cur(), sg = S.sg; if (!sg || !e) return; if (!sg.pad && !S.dams.length) return setStatus('Draw a pad or a check dam first (or import one): with no works there is no before and after.', 'warn'); RUN.queue = []; e.base = null; e.res = null; startRun(e, true, true); uiAll(); }
+  const impactReady = e => !!(e && e.base && e.res && e.res.status === 'done' && e.res.maxH && S.sg && (S.sg.pad || S.dams.length) && e.base.maxH.length === S.sg.W * S.sg.H);
   // the four things compared, each as the value before, the value after and the change, cell by cell (maxima over the storm)
   function impactFields(e, q) {
     const sg = S.sg, N = sg.W * sg.H, B = e.base, R = e.res, b0 = B.bed, b1 = sg.zs || sg.zb, pad = sg.pad, MD = Maps.MIN_D, pre = new Float32Array(N), post = new Float32Array(N), diff = new Float32Array(N), m0 = new Uint8Array(N), m1 = new Uint8Array(N); let lo = Infinity, hi = -Infinity, up = 0, dn = 0;
@@ -2396,7 +2480,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // what the earthworks do to the flood, in a few numbers: the change in water level off the earthworks, and the ground that gets wet or dry
   function impactStats(e) {
     if (!impactReady(e)) return null; const sg = S.sg, F = impactFields(e, 'level'), A = sg.dx * sg.dx, MD = Maps.MIN_D, pad = sg.pad; let maxUp = 0, maxDown = 0, at = -1, a10 = 0, a50 = 0, a100 = 0, d10 = 0, wetNew = 0, wetGone = 0, w0 = 0, w1 = 0;
-    for (let k = 0; k < F.diff.length; k++) { if (!sg.act[k]) continue; const b = e.base.maxH[k] >= MD, a = e.res.maxH[k] >= MD; if (b) w0 += A; if (a) w1 += A; if (pad[k]) continue; const d = F.diff[k]; if (d > maxUp) { maxUp = d; at = k; } if (d < maxDown) maxDown = d; if (d >= 0.01) a10 += A; if (d >= 0.05) a50 += A; if (d >= 0.1) a100 += A; if (d <= -0.01) d10 += A; if (a && !b) wetNew += A; if (b && !a) wetGone += A; }
+    for (let k = 0; k < F.diff.length; k++) { if (!sg.act[k]) continue; const b = e.base.maxH[k] >= MD, a = e.res.maxH[k] >= MD; if (b) w0 += A; if (a) w1 += A; if (pad && pad[k]) continue; const d = F.diff[k]; if (d > maxUp) { maxUp = d; at = k; } if (d < maxDown) maxDown = d; if (d >= 0.01) a10 += A; if (d >= 0.05) a50 += A; if (d >= 0.1) a100 += A; if (d <= -0.01) d10 += A; if (a && !b) wetNew += A; if (b && !a) wetGone += A; }
     return { maxUp, maxDown, at: at >= 0 ? [sg.x0 + (at % sg.W) * sg.dx, sg.y0 + Math.floor(at / sg.W) * sg.dx] : null, a10, a50, a100, d10, wetNew, wetGone, w0, w1, pk0: peakOf(e.base.maxH), pk1: peakOf(e.res.maxH) };
   }
   /* ---------- the long section of a line of pipes: the ground, the pits, the pipes, the water in them and a hydraulic grade line, moving with the storm.
@@ -2457,13 +2541,99 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function lsClick(ev) { const b = $('lsCv').getBoundingClientRect(), x = ev.clientX - b.left, R = (LS.rects || []).find(r => x >= r[0] && x <= r[1]); if (!R) return; LS.sel = R[2].k; const rows = netRows({ pipe: R[2] }); setStatus(rows[0][0] + ': ' + rows[0][1] + ' · ' + rows.slice(1).filter(r => /Length|Inverts|Grade|Full bore|Now|Peak flow/.test(r[0])).map(r => r[0] + ' ' + r[1]).join(' · ')); }
   /* ---------- walls: a line no water crosses, drawn on the model */
   const WD = { on: false, kind: 'wall', pts: [], hover: null };
-  function wallUi() { const bar = $('wallBar'); bar.hidden = !WD.on; if (WD.on) { const n = WD.pts.length, L = n > 1 ? wallLen(WD) : 0, pad = WD.kind === 'pad'; $('wallN').textContent = pad ? (n ? 'Pad: ' + n + ' corner' + (n > 1 ? 's' : '') + (n > 2 ? ', ' + haNum(Core.polyArea(WD.pts)) : '') : 'Pad: click each corner') : n ? 'Wall: ' + n + ' point' + (n > 1 ? 's, ' + fN(L, 1) + ' m' : '') : 'Wall: click along its line'; $('wallUndo').disabled = !n; $('wallDone').disabled = n < (pad ? 3 : 2); } $('gl').classList.toggle('draw', WD.on); labelsDirty = true; }
+  function wallUi() { const bar = $('wallBar'); bar.hidden = !WD.on && !BE.on; $('wallUndo').hidden = BE.on; $('wallDone').textContent = BE.on ? 'Done' : 'Finish'; if (BE.on) { const b = S.bld.list[BE.i]; $('wallN').textContent = 'Footprint: ' + b.ring.length + ' corners, ' + haNum(Core.polyArea(b.ring)) + (phone.matches ? '' : '. Drag a corner; drag a + to add one'); $('wallDone').disabled = false; } if (WD.on) { const n = WD.pts.length, L = n > 1 ? wallLen(WD) : 0, pad = WD.kind === 'pad' || WD.kind === 'bld', nm = WD.kind === 'bld' ? 'Building' : 'Pad'; $('wallN').textContent = pad ? (n ? nm + ': ' + n + ' corner' + (n > 1 ? 's' : '') + (n > 2 ? ', ' + haNum(Core.polyArea(WD.pts)) : '') : nm + ': click each corner') : (WD.kind === 'dam' ? 'Check dam' : 'Wall') + (n ? ': ' + n + ' point' + (n > 1 ? 's, ' + fN(L, 1) + ' m' : '') : ': click along its line'); $('wallUndo').disabled = !n; $('wallDone').disabled = n < (pad ? 3 : 2); } $('gl').classList.toggle('draw', WD.on || BE.on); labelsDirty = true; }
   function padStart() { wallStart('pad'); }
-  function wallStart(kind) { if (!S.sg) return; if (HM.on) hmSet(false); WD.on = true; WD.kind = kind === 'pad' ? 'pad' : 'wall'; WD.pts = []; WD.hover = null; if (phone.matches) document.body.classList.remove('drawer'); wallUi(); setStatus(WD.kind === 'pad' ? (phone.matches ? 'Tap each corner of the pad, then Finish.' : 'Click each corner of the pad. Double-click or Enter finishes it, Backspace takes the last corner back, Esc cancels.') : phone.matches ? 'Tap along the line of the wall, then Finish.' : 'Click along the line of the wall. Double-click or Enter finishes it, Backspace takes the last point back, Esc cancels.'); }
+  function damStart() { wallStart('dam'); }
+  function wallStart(kind) { if (!S.sg) return; if (HM.on) hmSet(false); WD.on = true; WD.kind = kind === 'pad' ? 'pad' : kind === 'dam' ? 'dam' : kind === 'bld' ? 'bld' : 'wall'; bldMenuClose(); beStop(); WD.pts = []; WD.hover = null; if (phone.matches) document.body.classList.remove('drawer'); wallUi(); setStatus(WD.kind === 'pad' || WD.kind === 'bld' ? (phone.matches ? 'Tap each corner of the ' + (WD.kind === 'bld' ? 'building' : 'pad') + ', then Finish.' : 'Click each corner of the ' + (WD.kind === 'bld' ? 'building' : 'pad') + '. Double-click or Enter finishes it, Backspace takes the last corner back, Esc cancels.') : phone.matches ? 'Tap along the line of the ' + (WD.kind === 'dam' ? 'check dam' : 'wall') + ', then Finish.' : 'Click along the line of the ' + (WD.kind === 'dam' ? 'check dam, from bank to bank across the flow' : 'wall') + '. Double-click or Enter finishes it, Backspace takes the last point back, Esc cancels.'); }
   function wallClick(x, y) { const q = View.pickXY(x, y); if (!q) return; const m = View.sceneToMap(q[0], q[1]), l = WD.pts[WD.pts.length - 1]; if (l && Math.hypot(m[0] - l[0], m[1] - l[1]) < Math.max(0.3, S.sg.dx * 0.3)) return; WD.pts.push(m); wallUi(); }
-  function wallCancel(quiet) { if (!WD.on) return; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (!quiet) setStatus(WD.kind === 'pad' ? 'No pad was added.' : 'No wall was added.'); }
-  function wallFinish() { if (!WD.on) return; const pad = WD.kind === 'pad'; if (WD.pts.length < (pad ? 3 : 2)) return wallCancel(); const w = { pts: WD.pts.slice() }; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (pad) padDrawn(w.pts); else addWall(w); }
+  function wallCancel(quiet) { if (BE.on) return beCancel(); if (!WD.on) return; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (!quiet) setStatus(WD.kind === 'pad' ? 'No pad was added.' : WD.kind === 'bld' ? 'No building was added.' : WD.kind === 'dam' ? 'No check dam was added.' : 'No wall was added.'); }
+  function wallFinish() { if (BE.on) return beDone(); if (!WD.on) return; const pad = WD.kind === 'pad' || WD.kind === 'bld'; if (WD.pts.length < (pad ? 3 : 2)) return wallCancel(); const w = { pts: WD.pts.slice() }; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (WD.kind === 'bld') addBld(w.pts); else if (pad) padDrawn(w.pts); else if (WD.kind === 'dam') addDam(w.pts); else addWall(w); }
   function addWall(w) { S.walls.push(w); const n0 = S.sg.wx.length + S.sg.wy.length; clearResults('A wall was added'); dressGrid(); const n = S.sg.wx.length + S.sg.wy.length - n0; setStatus('Wall ' + S.walls.length + ': ' + fN(wallLen(w), 1) + ' m long. No water crosses it' + (n > 0 ? '' : ' (it is too short to come between two cells at this cell size)') + '.', n > 0 ? '' : 'warn'); uiAll(); }
+  function addDam(pts, h) { const d = { pts: pts.map(q => [+q[0], +q[1]]), h: h > 0 ? +h : S.damH }; S.dams.push(d); S.pane = 'earth'; earthChanged('A check dam was added'); const I = S.sg.dam[S.dams.length - 1]; setStatus('Check dam ' + S.dams.length + ': ' + fN(wallLen(d), 1) + ' m long' + (I && I.crest != null ? ', crest level at ' + I.crest.toFixed(2) + ' m, ' + d.h + ' m above the lowest ground it crosses. Water builds up behind it and goes over the crest.' : '. It is too short to come between two cells at this cell size.'), I && I.crest != null ? '' : 'warn'); if (!phone.matches) document.body.classList.remove('wsNoPanel'); uiAll(); return d; }
+  const ringMid = r => { let x = 0, y = 0; for (const p of r) { x += p[0]; y += p[1]; } return [x / r.length, y / r.length]; };
+  const inPoly = (r, x, y) => { let c = false; for (let i = 0, k = r.length - 1; i < r.length; k = i++) { const a = r[i], b = r[k]; if ((a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])) c = !c; } return c; };
+  const bldH = b => b.h > 0 ? +b.h : S.bldH;
+  function bldStart() { wallStart('bld'); }
+  function addBld(pts, o) { if (!S.bld) S.bld = { list: [], by: '' }; const ring = pts.map(q => [+q[0], +q[1]]), b = Object.assign({ ring, c: ringMid(ring), area: Core.polyArea(ring), own: true }, o || {}); S.bld.list.push(b); S.bldOn = true; S.bldMsg = ''; clearResults('A building was added'); dressGrid();
+    setStatus('Building added: ' + haNum(b.area) + ', ' + bldH(b) + ' m high. ' + (phone.matches ? 'Press and hold on it' : 'Right-click it') + ' to change its height, give it an undercroft, adjust its footprint or remove it.'); uiAll(); return b; }
+  // the building under the pointer: the one whose block the line of sight meets first (or, for one too small to hold a cell, the one the ground point is inside)
+  function bldAt(x, y) { const sg = S.sg; if (!sg || !S.bld || !S.bldOn || !S.bld.list.length) return -1; if (sg.bldTop) { const k = View.pickTop(x, y, sg.bldTop); if (k >= 0 && sg.bldId[k] >= 0) return sg.bldId[k]; } const q = View.pickXY(x, y); if (!q) return -1; const m = View.sceneToMap(q[0], q[1]); return S.bld.list.findIndex(b => inPoly(b.ring, m[0], m[1])); }
+  function bldChange(i, fn, why) { const b = S.bld && S.bld.list[i]; if (!b) return; fn(b); clearResults(why); dressGrid(); uiAll(); if (BM.i === i) bldMenu(i); }
+  const BM = { i: -1, x: 0, y: 0, uc: false };
+  function bldMenuClose() { NM.id = ''; BM.i = -1; BM.uc = false; const o = $('bldBox'); if (o) o.hidden = true; }
+  // right-click on a building: its height, an undercroft, its footprint
+  function bldMenu(i, x, y) {
+    const b = S.bld && S.bld.list[i], o = $('bldBox'); if (!b) return bldMenuClose(); if (x != null) { BM.x = x; BM.y = y; if (BM.i !== i) BM.uc = false; } BM.i = i; const hb = bldH(b), sg = S.sg, round = v => Math.round(v * 100) / 100;
+    const setH = v => bldChange(i, q => { q.h = clamp(round(v), 0.3, 80); }, 'A building height changed'), hi = num(hb, { min: 0.3, max: 80, step: 0.5, id: 'bldH', title: 'Height above the ground (m)' }, setH);
+    const rows = [el('div', { class: 'bbH' }, [el('b', { text: (b.own ? 'Drawn building' : 'Building') + '  ·  ' + haNum(b.area || Core.polyArea(b.ring)) }), el('button', { type: 'button', class: 'bbX', text: '×', title: 'Close', onclick: bldMenuClose })]),
+      el('div', { class: 'bbR' }, [el('span', { text: 'Height (m)' }), el('button', { type: 'button', class: 'btn small', id: 'bldDn', text: '−', title: 'Lower it by 0.5 m', disabled: hb <= 0.3, onclick: () => setH(Math.max(0.3, hb - 0.5)) }), hi, el('button', { type: 'button', class: 'btn small', id: 'bldUp', text: '+', title: 'Raise it by 0.5 m', onclick: () => setH(hb + 0.5) })]),
+      b.h > 0 ? null : el('div', { class: 'bbN', text: 'The general height, set under Surface.' })];
+    if (b.ucr > 0 || BM.uc) { const cur0 = b.ucr > 0 ? +b.ucr : Math.min(2.4, Math.max(0.3, round(hb - 0.6))), ui = num(cur0, { min: 0.2, max: Math.max(0.3, round(hb - 0.2)), step: 0.1, id: 'bldUc', title: 'Clear height from the ground to the underside of the building (m)' }, v => { const fresh = !(b.ucr > 0); BM.uc = false; bldChange(i, q => { q.ucr = round(v); }, fresh ? 'An undercroft was added' : 'An undercroft changed'); setStatus('Undercroft: the building stands ' + round(v) + ' m clear of the ground, and water passes beneath it up to that height.'); });
+      rows.push(el('div', { class: 'bbR' }, [el('span', { text: 'Undercroft, clear height (m)' }), ui, b.ucr > 0 ? el('button', { type: 'button', class: 'btn small', id: 'bldUcX', text: 'Remove', onclick: () => { BM.uc = false; bldChange(i, q => { delete q.ucr; }, 'An undercroft was removed'); } }) : el('button', { type: 'button', class: 'btn small pri', id: 'bldUcAdd', text: 'Add', onclick: () => { const v = clamp(parseFloat(ui.value) || cur0, 0.2, Math.max(0.3, hb - 0.2)); BM.uc = false; bldChange(i, q => { q.ucr = round(v); }, 'An undercroft was added'); setStatus('Undercroft: the building stands ' + round(v) + ' m clear of the ground, and water passes beneath it up to that height.'); } })]),
+        el('div', { class: 'bbN', text: b.ucr > 0 ? 'Open beneath: water passes under the whole building, up to the clear height.' : 'How high is it from the ground to the underside of the building?' })); }
+    rows.push(el('div', { class: 'bbB' }, [b.ucr > 0 || BM.uc ? null : el('button', { type: 'button', class: 'btn small', id: 'bldUcGo', text: 'Add an undercroft…', onclick: () => { BM.uc = true; bldMenu(i); const f = $('bldUc'); if (f) { f.focus(); f.select(); } } }),
+      el('button', { type: 'button', class: 'btn small', id: 'bldEd', text: 'Adjust the footprint', onclick: () => bldEdit(i) }), b.h > 0 ? el('button', { type: 'button', class: 'btn small', id: 'bldGen', text: 'Use the general height', onclick: () => bldChange(i, q => { delete q.h; }, 'A building height changed') }) : null,
+      el('button', { type: 'button', class: 'btn small', id: 'bldRm', text: 'Remove the building', onclick: () => { bldMenuClose(); S.bld.list.splice(i, 1); clearResults('A building was removed'); dressGrid(); uiAll(); setStatus('The building was removed.'); } })]));
+    o.textContent = ''; o.append(...rows.filter(Boolean)); o.hidden = false; const host = o.parentElement.getBoundingClientRect(), w = o.offsetWidth, hh = o.offsetHeight; o.style.left = clamp(BM.x - host.left + 10, 6, Math.max(6, host.width - w - 6)) + 'px'; o.style.top = clamp(BM.y - host.top + 10, 6, Math.max(6, host.height - hh - 6)) + 'px';
+  }
+  // adjusting a footprint: its corners become handles on the model
+  const BE = { on: false, i: -1, v: -1, orig: null, changed: false };
+  function beStop() { if (!BE.on) return; BE.on = false; BE.v = -1; BE.orig = null; wallUi(); }
+  function bldEdit(i) { const b = S.bld && S.bld.list[i]; if (!b) return; bldMenuClose(); if (WD.on) wallCancel(true); if (HM.on) hmSet(false); const r = b.ring, n = r.length; if (n > 3 && Math.hypot(r[0][0] - r[n - 1][0], r[0][1] - r[n - 1][1]) < 1e-6) r.pop();
+    BE.on = true; BE.i = i; BE.v = -1; BE.changed = false; BE.orig = { ring: r.map(p => p.slice()), rings: b.rings || null }; if (b.rings) b.rings = [r].concat(b.rings.filter(q => q !== r && q !== b.rings[0])); if (phone.matches) document.body.classList.remove('drawer'); wallUi();
+    setStatus(phone.matches ? 'Drag a corner of the footprint to move it, or a + to add a corner. Press and hold on a corner to take it out. Then Done.' : 'Drag a corner of the footprint to move it, or a + to add a corner. Right-click a corner to take it out. Enter or Done finishes, Esc puts it back. Plan view (V) is the easiest to work in.'); }
+  // the handles, with where they are on the screen: every corner, and the middle of every side
+  function beHandles() { const b = S.bld && S.bld.list[BE.i], out = []; if (!BE.on || !b) return out; const r = b.ring, at = m => { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]); return z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.3)); };
+    r.forEach((m, v) => { const m2 = r[(v + 1) % r.length]; out.push({ v, mid: false, r: at(m) }, { v, mid: true, r: at([(m[0] + m2[0]) / 2, (m[1] + m2[1]) / 2]) }); }); return out; }
+  function beHit(x, y, tol) { const rc = $('gl').getBoundingClientRect(); let best = null, bd = tol; for (const q of beHandles()) { if (!q.r) continue; const d = Math.hypot(q.r[0] - (x - rc.left), q.r[1] - (y - rc.top)) - (q.mid ? 0 : 3); if (d < bd) { bd = d; best = q; } } return best; }
+  function beGrab(x, y, touch) { const q = beHit(x, y, touch ? 24 : 13), b = S.bld.list[BE.i]; if (!q) return false; if (q.mid) { const r = b.ring, a = r[q.v], c = r[(q.v + 1) % r.length]; r.splice(q.v + 1, 0, [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2]); BE.v = q.v + 1; BE.changed = BE.dirty = true; } else { BE.v = q.v; BE.dirty = false; } labelsDirty = true; return true; }
+  function beDrag(x, y) { const q = View.pickXY(x, y), b = S.bld.list[BE.i]; if (!q || BE.v < 0) return; b.ring[BE.v] = View.sceneToMap(q[0], q[1]); BE.changed = BE.dirty = true; labelsDirty = true; if (S.bld.list.length < 600) solids(); }
+  function beApply(why) { const b = S.bld.list[BE.i]; b.c = ringMid(b.ring); b.area = Core.polyArea(b.ring); b.ed = true; clearResults(why || 'A building footprint changed'); dressGrid(); wallUi(); if (S.pane === 'surface') uiPane(); }
+  function beDrop() { if (BE.v < 0) return; const d = BE.dirty; BE.v = -1; BE.dirty = false; if (d) beApply(); else labelsDirty = true; }
+  function beRemove(v) { const b = S.bld.list[BE.i]; if (b.ring.length <= 3) return setStatus('A footprint needs three corners at least.', 'warn'); b.ring.splice(v, 1); BE.changed = true; beApply(); }
+  function beDone() { if (!BE.on) return; const b = S.bld.list[BE.i], ch = BE.changed; beStop(); setStatus(ch ? 'The footprint now covers ' + haNum(b.area) + '.' : 'The footprint was left as it was.'); uiAll(); }
+  function beCancel() { if (!BE.on) return; const b = S.bld.list[BE.i], ch = BE.changed; if (ch) { b.ring.length = 0; for (const p of BE.orig.ring) b.ring.push(p); if (BE.orig.rings) b.rings = [b.ring].concat(BE.orig.rings.slice(1)); BE.changed = false; beApply('The footprint was put back'); } beStop(); setStatus('The footprint was put back as it was.'); uiAll(); }
+  // inverts set by hand, where the council's record is plainly wrong: kept on the pipe with what it came with, so it can be put back
+  const NM = { kind: '', id: '' };
+  const srcPipe = id => S.net ? S.net.pipes.find(q => q.id === id) : null;
+  function setInvert(id, end, v) { const q = srcPipe(id), np = S.netPrep, pq = np && np.pipes.find(x => x.id === id); if (!q || !pq || !isFinite(v)) return; if (!q.il0) q.il0 = { us: q.usIL, ds: q.dsIL, was: [pq.usIL, pq.dsIL] };
+    q.usIL = end === 'us' ? Math.round(v * 1000) / 1000 : pq.usIL; q.dsIL = end === 'ds' ? Math.round(v * 1000) / 1000 : pq.dsIL; netEdited('An invert level changed'); }
+  function resetInvert(id) { const q = srcPipe(id); if (!q || !q.il0) return; q.usIL = q.il0.us; q.dsIL = q.il0.ds; delete q.il0; netEdited('The invert levels were put back'); }
+  function netEdited(why) { if (LS.on) closeLong(); clearResults(why); prepNetwork(); uiAll(); if (BM.i === -2) netMenu(); }
+  function netMenu(hit, x, y) {
+    const o = $('bldBox'), np = S.netPrep; if (!np) return bldMenuClose(); if (hit) { NM.kind = hit.pipe ? 'pipe' : 'pit'; NM.id = (hit.pipe || hit.pit).id; BM.x = x; BM.y = y; } BM.i = -2; BM.uc = false;
+    const q = NM.kind === 'pipe' ? np.pipes.find(t => t.id === NM.id) : null, p = NM.kind === 'pit' ? np.pits.find(t => t.id === NM.id) : null; if (!q && !p) return bldMenuClose();
+    const row = (label, pq, end, idn) => el('div', { class: 'bbR' }, [el('span', { text: label }), num(+pq[end === 'us' ? 'usIL' : 'dsIL'].toFixed(3), { step: 0.05, id: idn, title: 'Invert level (m)' }, v => setInvert(pq.id, end, v))]);
+    const cover = (pit, il, D) => { const z = pit.zs === pit.zs ? pit.zs : pit.sl; return z != null && z === z ? (z - il - D).toFixed(2) + ' m' : 'unknown'; }, rows = [], pipesHere = q ? [q] : [].concat(p.out >= 0 ? [np.pipes[p.out]] : [], p.inn.map(k => np.pipes[k]));
+    if (q) { const a = np.pits[q.us], b = np.pits[q.ds];
+      rows.push(el('div', { class: 'bbH' }, [el('b', { text: a.name + ' → ' + b.name }), el('button', { type: 'button', class: 'bbX', text: '×', title: 'Close', onclick: bldMenuClose })]), el('div', { class: 'bbN', style: 'margin-top:0', text: pipeSize(q) + ', ' + q.L.toFixed(1) + ' m long' }),
+        row('Upstream invert (m), at ' + a.name, q, 'us', 'ilUs'), row('Downstream invert (m), at ' + b.name, q, 'ds', 'ilDs'),
+        el('div', { class: 'bbN' + (q.S > 0 ? '' : ' warn'), text: (q.S > 0 ? 'Grade ' + (q.S * 100).toFixed(2) + '% (1 in ' + Math.round(1 / q.S) + '), full bore ' + fQ(q.Qfull) : q.S < 0 ? 'It runs uphill: it carries nothing until the water at its top end stands above the bottom end' : 'It is dead level: it carries nothing running part full') + '. Cover ' + cover(a, q.usIL, q.D) + ' at the top end, ' + cover(b, q.dsIL, q.D) + ' at the bottom.' })); }
+    else { const z = p.zs === p.zs ? p.zs : p.sl, T = Core.PIT_TYPES[p.type] || {};
+      rows.push(el('div', { class: 'bbH' }, [el('b', { text: p.name }), el('button', { type: 'button', class: 'bbX', text: '×', title: 'Close', onclick: bldMenuClose })]), el('div', { class: 'bbN', style: 'margin-top:0', text: (p.type === 'ND' ? 'Joint' : T.name || p.type) + (z != null && z === z ? ', surface at ' + z.toFixed(2) + ' m' : '') }));
+      if (p.out >= 0) rows.push(row('Pipe out to ' + np.pits[np.pipes[p.out].ds].name + ': invert here (m)', np.pipes[p.out], 'us', 'ilOut')); p.inn.forEach((k, n) => rows.push(row('Pipe in from ' + np.pits[np.pipes[k].us].name + ': invert here (m)', np.pipes[k], 'ds', 'ilIn' + n)));
+      if (!pipesHere.length) rows.push(el('div', { class: 'bbN', text: 'No pipe joins this pit: there is no invert to set.' })); else if (z != null && z === z) rows.push(el('div', { class: 'bbN', text: 'The pit is ' + (z - p.il).toFixed(2) + ' m deep to its lowest invert.' })); }
+    const hand = pipesHere.filter(t => t.hand);
+    if (hand.length) rows.push(el('div', { class: 'bbN', text: 'Set by hand' + (q ? '' : ' on ' + hand.length + ' of the pipes here') + '. ' + hand.map(t => { const s0 = srcPipe(t.id); return s0 && s0.il0 ? 'It came as ' + s0.il0.was[0].toFixed(2) + ' m down to ' + s0.il0.was[1].toFixed(2) + ' m' : ''; }).filter(Boolean).slice(0, 1).join('') + (q ? '.' : '') }));
+    const lsPipe = q || (p.out >= 0 ? np.pipes[p.out] : p.inn.length ? np.pipes[p.inn[0]] : null);
+    rows.push(el('div', { class: 'bbB' }, [lsPipe ? el('button', { type: 'button', class: 'btn small pri', id: 'netLs', text: 'Long section', title: 'The long section of this line of pipes, with the hydraulic grade line and the flow', onclick: () => { bldMenuClose(); openLong(lsPipe); } }) : null, hand.length ? el('button', { type: 'button', class: 'btn small', id: 'ilBack', text: 'Put the inverts back', onclick: () => hand.forEach(t => resetInvert(t.id)) }) : null]));
+    o.textContent = ''; o.append(...rows.filter(Boolean)); o.hidden = false; const host = o.parentElement.getBoundingClientRect(), w = o.offsetWidth, hh = o.offsetHeight; o.style.left = clamp(BM.x - host.left + 10, 6, Math.max(6, host.width - w - 6)) + 'px'; o.style.top = clamp(BM.y - host.top + 10, 6, Math.max(6, host.height - hh - 6)) + 'px';
+  }
+  // arrows at the pits while the storm plays: white ones closing in where a pit is taking water, orange ones spreading where it is coming back up
+  let fxLast = 0, fxKey = '';
+  function drawPitFx() {
+    const o = $('pitFx'), np = S.netPrep, ns = DISP.net, e = cur(), r = e && e.res; if (!np || !ns || !r || !O.net || !S.netUse || O.max || HM.on || SM.on) { if (o.firstChild) o.textContent = ''; fxKey = ''; return; }
+    const now = performance.now(), moving = DISP.playing || (DISP.live && RUN.ev === e && RUN.state === 'running'), c = View.V.cam, key = [c.tx, c.ty, c.dist, c.az, c.el, c.plan, DISP.pos, View.V.ex].join(); if (!moving && key === fxKey && now - fxLast < 400) return; fxKey = key; fxLast = now;
+    const T = now / 1000, sq = c.plan ? 1 : Math.max(0.38, Math.sin(c.el * Math.PI / 180)); let h = '';
+    for (const p of np.pits) { const cap = ns.pitCap[p.i], sur = ns.pitSur[p.i], out = sur > 0.0005 && sur > cap, q = out ? sur : cap; if (!(q > 0.0005) || p.cell < 0) continue; const z = p.zs === p.zs ? p.zs : p.sl; if (z == null || z !== z) continue; const w = View.worldXY(p.x, p.y), sc = View.projectRaw(w[0], w[1], View.wz(z + 0.1)); if (!sc) continue;
+      const sz = clamp(6 + 3 * Math.log10(1 + q * 1000), 7, 14), ph0 = (T * (out ? 0.9 : 1.15) + p.i * 0.37) % 1;
+      for (let a = 0; a < 4; a++) for (let n = 0; n < 2; n++) { const ph = (ph0 + n * 0.5) % 1, t = out ? ph : 1 - ph, R = sz * (0.9 + 2.3 * t), al = Math.sin(Math.PI * ph) * 0.95, ang = Math.PI / 4 + a * Math.PI / 2, ux = Math.cos(ang), uy = Math.sin(ang), dir = out ? 1 : -1;
+        const tx = sc[0] + ux * (R + dir * sz * 0.45), ty = sc[1] + uy * (R + dir * sz * 0.45) * sq, bx = sc[0] + ux * (R - dir * sz * 0.45), by = sc[1] + uy * (R - dir * sz * 0.45) * sq, px = -uy * sz * 0.42, py = ux * sz * 0.42 * sq;
+        h += '<path d="M' + tx.toFixed(1) + ' ' + ty.toFixed(1) + 'L' + (bx + px).toFixed(1) + ' ' + (by + py).toFixed(1) + 'L' + (bx - px).toFixed(1) + ' ' + (by - py).toFixed(1) + 'Z" fill="' + (out ? '#ffb066' : '#fff') + '" stroke="#0b2a3d" stroke-width="0.8" opacity="' + al.toFixed(2) + '"/>'; } }
+    o.innerHTML = h;
+  }
+  // a right-click (or a press and hold) on the model: the long section of a line of pipes, or what can be done with a building
+  function ctxAt(x, y) { if (!S.sg || WD.on || HM.on) return; if (BE.on) { const q = beHit(x, y, 16); if (q && !q.mid) beRemove(q.v); return; } const hit = netAt(x, y); if (hit) { netTip(); return netMenu(hit, x, y); } const i = bldAt(x, y); if (i >= 0) { netTip(); bldMenu(i, x, y); } else bldMenuClose(); }
   function removeWall(i) { if (i == null) S.walls = []; else S.walls.splice(i, 1); clearResults('A wall was removed'); dressGrid(); uiAll(); }
   function setIfd(ifd, name, fromHub) { if (ifd !== Core.BRIS_IFD) ifd = Object.assign({}, ifd, { builtIn: false }); if (!fromHub) { S.hub = null; S.hubSel = ''; } S.hubErr = null; S.ifd = ifd; S.ifdName = name; for (const e of S.events) if (e.kind === 'ifd') { refreshStorm(e); } clearResults('The rainfall changed'); setStatus(name + ': IFD table with ' + ifd.durs.length + ' durations and ' + ifd.aeps.length + ' AEPs' + (ifd.lat ? ' at ' + ifd.lat + ', ' + ifd.lon : '') + '. The storm events now use it.'); uiAll(); }
   /* ================================================================ IFD for a location: the ARR Data Hub */
@@ -2699,17 +2869,20 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     for (const l of site.lots) for (const r of l.rings) add(r, 'lot'); for (const r of site.subj.rings) add(r, 'subject'); if (site.poly && S.src.fromSite === 'area') add(site.poly, 'area');
   }
   function drawVec() {
-    const elv = $('vec'); if (!S.sg || HM.on || (!OV.lines.length && !WD.on && !(OV.pads && OV.pads.length))) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
+    const elv = $('vec'); if (!S.sg || HM.on || (!OV.lines.length && !WD.on && !BE.on && !(OV.pads && OV.pads.length))) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
     if (O.lots) for (const L of OV.lines) { let pen = false, d = ''; for (const q of L.pts) { if (q[2] == null) { pen = false; continue; } const r = View.projectRaw(q[0], q[1], View.wz(q[2] + 0.25)); if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; } D[L.kind] += d; }
     let h = ''; if (D.lot) h += '<path d="' + D.lot + '" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="2.6"/><path d="' + D.lot + '" fill="none" stroke="#fff" stroke-width="1"/>';
     if (D.subject) h += '<path d="' + D.subject + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4.4"/><path d="' + D.subject + '" fill="none" stroke="#ffd400" stroke-width="2.2"/>';
     if (D.area) h += '<path d="' + D.area + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4"/><path d="' + D.area + '" fill="none" stroke="#f6ead2" stroke-width="1.8" stroke-dasharray="7 4"/>';
     for (const P of OV.pads || []) { let d = '', pen = false, nums = ''; for (const m of P) { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]), r = z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.15)); if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; if (m[2] && S.pane === 'earth') nums += '<circle cx="' + r[0].toFixed(1) + '" cy="' + r[1].toFixed(1) + '" r="8" fill="#111" stroke="#ffb066" stroke-width="1.5"/><text x="' + r[0].toFixed(1) + '" y="' + (r[1] + 3.6).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" font-family="Helvetica,Arial,sans-serif" fill="#fff">' + m[2] + '</text>'; }
       if (d) h += '<path d="' + d + 'Z" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="4"/><path d="' + d + 'Z" fill="none" stroke="#ffb066" stroke-width="2" stroke-dasharray="9 5"/>' + nums; }
-    if (WD.on) { const P = WD.pts.concat(WD.hover && WD.pts.length ? [WD.hover] : []).concat(WD.kind === 'pad' && WD.pts.length > 1 ? [WD.pts[0]] : []), R = P.map(m => { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]); return z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.3)); }); let d = '', pen = false;
+    if (WD.on) { const P = WD.pts.concat(WD.hover && WD.pts.length ? [WD.hover] : []).concat((WD.kind === 'pad' || WD.kind === 'bld') && WD.pts.length > 1 ? [WD.pts[0]] : []), R = P.map(m => { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]); return z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.3)); }); let d = '', pen = false;
       for (const r of R) { if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; }
       if (d) h += '<path d="' + d + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="5.5" stroke-linejoin="round"/><path d="' + d + '" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-linejoin="round"/>';
       R.slice(0, WD.pts.length).forEach(r => { if (r) h += '<circle cx="' + r[0].toFixed(1) + '" cy="' + r[1].toFixed(1) + '" r="4.5" fill="#fff" stroke="#a4482b" stroke-width="2"/>'; }); }
+    if (BE.on) { const Hn = beHandles(), V = Hn.filter(q => !q.mid && q.r); let d = ''; V.forEach((q, i) => { d += (i ? 'L' : 'M') + q.r[0].toFixed(1) + ' ' + q.r[1].toFixed(1); });
+      if (d && V.length === Hn.length / 2) h += '<path d="' + d + 'Z" fill="rgba(255,138,61,.16)" stroke="#000" stroke-opacity=".6" stroke-width="5"/><path d="' + d + 'Z" fill="none" stroke="#ff8a3d" stroke-width="2.6" stroke-linejoin="round"/>';
+      for (const q of Hn) { if (!q.r) continue; const x = q.r[0].toFixed(1), y = q.r[1].toFixed(1); h += q.mid ? '<circle cx="' + x + '" cy="' + y + '" r="6" fill="#222" stroke="#ff8a3d" stroke-width="1.4"/><path d="M' + (q.r[0] - 3).toFixed(1) + ' ' + y + 'h6M' + x + ' ' + (q.r[1] - 3).toFixed(1) + 'v6" stroke="#fff" stroke-width="1.4"/>' : '<circle cx="' + x + '" cy="' + y + '" r="' + (q.v === BE.v ? 8 : 6.5) + '" fill="#fff" stroke="#a4482b" stroke-width="2.4"/>'; } }
     elv.innerHTML = h;
   }
   function bindSearch() {
@@ -2792,19 +2965,19 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // the before and after sheet of one quantity: the maximum before, the maximum after, and the change
   function cmpData(q) {
     const e = cur(), sg = S.sg, C = Maps.CMP[q], F = impactFields(e, q), f2 = v => (v >= 100 ? v.toFixed(1) : v.toFixed(2)), sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
-    const D = { sg, q, Q: C, pal: HM.pal, edges: [], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, pads: S.pads.map(p => p.pts), single: false, cmp: F };
-    D.heading = C.title + ' (' + C.unit + ') BEFORE AND AFTER THE EARTHWORKS – MAXIMUM OVER THE STORM'; D.sub = 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : ''); D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
+    const D = { sg, q, Q: C, pal: HM.pal, edges: [], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, dams: S.dams, pads: S.padsOn ? S.pads.map(p => p.pts) : [], single: false, cmp: F };
+    D.heading = C.title + ' (' + C.unit + ') BEFORE AND AFTER ' + worksName().toUpperCase() + ' – MAXIMUM OVER THE STORM'; D.sub = 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : ''); D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
     D.foot = STAMP + ' · rain on grid · a first look at how the site behaves, not a design model · ' + new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
     let edges; if (q === 'level') { const lo = isFinite(F.lo) ? F.lo : sg.zmin, hi = isFinite(F.hi) ? F.hi : sg.zmax, step = niceUp(Math.max(0.2, hi - lo) / 8, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]), st = Math.floor(lo / step) * step; edges = []; for (let v = st; v < hi + 1e-9 && edges.length < 12; v += step) edges.push(+v.toFixed(2)); if (!edges.length) edges = [st]; } else edges = HM.bands[q];
     const cols = Maps.bandCols(HM.pal, edges.length), sgPre = sg._pre || (sg._pre = Object.assign({}, sg, { zb: sg.z0, _shade: null })), css = c => 'rgb(' + c.join(',') + ')', mxOf = (A, M) => { let m = -Infinity; for (let k = 0; k < A.length; k++) if (sg.act[k] && (!M || M[k]) && A[k] > m) m = A[k]; return isFinite(m) ? m : 0; };
-    const lev = q === 'level', P = [{ title: 'BEFORE', labels: ['existing ground'], F: F.pre, sg: sgPre, mask: lev ? F.m0 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.pre, lev ? F.m0 : null)) + ' ' + C.unit },
-      { title: 'AFTER', labels: ['with the earthworks'], F: F.post, mask: lev ? F.m1 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.post, lev ? F.m1 : null)) + ' ' + C.unit },
+    const lev = q === 'level', P = [{ title: 'BEFORE', labels: [S.sg.pad ? 'existing ground' : 'without the check dams'], F: F.pre, sg: sgPre, mask: lev ? F.m0 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.pre, lev ? F.m0 : null)) + ' ' + C.unit },
+      { title: 'AFTER', labels: ['with ' + worksName()], F: F.post, mask: lev ? F.m1 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.post, lev ? F.m1 : null)) + ' ' + C.unit },
       { title: 'CHANGE', labels: [lev ? 'afflux: after less before' : 'after less before'], F: F.diff, edges: C.d, cols: Maps.DIV, div: true, none: 4, maxText: sgn(F.dn) + ' to ' + sgn(F.up) + ' ' + C.unit + ' off the earthworks' }];
     HM.np = P.length; if (HM.single >= P.length) HM.single = -1; D.panels = HM.single >= 0 ? [P[HM.single]] : P; D.single = HM.single >= 0; D.cint = HM.shade ? niceUp(O.cint * (D.single ? 1 : 2), [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]) : 0;
     const R1 = [[css(cols[cols.length - 1]), 'over ' + f2(edges[edges.length - 1])]]; for (let i = edges.length - 2; i >= 0; i--) R1.push([css(cols[i]), f2(edges[i]) + ' – ' + f2(edges[i + 1])]); R1.push(['#e9e9e9', lev ? 'dry' : 'under ' + f2(edges[0])]);
     const d = C.d, R2 = [[css(Maps.DIV[8]), 'over ' + sgn(d[7])]]; for (let i = 7; i >= 1; i--) R2.push([i === 4 ? '#e9e9e9' : css(Maps.DIV[i]), i === 4 ? 'within ' + Math.abs(d[4]).toFixed(2) + ': no change' : sgn(d[i - 1]) + ' to ' + sgn(d[i])]); R2.push([css(Maps.DIV[0]), 'under ' + sgn(d[0])]);
     D.legends = [{ title: C.name.toUpperCase() + ' (' + C.unit + ')', rows: R1 }, { title: C.change + ' (' + C.unit + ')', rows: R2 }];
-    D.lnotes = ['Earthworks outlined with a dashed line.' + (D.bld ? ' Buildings in grey.' : '') + (D.net ? ' Pits and pipes in black.' : ''), lev ? 'Where the ground was dry before, the rise is measured from the ground.' : q === 'depth' ? 'On the earthworks the depth is over the new ground.' : 'Mapped where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more.'];
+    D.lnotes = [(D.pads.length ? 'Earthworks outlined with a dashed line.' : '') + (S.dams.length ? ' Check dams in green.' : '') + (D.bld ? ' Buildings in grey.' : '') + (D.net ? ' Pits and pipes in black.' : ''), lev ? 'Where the ground was dry before, the rise is measured from the ground.' : q === 'depth' ? 'On the earthworks the depth is over the new ground.' : 'Mapped where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more.'];
     return D;
   }
   // the before and after report: a summary page, then a sheet for each of water level, depth, velocity and D × V, as one A3 PDF
@@ -2814,14 +2987,14 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       const I = impactStats(e), E = sg.ew || { cut: 0, fill: 0, per: [] }, M = S.model, D0 = cmpData('level'), b = e.base.stats, a = e.res.stats, vol = v => fN(v, 0) + ' m³';
       const padRows = S.pads.map((p, i) => { const Z = Core.padLevels(p), lo = Math.min(...Z), hi = Math.max(...Z), pr = E.per[i] || { cut: 0, fill: 0 }; return [p.name, haNum(Core.polyArea(p.pts)) + ', ' + (hi - lo < 0.0005 ? 'level ' + lo.toFixed(2) + ' m' : 'levels ' + lo.toFixed(2) + ' to ' + hi.toFixed(2) + ' m') + ', batters 1 in ' + p.bat + ', ' + fN(pr.cut, 0) + ' m³ cut, ' + fN(pr.fill, 0) + ' m³ fill']; });
       if (S.dsurf) padRows.unshift(['Design surface', S.dsurf.name + ': ' + haNum(S.dsurf.n * sg.dx * sg.dx) + ', ' + fN(S.dsurf.cut, 0) + ' m³ cut, ' + fN(S.dsurf.fill, 0) + ' m³ fill']); padRows.push(['All earthworks', fN(E.cut, 0) + ' m³ cut, ' + fN(E.fill, 0) + ' m³ fill (to the ground model, batters included)']);
-      Maps.drawSummary(ctx, PW, PH, { u: PW / 1400, heading: 'FLOOD IMPACT OF THE EARTHWORKS – BEFORE AND AFTER', sub: D0.sub, sub2: D0.sub2, foot: D0.foot, cols: [
+      Maps.drawSummary(ctx, PW, PH, { u: PW / 1400, heading: 'FLOOD IMPACT OF ' + worksName().toUpperCase() + ' – BEFORE AND AFTER', sub: D0.sub, sub2: D0.sub2, foot: D0.foot, cols: [
         [{ title: 'The site and the storm', rows: [['Site', S.srcName], ['Ground', S.site && S.src.fromSite ? groundName(S.site) : 'imported surface'], ['Model', fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m (' + haNum(sg.nAct * sg.dx * sg.dx) + ')'], ['Storm', e.name + ', ' + e.sub], ['Rain', fN(a.rainMm, 1) + ' mm; runoff ' + fN((a.rain - a.loss) / Math.max(1e-9, a.rain) * 100, 0) + '%'], ['Roughness and losses', 'n ' + M.n + '; ' + M.fi + '% impervious; pervious loss ' + M.ilP + ' mm then ' + M.clP + ' mm/h'], ['Buildings', sg.nBld ? fN(sg.nBld, 0) + ' as blocks ' + S.bldH + ' m high' : 'none'], ['Walls', S.walls.length ? String(S.walls.length) : 'none'], ['Pits and pipes', S.netPrep && S.netUse ? S.netName + ': ' + S.netPrep.pits.length + ' pits, ' + S.netPrep.pipes.length + ' pipes' : 'none in the run']] },
-          { title: 'The earthworks', rows: padRows }],
-        [{ title: 'Change in water level (afflux), off the earthworks', rows: [['Highest rise', I.maxUp >= 0.005 ? '+' + I.maxUp.toFixed(3) + ' m' + (I.at ? ' at E ' + I.at[0].toFixed(1) + ', N ' + I.at[1].toFixed(1) : '') : 'none'], ['Greatest fall', I.maxDown <= -0.005 ? I.maxDown.toFixed(3) + ' m' : 'none'], ['Rises 10 mm or more', haNum(I.a10)], ['Rises 50 mm or more', haNum(I.a50)], ['Rises 100 mm or more', haNum(I.a100)], ['Falls 10 mm or more', haNum(I.d10)], ['Ground newly wet', haNum(I.wetNew)], ['Ground no longer wet', haNum(I.wetGone)]] },
+          { title: 'The works', rows: padRows.concat(S.dams.map((d, i) => ['Check dam ' + (i + 1), fN(wallLen(d), 1) + ' m long, ' + d.h + ' m high' + (sg.dam[i] && sg.dam[i].crest != null ? ', crest at ' + sg.dam[i].crest.toFixed(2) + ' m' : '')])) }],
+        [{ title: 'Change in water level (afflux)' + (sg.pad ? ', off the earthworks' : ''), rows: [['Highest rise', I.maxUp >= 0.005 ? '+' + I.maxUp.toFixed(3) + ' m' + (I.at ? ' at E ' + I.at[0].toFixed(1) + ', N ' + I.at[1].toFixed(1) : '') : 'none'], ['Greatest fall', I.maxDown <= -0.005 ? I.maxDown.toFixed(3) + ' m' : 'none'], ['Rises 10 mm or more', haNum(I.a10)], ['Rises 50 mm or more', haNum(I.a50)], ['Rises 100 mm or more', haNum(I.a100)], ['Falls 10 mm or more', haNum(I.d10)], ['Ground newly wet', haNum(I.wetNew)], ['Ground no longer wet', haNum(I.wetGone)]] },
           { title: 'Before and after', rows: [['Peak depth', I.pk0.toFixed(2) + ' m before, ' + I.pk1.toFixed(2) + ' m after'], ['Peak speed', peakOf(e.base.maxV).toFixed(2) + ' m/s before, ' + peakOf(e.res.maxV).toFixed(2) + ' m/s after'], ['Wet ground (' + Maps.MIN_D * 1000 + ' mm or more)', haNum(I.w0) + ' before, ' + haNum(I.w1) + ' after'], ['Left at the edges', vol(b.out) + ' before, ' + vol(a.out) + ' after'], ['On the surface at the end', vol(b.store) + ' before, ' + vol(a.store) + ' after'], S.netPrep && S.netUse ? ['Into pits', vol(b.cap) + ' before, ' + vol(a.cap) + ' after'] : null, ['Volume balance', fN(Math.abs(b.err), 2) + ' m³ before, ' + fN(Math.abs(a.err), 2) + ' m³ after']].filter(Boolean) }]],
-        notes: ['Each of the following pages shows one measure as its maximum over the storm: before (the existing ground), after (with the earthworks), and the change, after less before. Water level, depth, velocity and depth × velocity follow in turn.',
-          'The two runs differ only in the earthworks: the same storm, losses, roughness, buildings, walls and pits and pipes. A rise in water level is afflux; blue is a fall, yellow to red a rise, and grey is within 10 mm (no change).',
-          'Rises and falls are counted off the earthworks, on ground that has not changed, where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run. Where ground was dry before and is wet after, the rise is measured from the ground.',
+        notes: ['Each of the following pages shows one measure as its maximum over the storm: before (' + (sg.pad ? 'the existing ground' : 'without the check dams') + '), after (with ' + worksName() + '), and the change, after less before. Water level, depth, velocity and depth × velocity follow in turn.',
+          'The two runs differ only in ' + worksName() + ': the same storm, losses, roughness, buildings, walls and pits and pipes. A rise in water level is afflux; blue is a fall, yellow to red a rise, and grey is within 10 mm (no change).',
+          'Rises and falls are counted ' + (sg.pad ? 'off the earthworks, on ground that has not changed, ' : '') + 'where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run. Where ground was dry before and is wet after, the rise is measured from the ground.',
           'Griddy is a rain-on-grid model for a first look at how a site behaves. Water reaching the edge of the model leaves it and nothing runs on from outside, so afflux near the edge, and any impact up or downstream of the model, is not shown. Check anything that matters in TUFLOW or HEC-RAS.'] });
       await shot();
       for (const q of ['level', 'depth', 'vel', 'dv']) { busy('Drawing the report: ' + Maps.CMP[q].name.toLowerCase() + '…'); await tickUI(); const D = cmpData(q); D.u = PW / 1400; Maps.drawSheet(ctx, PW, PH, D); await shot(); }
@@ -2831,7 +3004,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   function hmData() {
     if (HM.cmp && impactReady(cur())) return cmpData(HM.cq);
-    const e = cur(), r = e && e.res, sg = S.sg, Q = Maps.QTY[HM.q], D = { sg, q: HM.q, pal: HM.pal, edges: HM.bands[HM.q], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, single: false };
+    const e = cur(), r = e && e.res, sg = S.sg, Q = Maps.QTY[HM.q], D = { sg, q: HM.q, pal: HM.pal, edges: HM.bands[HM.q], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, dams: S.dams, single: false };
     D.heading = Q.title + ' (' + Q.unit + ') AT THE CRITICAL TIMES OF THE STORM'; D.sub = e ? 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : '') : ''; D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
     D.foot = STAMP + ' · rain on grid · a first look at how the site behaves, not a design model · ' + new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
     HM.np = 0; if (!r || r.status !== 'done') { D.empty = r ? 'The heat maps are drawn when the storm has finished (' + Math.round(r.t / r.tEnd * 100) + '% so far).' : 'Press Run to simulate this storm. Its heat maps are drawn here.'; return D; }
@@ -2897,15 +3070,19 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
             : 'The ground is interpolated between the ' + site.cont.interval + ' m contours, so it cannot show anything smaller than that: kerbs, low bunds, drains and buildings are not in it, and a hilltop or the floor of a hollow is left flat at its last contour.' + (site.demWhy ? ' (The LiDAR ground model could not be used: ' + site.demWhy + '.)' : '') })); }
       if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
         if (S.surfaces.length > 1) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, field('Surface in the project', select(S.surfaces.map((s, i) => [i, s.name]), S.surfaces.indexOf(g), v => setSurface(S.surfaces[+v], S.srcName.split(' – ')[0] + ' – ' + S.surfaces[+v].name, true)), true)));
-        const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m)']].concat([0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50].filter(c => c >= Math.min(g.cx, g.cy) * 0.5 && (g.W * g.cx / c) * (g.H * g.cy / c) <= 450000 && (g.W * g.cx / c) >= 3).map(c => [c, c + ' m  (' + fN((g.W * g.cx / c) * (g.H * g.cy / c), 0) + ' cells)']));
+        const src0 = Math.min(g.cx, g.cy), nOf = c => (g.W * g.cx / c) * (g.H * g.cy / c), tOf = c => { const P = S.perf, e0 = cur(); if (!P || !e0 || !e0.storm) return ''; const t = P.wall * Math.pow(P.dx / c, 3) * ((e0.storm.durMin + S.model.runOn) * 60 / P.tEnd); return t < 45 ? '' : t < 5400 ? ', about ' + Math.max(1, Math.round(t / 60)) + ' min' : ', about ' + (t / 3600).toFixed(1) + ' h'; };
+        const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m)']].concat([0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50].filter(c => c >= Math.min(0.5, src0 * 0.5) && nOf(c) <= maxCells() && (g.W * g.cx / c) >= 3).map(c => [c, c + ' m  (' + fN(nOf(c), 0) + ' cells' + tOf(c) + ')']));
+        const fine = [0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50].find(c => nOf(c) <= maxCells()), half = nOf(0.5) <= maxCells();
         b.append(sub('Simulation grid'), el('div', { class: 'grid' }, [field('Cell size', select(opts, S.cell, v => { S.cell = v; rebuildGrid(); })), field('Cells in use', el('input', { type: 'text', value: fN(sg.nAct, 0) + ' at ' + sg.dx + ' m', disabled: true }))]),
-          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: halving the cell size takes about eight times as long. Levels are averaged into each cell.' }));
-        { const wk = surfWkid(), has = S.bld && S.bld.list.length; b.append(sub('Buildings'));
+          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: halving the cell size takes about eight times as long. ' + (half ? '0.5 m cells are on offer for this model' : 'The finest this model can run at is ' + fine + ' m: 0.5 m cells need it to be ' + haNum(maxCells() * 0.25) + ' or less' + (phone.matches ? ' on a phone' : '') + ', measured as the rectangle round it') + (sg.dx < src0 * 0.999 ? '. The cells are finer than the ' + +src0.toFixed(2) + ' m levels, which are read between: the water moves in finer steps, but the ground has no more detail than the levels hold' : '') + '. A slow run only has to be made once: it is kept, and Replay plays it back at normal speed.' }));
+        { const wk = surfWkid(), has = S.bld && S.bld.list.length, nOwn = has ? S.bld.list.filter(q => q.own).length : 0, nSet = has ? S.bld.list.filter(q => q.h > 0).length : 0, nUc = has ? S.bld.list.filter(q => q.ucr > 0).length : 0; b.append(sub('Buildings'));
           if (has) b.append(el('div', { class: 'grid' }, [el('label', { class: 'chk wide' }, [el('input', { type: 'checkbox', checked: S.bldOn, onchange: ev => { S.bldOn = ev.target.checked; clearResults('The buildings were switched ' + (S.bldOn ? 'in' : 'out')); dressGrid(); uiAll(); } }), 'Buildings stand in the way of the flow']),
-            field('Building height (m)', num(S.bldH, { min: 0.5, max: 30, step: 0.5 }, v => { S.bldH = v; clearResults('The building height changed'); dressGrid(); uiAll(); })), field('On the model', el('input', { type: 'text', disabled: true, value: S.bldOn ? fN(sg.nBld, 0) + ' buildings, ' + haNum(sg.nBldCells * sg.dx * sg.dx) : 'switched out' }))]));
+            field(nSet ? 'Height of the rest (m)' : 'Building height (m)', num(S.bldH, { min: 0.5, max: 30, step: 0.5 }, v => { S.bldH = v; clearResults('The building height changed'); dressGrid(); uiAll(); })), field('On the model', el('input', { type: 'text', disabled: true, value: S.bldOn ? fN(sg.nBld, 0) + ' buildings, ' + haNum((sg.nBldCells + sg.nUc) * sg.dx * sg.dx) : 'switched out' }))]));
+          if (has && (nOwn || nSet || nUc)) b.append(kv([nOwn ? ['Drawn here', String(nOwn)] : null, nSet ? ['With a height of their own', String(nSet)] : null, nUc ? ['With an undercroft', nUc + (S.bldOn ? ', ' + haNum(sg.nUc * sg.dx * sg.dx) + ' open beneath' : '')] : null]));
           if (S.bldBusy) b.append(el('div', { class: 'note', text: 'Fetching the building outlines…' })); else if (S.bldMsg) b.append(el('div', { class: 'note', text: S.bldMsg }));
-          if (wk && !S.bldBusy) b.append(el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: has ? 'Fetch the building outlines again' : 'Get the building outlines', onclick: () => fetchBuildings(false) })));
-          b.append(el('p', { class: 'hint', text: has ? 'The outlines are the Queensland Government\'s, traced from LiDAR. Every cell whose middle is inside one is lifted by the building height: the flow has to go round, and the rain that lands on a roof runs off its edges onto the ground beside it. A gap between two buildings narrower than a cell may close or stay open, depending on where the cells fall.' : wk ? 'Building outlines traced from LiDAR by the Queensland Government, stood on the model as blocks 3 m high that the flow has to go round. A searched site gets them by itself.' : 'Building outlines need a surface in MGA coordinates (a searched site, or a file that says its zone).' }));
+          b.append(el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', id: 'bldDraw', text: 'Draw a building', title: 'Click each corner of its footprint on the model; double-click to finish. It stands ' + S.bldH + ' m high until you set its height', onclick: bldStart }), wk && !S.bldBusy ? el('button', { type: 'button', class: 'btn small', text: has ? 'Fetch the building outlines again' : 'Get the building outlines', title: has ? 'Brings the State\'s outlines back as they are published: buildings drawn here stay, changes made to the State\'s ones are lost' : '', onclick: () => fetchBuildings(false) }) : null]));
+          if (has) b.append(el('p', { class: 'hint', style: 'margin-bottom:0', text: (phone.matches ? 'Press and hold on a building' : 'Right-click a building') + ' on the model to raise or lower it, give it an undercroft, adjust its footprint or remove it.' }));
+          b.append(el('p', { class: 'hint', text: has ? 'The outlines are the Queensland Government\'s, traced from LiDAR. Every cell whose middle is inside one is lifted by the building height: the flow has to go round, and the rain that lands on a roof runs off its edges onto the ground beside it. A gap between two buildings narrower than a cell may close or stay open, depending on where the cells fall. A building with an undercroft stands clear of the ground: water passes beneath it up to the clear height, and its columns are not modelled.' : wk ? 'Building outlines traced from LiDAR by the Queensland Government, stood on the model as blocks 3 m high that the flow has to go round. A searched site gets them by itself.' : 'Building outlines need a surface in MGA coordinates (a searched site, or a file that says its zone).' }));
           b.append(sub('Walls'), el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Draw a wall', title: 'Click along the line of the wall on the model; double-click to finish', onclick: wallStart }), S.walls.length > 1 ? el('button', { type: 'button', class: 'btn small', text: 'Remove all walls', onclick: () => removeWall(null) }) : null]));
           if (S.walls.length) b.append(el('table', { class: 'tbl' }, S.walls.map((w, i) => el('tr', null, [el('td', { text: 'Wall ' + (i + 1) }), el('td', { text: fN(wallLen(w), 1) + ' m' }), el('td', { style: 'text-align:right' }, el('button', { type: 'button', class: 'btn small', text: 'Remove', onclick: () => removeWall(i) }))]))));
           b.append(el('p', { class: 'hint', text: 'A wall is a line no water crosses, however deep it gets: a solid fence, a retaining wall, a levee, a noise barrier. It takes up no room of its own. Leave a gap between two walls where water can get through.' })); }
@@ -2922,27 +3099,33 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     earth(b) {
       const sg = S.sg, e = cur(); b.append(sub('Earthworks'));
       if (!sg) { b.append(el('p', { class: 'hint', text: 'Search for a site or import a surface first. Then draw a pad on it, or bring one in, and see what it does to the flood.' })); return; }
-      b.append(big('<path d="M4 17l4-9h8l4 9z"/><path d="M8 8l1.500-3h5L16 8"/>', 'Draw a pad', 'Click each corner on the model, then double-click. As in Sandpit it starts flat at the existing level in its middle, with batters out to the ground: set its level, the level of any corner and the batter slope below', padStart),
+      b.append(big('<path d="M4 17l4-9h8l4 9z"/><path d="M8 8l1.500-3h5L16 8"/>', 'Draw a pad', 'Click each corner on the model, then double-click. It is flat on top, at the level where its cut and fill balance (and never less than 0.5 m above the ground at its lowest corner), with batters out to the ground: set its level and the batter slope below', padStart),
         big(IMP, 'Import pads or a design surface', 'A Sandpit or Groundwork project (its earthworks pads), or a design surface as LandXML, DXF 3D faces, GeoTIFF, .asc or XYZ', () => pickFiles('pad')));
       const has = S.pads.length || S.dsurf, E = sg.ew;
       b.append(el('div', { class: 'grid', style: 'margin-top:4px' }, [field('Batter for new pads, 1 in', num(S.padBat, { min: 0.2, max: 50, step: 0.5 }, v => { S.padBat = v; })), has ? el('label', { class: 'chk', style: 'align-self:end;padding-bottom:8px' }, [el('input', { type: 'checkbox', checked: S.padsOn, onchange: ev => { S.padsOn = ev.target.checked; earthChanged('The earthworks were switched ' + (S.padsOn ? 'in' : 'out')); } }), 'Built']) : null]));
-      if (!has) { b.append(el('p', { class: 'hint', text: 'A pad is new ground: water runs over it and round it as it would once it is built. Run the storm before and after to see what it does to the flood, and save the maps of both and of the change as a report.' })); return; }
+      if (!has) b.append(el('p', { class: 'hint', text: 'A pad is new ground: water runs over it and round it as it would once it is built. Run the storm before and after to see what it does to the flood, and save the maps of both and of the change as a report.' }));
       if (S.dsurf) b.append(sub('Design surface'), kv([['File', S.dsurf.name], ['Over the model', S.padsOn ? haNum((S.dsurf.n || 0) * sg.dx * sg.dx) : 'switched out'], S.padsOn ? ['Cut and fill', fN(S.dsurf.cut, 0) + ' m³ cut, ' + fN(S.dsurf.fill, 0) + ' m³ fill'] : null]), el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the design surface', onclick: () => { S.dsurf = null; earthChanged('The design surface was removed'); } })));
       S.pads.forEach((p, i) => { const Z = Core.padLevels(p), mean = Z.reduce((a, v) => a + v, 0) / Z.length, flat = Math.max(...Z) - Math.min(...Z) < 0.0005, per = E && E.per[i], set = fn => { p.z = fn(Core.padLevels(p)).map(v => Math.round(v * 1000) / 1000); earthChanged(); };
         b.append(sub(p.name + '  ·  ' + haNum(Core.polyArea(p.pts))), el('div', { class: 'grid' }, [field(flat ? 'Level (m)' : 'Mean level (m): moves the whole pad', num(+mean.toFixed(3), { step: 0.05 }, v => set(zz => flat ? zz.map(() => v) : zz.map(z => z + (v - mean))))), field('Batters, 1 in', num(p.bat, { min: 0.2, max: 50, step: 0.5 }, v => { p.bat = v; earthChanged(); }))]),
-          el('div', { class: 'padCn' }, Z.map((z, c) => el('label', null, [el('i', { text: String(c + 1) }), num(+z.toFixed(3), { step: 0.05, title: 'Level at corner ' + (c + 1) }, v => set(zz => { zz[c] = v; return zz; }))]))),
-          per && S.padsOn ? el('p', { class: 'hint', style: 'margin:6px 0 0', text: fN(per.cut, 0) + ' m³ of cut and ' + fN(per.fill, 0) + ' m³ of fill, batters included (to the ground model, bank volumes).' }) : null,
-          el('div', { class: 'btns' }, [flat ? null : el('button', { type: 'button', class: 'btn small', text: 'One level for all of it', onclick: () => set(zz => zz.map(() => mean)) }), el('button', { type: 'button', class: 'btn small', text: 'Remove', onclick: () => { S.pads.splice(i, 1); earthChanged('A pad was removed'); } })])); });
+          flat ? '' : el('div', { class: 'padCn' }, Z.map((z, c) => el('label', null, [el('i', { text: String(c + 1) }), num(+z.toFixed(3), { step: 0.05, title: 'Level at corner ' + (c + 1) }, v => set(zz => { zz[c] = v; return zz; }))]))),
+          per && S.padsOn ? el('p', { class: 'hint', style: 'margin:6px 0 0', text: fN(per.cut, 0) + ' m³ of cut and ' + fN(per.fill, 0) + ' m³ of fill, batters included (to the ground model, bank volumes).' }) : '',
+          el('div', { class: 'btns' }, [flat ? null : el('button', { type: 'button', class: 'btn small', text: 'Make it flat', onclick: () => set(zz => zz.map(() => mean)) }), el('button', { type: 'button', class: 'btn small', text: 'Balance cut and fill', title: 'Sets the pad flat at the level where its cut and its fill are the same, batters included, and never less than 0.5 m above the ground at its lowest corner', onclick: () => { const t = padStartLevel(p.pts, p.bat); if (t.z === t.z) { p.st = t; set(zz => zz.map(() => t.z)); setStatus(p.name + ': flat at ' + t.z.toFixed(2) + ' m' + (t.raised ? ', 0.5 m above the ground at its lowest corner (cut and fill would balance at ' + t.bal.toFixed(2) + ' m).' : ', where its cut and fill balance.')); } } }), el('button', { type: 'button', class: 'btn small', text: 'Remove', onclick: () => { S.pads.splice(i, 1); earthChanged('A pad was removed'); } })])); });
       if (E && S.padsOn && (S.pads.length > 1 || (S.pads.length && S.dsurf))) b.append(kv([['All the earthworks', fN(E.cut, 0) + ' m³ cut, ' + fN(E.fill, 0) + ' m³ fill, net ' + fN(Math.abs(E.fill - E.cut), 0) + ' m³ ' + (E.fill >= E.cut ? 'fill' : 'cut')]]));
-      b.append(el('p', { class: 'hint', text: 'The numbers on the model are the corners. Type a level at a corner to tilt the pad; the surface between corners is flat in triangles, as in Sandpit. Retaining walls and feature lines are not drawn here: bring those in as a design surface.' }));
+      if (S.pads.length) b.append(el('p', { class: 'hint', text: 'A pad drawn here is flat on top and shows on the model as hatched earth, its batters hatched the other way. ' + (S.pads.some(q => { const zz = Core.padLevels(q); return Math.max(...zz) - Math.min(...zz) >= 0.0005; }) ? 'A pad brought in from Sandpit keeps the corner levels it came with (the numbers on the model are its corners). ' : '') + 'Retaining walls and feature lines are not drawn here: bring those in as a design surface.' }));
+      // check dams
+      b.append(sub('Check dams'), el('div', { class: 'grid' }, [field('Height of new check dams (m)', num(S.damH, { min: 0.05, max: 5, step: 0.05 }, v => { S.damH = v; })), el('div', { class: 'btns', style: 'align-self:end;margin:0 0 3px' }, el('button', { type: 'button', class: 'btn small', id: 'damDraw', text: 'Draw a check dam', title: 'Click along its line across the flow path, from bank to bank; double-click to finish', onclick: damStart }))]));
+      if (S.dams.length) b.append(el('table', { class: 'tbl' }, S.dams.map((d, i) => { const I = sg.dam && sg.dam[i]; return el('tr', null, [el('td', { text: 'Dam ' + (i + 1) }), el('td', { text: fN(wallLen(d), 1) + ' m' + (I && I.crest != null ? ', crest ' + I.crest.toFixed(2) + ' m' : ', too short for the cells') }), el('td', null, num(d.h, { min: 0.05, max: 5, step: 0.05, title: 'Height of the crest above the lowest ground the dam crosses (m)', style: 'width:70px;height:28px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px' }, v => { d.h = v; earthChanged('A check dam changed'); })), el('td', { style: 'text-align:right' }, el('button', { type: 'button', class: 'btn small', text: 'Remove', onclick: () => { S.dams.splice(i, 1); earthChanged('A check dam was removed'); } }))]); })));
+      b.append(el('p', { class: 'hint', text: 'A check dam is a low barrier across a flow path with a level crest, its height above the lowest ground it crosses. Water builds up behind it and spills over the crest as over a weir, and where the ground stands higher than the crest the dam does nothing. Run a before and after, then look at the velocity maps: slower behind each dam, quicker over and just below it. Run it down to the banks, or the water goes round the ends.' }));
+      if (!has && !S.dams.length) return;
+      const wn = worksName();
       // before and after
       const ok = impactReady(e), I = ok ? impactStats(e) : null, busyNow = RUN.ev === e && (e.res && e.res.pre || RUN.impact);
-      b.append(sub('Before and after'), el('p', { class: 'stIntro', text: 'Runs the selected storm twice: on the existing ground, then with the earthworks. Everything else stays the same, so the difference is what the earthworks do.' }),
-        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn' + (ok ? '' : ' primary'), text: busyNow ? 'Running…' : ok ? 'Run before and after again' : 'Run before and after', disabled: busyNow || !sg.pad, onclick: runImpact }), ok ? el('button', { type: 'button', class: 'btn primary', text: 'Show the maps', onclick: () => { HM.cmp = true; HM.single = -1; hmSet(true); S.pane = 'maps'; uiPane(); } }) : null, ok ? el('button', { type: 'button', class: 'btn', html: svg(DL) + '<span>Save the report (.pdf)</span>', title: 'Before, after and change maps of water level, depth, velocity and D × V, with a summary page', onclick: impactReport }) : null]));
-      if (!sg.pad) b.append(el('div', { class: 'note', text: 'The earthworks are switched out: tick Built to run a before and after.' }));
+      b.append(sub('Before and after'), el('p', { class: 'stIntro', text: 'Runs the selected storm twice: ' + (sg.pad ? 'on the existing ground' : 'without the check dams') + ', then with ' + wn + '. Everything else stays the same, so the difference is what ' + wn + ' do.' }),
+        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn' + (ok ? '' : ' primary'), text: busyNow ? 'Running…' : ok ? 'Run before and after again' : 'Run before and after', disabled: busyNow || !(sg.pad || S.dams.length), onclick: runImpact }), ok ? el('button', { type: 'button', class: 'btn primary', text: 'Show the maps', onclick: () => { HM.cmp = true; HM.single = -1; hmSet(true); S.pane = 'maps'; uiPane(); } }) : null, ok ? el('button', { type: 'button', class: 'btn', html: svg(DL) + '<span>Save the report (.pdf)</span>', title: 'Before, after and change maps of water level, depth, velocity and D × V, with a summary page', onclick: impactReport }) : null]));
+      if (!sg.pad && !S.dams.length) b.append(el('div', { class: 'note', text: 'The earthworks are switched out: tick Built to run a before and after.' }));
       else if (I) b.append(kv([['Storm', e.name + ', ' + e.sub.split(' · ')[0]], ['Highest rise in water level', I.maxUp >= 0.005 ? '+' + fN(I.maxUp, 3) + ' m' + (I.at ? '  at E ' + I.at[0].toFixed(0) + ', N ' + I.at[1].toFixed(0) : '') : 'none'], ['Greatest fall', I.maxDown <= -0.005 ? fN(I.maxDown, 3) + ' m' : 'none'], ['Rises 10 mm or more', haNum(I.a10)], ['Rises 50 mm or more', haNum(I.a50)], ['Rises 100 mm or more', haNum(I.a100)], ['Falls 10 mm or more', haNum(I.d10)], ['Newly wet', haNum(I.wetNew)], ['No longer wet', haNum(I.wetGone)], ['Peak depth', fN(I.pk0, 2) + ' m before, ' + fN(I.pk1, 2) + ' m after']]),
-        el('p', { class: 'hint', text: 'Rises and falls are counted off the earthworks, on ground that has not changed, where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run.' }));
-      else if (e && e.base && !ok) b.append(el('div', { class: 'note', text: 'The earthworks changed since the last run. The before run still stands: press Run (or Run before and after again) for the new after.' }));
+        el('p', { class: 'hint', text: 'Rises and falls are counted ' + (sg.pad ? 'off the earthworks, on ground that has not changed, ' : '') + 'where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run.' }));
+      else if (e && e.base && !ok) b.append(el('div', { class: 'note', text: 'The works changed since the last run. The before run still stands: press Run (or Run before and after again) for the new after.' }));
     },
     network(b) {
       const wk = S.sg ? surfWkid() : 0, np = S.netPrep, net = S.net, I = S.netInfo;
@@ -3044,10 +3227,10 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       const bi = el('input', { type: 'text', value: HM.bands[HM.q].join(', '), spellcheck: 'false' }); bi.addEventListener('change', () => { const v = parseBands(bi.value); if (!v) { setStatus('Give 2 to 12 band limits as numbers above zero, separated by commas.', 'warn'); bi.value = HM.bands[HM.q].join(', '); return; } HM.bands[HM.q] = v; redo(); });
       const cols = Maps.bandCols(HM.pal, HM.bands[HM.q].length), sw = el('span', { class: 'sw', title: 'Lowest band on the left' }, cols.map(c => el('i', { style: 'background:rgb(' + c.join(',') + ')' })));
       if (impactReady(e)) { b.append(el('div', { class: 'seg', style: 'margin-top:10px' }, [[false, 'The storm'], [true, 'Before and after']].map(o => el('button', { type: 'button', class: HM.cmp === o[0] ? 'on' : '', text: o[1], onclick: () => { HM.cmp = o[0]; HM.single = -1; redo(); } }))));
-        if (HM.cmp) { b.append(sub('Before and after the earthworks'), el('div', { class: 'seg' }, Object.keys(Maps.CMP).map(k => el('button', { type: 'button', class: HM.cq === k ? 'on' : '', text: Maps.CMP[k].name, onclick: () => { HM.cq = k; redo(); } }))),
+        if (HM.cmp) { b.append(sub('Before and after ' + worksName()), el('div', { class: 'seg' }, Object.keys(Maps.CMP).map(k => el('button', { type: 'button', class: HM.cq === k ? 'on' : '', text: Maps.CMP[k].name, onclick: () => { HM.cq = k; redo(); } }))),
             el('div', { class: 'grid', style: 'margin-top:9px' }, [field('Colours', select(Object.keys(Maps.PAL).map(k => [k, Maps.PAL[k].name]), HM.pal, v => { HM.pal = v; redo(); }), true)]),
             el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn primary', html: svg(DL) + '<span>Save the report (.pdf)</span>', title: 'A summary page, then before, after and change for water level, depth, velocity and D × V', onclick: impactReport })),
-            el('p', { class: 'hint', text: 'Each sheet is the maximum over the storm: before (the existing ground), after (with the earthworks), and the change, after less before. The change in water level is the afflux. Depth, velocity and D × V use the band limits set for the storm maps; the change has its own. Click a map to enlarge it; hover for the values.' })); return; } }
+            el('p', { class: 'hint', text: 'Each sheet is the maximum over the storm: before (' + (S.sg.pad ? 'the existing ground' : 'without the check dams') + '), after (with ' + worksName() + '), and the change, after less before. The change in water level is the afflux. Depth, velocity and D × V use the band limits set for the storm maps; the change has its own. Click a map to enlarge it; hover for the values.' })); return; } }
       b.append(sub('What to map'), el('div', { class: 'seg' }, Object.keys(Maps.QTY).map(k => el('button', { type: 'button', class: HM.q === k ? 'on' : '', text: Maps.QTY[k].name, onclick: () => { HM.q = k; redo(); } }))),
         el('div', { class: 'grid', style: 'margin-top:9px' }, [field('Colours', select(Object.keys(Maps.PAL).map(k => [k, Maps.PAL[k].name]), HM.pal, v => { HM.pal = v; redo(); }), true), field('Band limits (' + Q.unit + ')', bi, true)]),
         el('div', { class: 'btns', style: 'align-items:center' }, [sw, el('button', { type: 'button', class: 'btn small', text: 'Standard bands', onclick: () => { HM.bands[HM.q] = Q.bands.slice(); redo(); } })]),
@@ -3069,11 +3252,13 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         + '<p>Griddy ' + VERSION + ', iteration ' + ITER + '. Rain on a grid, in the browser: nothing is uploaded, and it works offline (only searching for a site, the aerial photo and the IFD look-up need a connection).</p>'
         + '<div class="wsSub">How it works</div><ul><li><b>Surface flow.</b> The surface is cut into square cells. Each time step moves water between neighbouring cells with the local inertial form of the shallow water equations (Bates et al. 2010; de Almeida et al. 2012), with Manning friction and a time step that shortens as the water deepens. Volume is conserved, and the balance is reported under Results.</li>'
         + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share. Under Rainfall, <i>Get the IFD from the ARR Data Hub</i> asks the Data Hub for the IFD depth tables at the middle of the surface (or a latitude and longitude you type): its default table for the place on the 2030 and 1961–1990 baselines, and each dataset behind it. You choose which the storms use; the results file records it.</li>'
-        + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet. Rest the pointer on a pit or a pipe in the view (or tap it) for its size, levels and capacity, what was assumed about it, and what it is carrying.</li>'
-        + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. While a storm plays, white streaks run down every pipe that is carrying water. Right-click a pipe (or click its row under Network) for the long section of its line: the ground, the pits and pipes, the water in them moving, and a hydraulic grade line worked back from the flows, now and at each pipe\'s peak. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
+        + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet. Rest the pointer on a pit or a pipe in the view (or tap it) for its size, levels and capacity, what was assumed about it, and what it is carrying. While a storm plays, white arrows close in on every pit that is taking water; orange arrows spread from one where water is coming back up.</li>'
+        + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. While a storm plays, white streaks run down every pipe that is carrying water. Right-click a pit or a pipe to set invert levels where the council\'s record is plainly wrong (what it came with is kept, and can be put back), or for the long section of its line (also from its row under Network): the ground, the pits and pipes, the water in them moving, and a hydraulic grade line worked back from the flows, now and at each pipe\'s peak. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
         + '<li><b>The council\'s network.</b> For a searched site, Griddy fetches the stormwater pits and pipes the council publishes as open data (the services Groundwork draws: Brisbane, Moreton Bay, Logan, Redland, Toowoomba, Noosa, Sunshine Coast and Gold Coast) and joins them into a network: pipes are joined at the pits they end on, recorded invert levels and pit types are used first, and what is not recorded is filled in (0.6 m of cover, 0.5% grade, a 2.4 m lintel, a 375 mm gully connection) and listed under Network. Pipes run from their higher invert to their lower; with no levels, the way the line was drawn or the fall of the ground decides. Switch the network out under Network to see the surface without it.</li>'
-        + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
-        + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model as in Sandpit (click the corners; it starts flat at the existing level in its middle; set its level, the level of any corner and its batter slope), or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
+        + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. With the aerial on, each roof wears the photograph. <i>Draw a building</i> under Surface adds a footprint of your own. Right-click a building (press and hold on a phone) to raise or lower it, adjust its footprint by dragging its corners, remove it, or give it an undercroft: you are asked for the clear height, the building then stands off the ground, and water passes beneath it up to that height (its columns are not modelled). A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
+        + '<li><b>Check dams.</b> Under Earthworks, <i>Draw a check dam</i> across a flow path and give it a height. Its crest is level, that height above the lowest ground it crosses; water builds up behind it and spills over as over a weir (1.7 H<sup>1.5</sup> a metre of crest). <i>Run before and after</i> then maps velocity, depth and level with and without the dams.</li>'
+        + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows (' + fN(maxCells(), 0) + ' cells on this device), 0.5 m wherever that fits. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
+        + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model (click the corners; it is flat on top, at the level where its cut and fill balance and at least 0.5 m above the ground at its lowest corner; set its level and its batter slope). It shows as hatched earth, whatever the ground around it wears, or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
         + '<li><b>Heat maps.</b> Plan maps of depth, velocity or depth × velocity at the critical times of the storm (peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, end of the rain, end of the run) and the maximum over the storm, in colour bands whose limits you can set.</li>'
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no kerbs or fences beyond what the surface shows and the walls you draw. A network built from council open data is only as good as that data, and is not a survey. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
@@ -3123,7 +3308,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.500 4.500h4v15h-4zM13.500 4.500h4v15h-4z"/></svg>';
   function uiRun() {
-    const e = cur(), r = e && e.res, mine = RUN.ev === e, rb = $('runBtn'), lbl = !r ? 'Run' : mine && RUN.state === 'running' ? 'Pause' : mine && RUN.state === 'paused' ? 'Resume' : 'Run again'; rb.querySelector('.tx').textContent = lbl; rb.querySelector('svg').outerHTML = mine && RUN.state === 'running' ? PAUSE : PLAY; rb.disabled = !S.sg || !e; $('resetBtn').disabled = !r; $('runAllBtn').disabled = !S.sg;
+    const e = cur(), r = e && e.res, mine = RUN.ev === e, rb = $('runBtn'), lbl = !r ? 'Run' : mine && RUN.state === 'running' ? 'Pause' : mine && RUN.state === 'paused' ? 'Resume' : r.status === 'done' && r.frames.length > 1 ? 'Replay' : 'Run again'; rb.querySelector('.tx').textContent = lbl; rb.title = lbl === 'Replay' ? 'Plays the kept run again at normal speed. Reset clears it, to simulate afresh' : ''; rb.querySelector('svg').outerHTML = mine && RUN.state === 'running' ? PAUSE : PLAY; rb.disabled = !S.sg || !e; $('resetBtn').disabled = !r; $('runAllBtn').disabled = !S.sg;
     const tb = $('timeBar'); tb.hidden = !S.sg || !e; if (tb.hidden) return; const sl = $('tbSlider'), n = r ? r.frames.length : 0, live = !!(r && r.status !== 'done' && DISP.live), tEnd = r ? r.tEnd : (e.storm.durMin + S.model.runOn) * 60;
     if (document.activeElement !== sl || live) sl.value = Math.round((r ? DISP.t / tEnd : 0) * 1000); sl.disabled = n < 2; $('tbTime').textContent = fT(DISP.t) + ' / ' + fT(tEnd);
     $('tbPlay').innerHTML = (live && RUN.state === 'running' && mine) || DISP.playing ? PAUSE : PLAY; const lv = $('tbLive'); lv.hidden = !(r && r.status !== 'done'); lv.classList.toggle('on', live);
@@ -3152,24 +3337,24 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     requestAnimationFrame(loop); const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; if (SM.on) { if (SM.dirty) smPaint(); return; } const e = cur(), r = e && e.res;
     if (DISP.playing && r && r.frames.length > 1) { DISP.pos += dt * (r.frames.length - 1) / Math.max(4, Math.min(70, S.playSecs)); if (DISP.pos >= r.frames.length - 1) { DISP.pos = r.frames.length - 1; DISP.playing = false; } DISP.dirty = true; }
     if (DISP.dirty && S.sg) { DISP.dirty = false; showFrame(); uiRun(); uiHud(!DISP.playing); uiLegend(); drawProbe(); const sk = DISP.net ? Array.from(DISP.net.pitSur, v => v > 0.001 ? 1 : 0).join('') : ''; if (sk !== lastSur) { lastSur = sk; labelsDirty = true; } if (S.probes.length) labelsDirty = true; }
-    if (HM.on) { if (HM.dirty) hmDraw(); if ($('vec').firstChild) drawVec(); if (LS.on) lsDraw(dt); return; }
+    if (HM.on) { if (HM.dirty) hmDraw(); if ($('vec').firstChild) drawVec(); if ($('pitFx').firstChild) drawPitFx(); if (LS.on) lsDraw(dt); return; }
     const a = View.stepFlow(dt), b = View.stepRain(dt), c = View.stepPipes(dt);
-    if (View.V.dirty || a || b || c) View.draw(); placeLabels(); if (LS.on) lsDraw(dt);
+    if (View.V.dirty || a || b || c) View.draw(); placeLabels(); drawPitFx(); if (LS.on) lsDraw(dt);
   }
 
   /* ================================================================ mouse, touch and keys */
   function bindCanvas() {
-    const cv = $('gl'), pts = new Map(); let moved = 0, pinch = 0, mid = null, btn = 0, shift = false, lastHover = 0, hoverT = 0;
+    const cv = $('gl'), pts = new Map(); let moved = 0, pinch = 0, mid = null, btn = 0, shift = false, lastHover = 0, hoverT = 0, holdT = 0;
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('pointerdown', e => { clearTimeout(hoverT); netTip(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; } if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
+    cv.addEventListener('pointerdown', e => { clearTimeout(hoverT); netTip(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; clearTimeout(holdT); if (BM.i !== -1) bldMenuClose(); if (BE.on && btn === 0 && beGrab(e.clientX, e.clientY, e.pointerType === 'touch')) { /* a corner is in hand */ } if (e.pointerType === 'touch') { const x = e.clientX, y = e.clientY, drag = BE.v >= 0; holdT = setTimeout(() => { if (pts.size === 1 && moved < 6) { if (drag) beDrop(); moved = 99; ctxAt(x, y); } }, 600); } } if (pts.size === 2) { clearTimeout(holdT); BE.v >= 0 && beDrop(); const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
     cv.addEventListener('pointermove', e => {
       const p0 = pts.get(e.pointerId);
       if (!p0) { const now = performance.now(), x = e.clientX, y = e.clientY, go = () => { lastHover = performance.now(); hover(x, y); if (WD.on) { const q = View.pickXY(x, y); WD.hover = q ? View.sceneToMap(q[0], q[1]) : null; labelsDirty = true; } }; clearTimeout(hoverT); if (!S.sg) return; if (now - lastHover > 60) go(); else hoverT = setTimeout(go, 70); return; }   // (not more than every 60 ms, but always for where the pointer comes to rest)
       const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
+      if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (moved > 8) clearTimeout(holdT); if (BE.on && BE.v >= 0) return beDrag(e.clientX, e.clientY); if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
       else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; if (pinch > 0 && d > 0) View.zoom(pinch / d); View.pan(m[0] - mid[0], m[1] - mid[1]); pinch = d; mid = m; }
     });
-    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY, e.pointerType === 'touch'); else if (moved < 4 && btn === 2 && e.type === 'pointerup' && !WD.on) { const hit = netAt(e.clientX, e.clientY), np = S.netPrep; if (hit) openLong(hit.pipe || (hit.pit.out >= 0 ? np.pipes[hit.pit.out] : hit.pit.inn.length ? np.pipes[hit.pit.inn[0]] : null)); } } };   // (a right-click that is not a drag: the long section of that line of pipes)
+    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); clearTimeout(holdT); if (!pts.size) { cv.classList.remove('drag'); if (BE.on && BE.v >= 0) { beDrop(); return; } if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY, e.pointerType === 'touch'); else if (moved < 4 && btn === 2 && e.type === 'pointerup') ctxAt(e.clientX, e.clientY); } };   // (a right-click that is not a drag: the long section of that line of pipes)
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { $('wsXY').textContent = ''; clearTimeout(hoverT); if (e.pointerType !== 'touch') netTip(); });   // (a finger lifting is a leave too: the box it asked for stays)
     cv.addEventListener('dblclick', e => { if (WD.on) { e.preventDefault(); wallFinish(); } });
     cv.addEventListener('wheel', e => { e.preventDefault(); View.zoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0015), e.clientX, e.clientY); }, { passive: false });
@@ -3177,12 +3362,13 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   function hover(x, y) { netTip(x, y); const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
     o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
-  function clickMap(x, y, touch) { if (!S.sg) return; if (WD.on) return wallClick(x, y); if (touch && netTip(x, y)) return;   // (a tap on a pit or pipe shows what it is; a tap anywhere else adds a point)
+  function clickMap(x, y, touch) { if (!S.sg) return; if (WD.on) return wallClick(x, y); if (BE.on) return; if (touch && netTip(x, y)) return;   // (a tap on a pit or pipe shows what it is; a tap anywhere else adds a point)
     const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
   function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
     if (SM.on) return smKey(e);
+    if (BE.on) { if (k === 'Enter') { e.preventDefault(); beDone(); } else if (k === 'Escape') beCancel(); else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
     if (WD.on) { if (k === 'Enter') { e.preventDefault(); wallFinish(); } else if (k === 'Escape') wallCancel(); else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); WD.pts.pop(); wallUi(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
-    if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') { if (LS.on) closeLong(); closeMenu(); } }); }
+    if (k === ' ') { e.preventDefault(); playClick(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); else if (k === 'h' || k === 'H') viewClick('maps'); else if (HM.on && k === 'ArrowRight') hmStep(1); else if (HM.on && k === 'ArrowLeft') hmStep(-1); else if (k === 'm' || k === 'M') { O.max = !O.max; DISP.dirty = true; uiTools(); } else if (/^[1-9]$/.test(k) && +k <= S.events.length) selectEvent(+k - 1); else if (k === 'Escape') { if (LS.on) closeLong(); bldMenuClose(); closeMenu(); } }); }
 
   /* ================================================================ menus */
   let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
@@ -3215,7 +3401,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
     $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroDemo').addEventListener('click', loadDemo);
     $('lsX').addEventListener('click', closeLong); $('lsCv').addEventListener('click', lsClick);
-    $('wallUndo').addEventListener('click', () => { WD.pts.pop(); wallUi(); }); $('wallDone').addEventListener('click', wallFinish); $('wallCancel').addEventListener('click', () => wallCancel());
+    $('wallUndo').addEventListener('click', () => { WD.pts.pop(); wallUi(); }); $('bldBox').addEventListener('pointerdown', e => e.stopPropagation()); $('bldBox').addEventListener('contextmenu', e => e.preventDefault()); $('wallDone').addEventListener('click', wallFinish); $('wallCancel').addEventListener('click', () => wallCancel());
     $('mapClose').addEventListener('click', () => { hmSet(false); uiPane(); }); $('mapSave').addEventListener('click', hmSave); $('mapAll').addEventListener('click', () => { HM.single = -1; HM.dirty = true; }); $('mapPrev').addEventListener('click', () => hmStep(-1)); $('mapNext').addEventListener('click', () => hmStep(1));
     $('mapCv').addEventListener('pointermove', ev => { if (ev.pointerType !== 'touch') hmHover(ev); }); $('mapCv').addEventListener('pointerleave', () => { $('mapTip').hidden = true; });
     $('mapCv').addEventListener('click', ev => { const R = hmHover(ev); if (HM.single >= 0) { HM.single = -1; HM.dirty = true; } else if (R && HM.np > 1) { HM.single = R.k; HM.dirty = true; } });
@@ -3226,7 +3412,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, LS, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, LS, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

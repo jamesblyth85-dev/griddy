@@ -31,13 +31,16 @@ function GriddyView(canvas, Core) {
   /* ---------- shaders */
   const prog = (vs, fs) => { const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, '#version 300 es\nprecision highp float;\n' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; return { p, u: n => (n in U ? U[n] : (U[n] = gl.getUniformLocation(p, n))) }; };
-  const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV;
-    void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
-    `in vec3 vN; in float vZ; in vec2 vUV; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
+  const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; layout(location=2) in vec2 aPad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV; out vec2 vPad; out vec2 vXY;
+    void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vPad = aPad; vXY = aPos.xy; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
+    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
     void main(){ vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
+      if (vPad.x > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
+        float bt = step(0.5, vPad.y), s0 = (bt > 0.5 ? vXY.x - vXY.y : vXY.x + vXY.y) / 1.2, w0 = max(fwidth(s0), 1e-6), k = exp2(ceil(log2(max(w0 / 0.14, 1.0)))), s = s0 / k, w = w0 / k, ln = 1.0 - smoothstep(0.1, 0.1 + w * 1.3, abs(fract(s) - 0.5));   /* (lines 1.2 m apart, or twice, four times… that where they would be closer than about seven pixels) */
+        c = mix(mix(vec3(0.78, 0.63, 0.44), vec3(0.66, 0.52, 0.36), bt), vec3(0.43, 0.30, 0.18), ln * 0.8) * (0.52 + 0.62 * d); }
       if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, l1 = lv * (1.0 - smoothstep(0.0, 1.1 + 0.6 * ae, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7 + 0.7 * ae, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
         float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0, 0.98, 0.9) : vec3(0.1), max(l1 * (0.3 + 0.32 * ae) * dense, l5 * (0.55 + 0.37 * ae) * dense5) * uCon); }   /* (on the aerial the lines are wider and stronger, or they are lost in the picture) */
       o = vec4(c, 1.0); }`);
@@ -52,9 +55,11 @@ function GriddyView(canvas, Core) {
       vec3 V = normalize(uEye - vW); float spec = pow(max(dot(reflect(-uL, n), V), 0.0), 70.0) * 0.4, fres = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.22;
       col = col * (0.84 + 0.16 * max(dot(n, uL), 0.0)) + vec3(spec) + fres * vec3(0.62, 0.76, 0.9);
       o = vec4(col, a * uAlpha); }`);
-  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0; out vec3 vN; out vec4 vC;
-    void main(){ vN = aNor; vC = aCol; gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
-    `in vec3 vN; in vec4 vC; uniform vec3 uL; uniform float uAlpha; out vec4 o; void main(){ o = vec4(vC.rgb * (0.5 + 0.6 * max(dot(normalize(vN), uL), 0.0)), vC.a * uAlpha); }`);
+  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out vec4 vC; out vec2 vUV;
+    void main(){ vN = aNor; vC = aCol; vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
+    `in vec3 vN; in vec4 vC; in vec2 vUV; uniform vec3 uL; uniform float uAlpha; uniform int uAer; uniform sampler2D uTex; out vec4 o;
+    void main(){ float d = max(dot(normalize(vN), uL), 0.0); vec3 c = vC.rgb * (0.5 + 0.6 * d); if (uAer == 1 && vN.z > 1.5) c = texture(uTex, vUV).rgb * (0.74 + 0.4 * d);   /* (a roof, marked by a normal of length two, wears the aerial photograph) */
+      o = vec4(c, vC.a * uAlpha); }`);
   const pLine = prog(`layout(location=0) in vec4 aPos; uniform mat4 uMVP; uniform float uPt; out float vA; void main(){ vA = aPos.w; gl_Position = uMVP * vec4(aPos.xyz, 1.0); gl_PointSize = uPt; }`,
     `in float vA; uniform vec4 uCol; out vec4 o; void main(){ o = vec4(uCol.rgb, uCol.a * vA); }`);
 
@@ -82,6 +87,7 @@ function GriddyView(canvas, Core) {
     for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; if (act[a] && act[b] && act[c] && act[d]) { idx[m++] = a; idx[m++] = b; idx[m++] = d; idx[m++] = a; idx[m++] = d; idx[m++] = c; } }
     const T = V.terr = { n: m, pos: buf(pos), grad: buf(grad), vao: gl.createVertexArray() }; gl.bindVertexArray(T.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, T.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, T.grad); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+    if (sg.pad) { const pd = new Float32Array(N * 2); for (let k = 0; k < N; k++) { const mk = sg.pad[k]; if (mk) { pd[k * 2] = 1; if (mk === 2) pd[k * 2 + 1] = 1; } } T.col = buf(pd); gl.bindBuffer(gl.ARRAY_BUFFER, T.col); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); }   // (where the earthworks are)
     T.idx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, T.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, m), gl.STATIC_DRAW);
     const Wt = V.water = { n: m, hsArr: new Float32Array(N * 2), vao: gl.createVertexArray() }; Wt.hs = buf(Wt.hsArr, gl.DYNAMIC_DRAW); gl.bindVertexArray(Wt.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, T.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, Wt.hs); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
@@ -99,7 +105,7 @@ function GriddyView(canvas, Core) {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24); gl.bindVertexArray(null); return o; }
 
   /* ---------- buildings and walls as solids: what stands on the ground and turns the flow */
-  const C_BW = hex('#aaa59b'), C_BR = hex('#d8d4cb'), C_WALL = hex('#a4482b'), C_WTOP = hex('#cf7a58');
+  const C_BW = hex('#aaa59b'), C_BR = hex('#d8d4cb'), C_WALL = hex('#a4482b'), C_WTOP = hex('#cf7a58'), C_DAM = hex('#4d5357'), C_DTOP = hex('#ffd24a'), C_EDGE = hex('#f4f1ea');
   function triangulate(R) {   // a plain outline (no holes) cut into triangles: indices into R
     const n = R.length, T = [], Q = []; if (n < 3) return T; let A = 0; for (let i = 0, j = n - 1; i < n; j = i++) A += R[j][0] * R[i][1] - R[i][0] * R[j][1];
     for (let i = 0; i < n; i++) Q.push(A > 0 ? i : n - 1 - i);
@@ -116,15 +122,16 @@ function GriddyView(canvas, Core) {
   // o: { blds: [{ ring: [[E, N], …], z0, z1 }], walls: [{ pts: [[E, N, z], …] }], wallH } in map coordinates and real levels
   function setSolids(o) {
     free(V.solids); V.solids = null; V.dirty = true; const sg = V.sg; if (!sg || !o) return;
-    const F = [], lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), v = (x, y, z, n, c) => F.push(x, y, z, n[0], n[1], n[2], c[0], c[1], c[2], 1), UP = [0, 0, 1];
+    const F = [], lx = x => x - (sg.x0 + (sg.W - 1) / 2 * sg.dx), ly = y => y - (sg.y0 + (sg.H - 1) / 2 * sg.dx), v = (x, y, z, n, c) => F.push(x, y, z, n[0], n[1], n[2], c[0], c[1], c[2], 1), UP = [0, 0, 1], ROOF = [0, 0, 2];
     const face = (p, q, z0p, z1p, z0q, z1q, n, c) => { v(p[0], p[1], z0p, n, c); v(q[0], q[1], z0q, n, c); v(q[0], q[1], z1q, n, c); v(p[0], p[1], z0p, n, c); v(q[0], q[1], z1q, n, c); v(p[0], p[1], z1p, n, c); };
     for (const b of o.blds || []) { const R = b.ring.map(p => [lx(p[0]), ly(p[1])]); if (R.length > 3 && Math.abs(R[0][0] - R[R.length - 1][0]) < 1e-6 && Math.abs(R[0][1] - R[R.length - 1][1]) < 1e-6) R.pop(); if (R.length < 3) continue;
       let A = 0; for (let i = 0, j = R.length - 1; i < R.length; j = i++) A += R[j][0] * R[i][1] - R[i][0] * R[j][1]; const sgn = A > 0 ? 1 : -1;
       for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], nx = (q[1] - p[1]) * sgn, ny = -(q[0] - p[0]) * sgn, l = Math.hypot(nx, ny) || 1; face(p, q, b.z0, b.z1, b.z0, b.z1, [nx / l, ny / l, 0], C_BW); }
-      const T = triangulate(R); for (let i = 0; i < T.length; i++) v(R[T[i]][0], R[T[i]][1], b.z1, UP, C_BR); }
-    const wh = o.wallH || 1.8, th = Math.max(0.12, Math.min(0.3, sg.dx * 0.12));
-    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], ox = n[0] * th, oy = n[1] * th;
-      const p1 = [p[0] + ox, p[1] + oy], q1 = [q[0] + ox, q[1] + oy], p2 = [p[0] - ox, p[1] - oy], q2 = [q[0] - ox, q[1] - oy], za = a[2] - 0.3, zb = b[2] - 0.3, ta = a[2] + wh, tb = b[2] + wh;
+      const T = triangulate(R), up = b.plain ? UP : ROOF; for (let i = 0; i < T.length; i++) v(R[T[i]][0], R[T[i]][1], b.z1, up, C_BR);
+      const et = Math.max(0.16, Math.min(0.5, sg.dx * 0.12)), ze = b.z1 + 0.03; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey); if (!(l > 1e-6)) continue; const ox = -ey / l * et * sgn, oy = ex / l * et * sgn, a = [p[0] + ox, p[1] + oy], c = [q[0] + ox, q[1] + oy]; v(p[0], p[1], ze, UP, C_EDGE); v(q[0], q[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(p[0], p[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(a[0], a[1], ze, UP, C_EDGE); } }
+    const wh = o.wallH || 1.8, th = Math.max(0.12, Math.min(0.3, sg.dx * 0.12)), C_W0 = C_WALL, C_W1 = C_WTOP;
+    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], tw = w.top != null ? Math.max(0.3, Math.min(0.9, sg.dx * 0.3)) : th, ox = n[0] * tw, oy = n[1] * tw;
+      const p1 = [p[0] + ox, p[1] + oy], q1 = [q[0] + ox, q[1] + oy], p2 = [p[0] - ox, p[1] - oy], q2 = [q[0] - ox, q[1] - oy], za = a[2] - 0.3, zb = b[2] - 0.3, ta = w.top != null ? w.top : a[2] + wh, tb = w.top != null ? w.top : b[2] + wh, C_WALL = w.top != null ? C_DAM : C_W0, C_WTOP = w.top != null ? C_DTOP : C_W1; if (ta < za && tb < zb) continue;
       face(p1, q1, za, ta, zb, tb, n, C_WALL); face(p2, q2, za, ta, zb, tb, m, C_WALL);
       v(p1[0], p1[1], ta, UP, C_WTOP); v(q1[0], q1[1], tb, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p1[0], p1[1], ta, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p2[0], p2[1], ta, UP, C_WTOP);
       if (i === 0) face(p1, p2, za, ta, za, ta, [-dx / l, -dy / l, 0], C_WALL); if (i === w.pts.length - 2) face(q1, q2, zb, tb, zb, tb, [dx / l, dy / l, 0], C_WALL); }
@@ -226,6 +233,12 @@ function GriddyView(canvas, Core) {
     for (let s = 0; s <= n; s++) { const t = s / n, x = a[0] + d[0] * t, y = a[1] + d[1] * t, z = a[2] + d[2] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H) continue; const k = j * W + i; if (!sg.act[k]) continue; if (z <= wz(sg.zb[k] + (V.D && V.opt.water ? V.D.h[k] : 0))) return k; }
     return -1;
   }
+  function pickTop(cx, cy, top) {
+    const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return -1; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d), n = Math.min(8000, Math.ceil(len / (sg.dx * 0.4))), W = sg.W, H = sg.H;
+    for (let s = 0; s <= n; s++) { const t = s / n, x = a[0] + d[0] * t, y = a[1] + d[1] * t, z = a[2] + d[2] * t, i = Math.round(x / sg.dx + (W - 1) / 2), j = Math.round(y / sg.dx + (H - 1) / 2); if (i < 0 || j < 0 || i >= W || j >= H) continue; const k = j * W + i; if (!sg.act[k]) continue; if (z <= wz(top[k])) return k; }
+    return -1;
+  }
   // the ground point under the pointer, in scene metres [x, y] (or null off the surface): for drawing on the map
   // where a ray through the screen point meets the level plane through the middle of the ground: for a point that is not over the surface
   function pickPlane(cx, cy) { const sg = V.sg, m = V.mats; if (!sg || !m || !m.inv) return null; const r = canvas.getBoundingClientRect(), nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2, a = M4.pt(m.inv, nx, ny, -1), b = M4.pt(m.inv, nx, ny, 1), dz = b[2] - a[2]; if (Math.abs(dz) < 1e-9) return null; const t = (wz((sg.zmin + sg.zmax) / 2) - a[2]) / dz; return t > 0 && isFinite(t) ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : null; }
@@ -257,7 +270,7 @@ function GriddyView(canvas, Core) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, LUT.tint); gl.uniform1i(pTerr.u('uLut'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V.aerial || LUT.tint); gl.uniform1i(pTerr.u('uTex'), 1);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindVertexArray(V.terr.vao); gl.drawElements(gl.TRIANGLES, V.terr.n, gl.UNSIGNED_INT, 0); gl.disable(gl.POLYGON_OFFSET_FILL);
     common(pFlat); gl.uniform1f(pFlat.u('uAlpha'), 1); if (V.skirt && V.skirt.n) { gl.bindVertexArray(V.skirt.vao); gl.drawArrays(gl.TRIANGLES, 0, V.skirt.n); }
-    if (V.solids && V.solids.n && o.solids !== false) { gl.bindVertexArray(V.solids.vao); gl.drawArrays(gl.TRIANGLES, 0, V.solids.n); }
+    if (V.solids && V.solids.n && o.solids !== false) { if (mode === 1) { gl.uniform1i(pFlat.u('uAer'), 1); gl.uniform4f(pFlat.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5); gl.uniform1i(pFlat.u('uTex'), 1); } gl.bindVertexArray(V.solids.vao); gl.drawArrays(gl.TRIANGLES, 0, V.solids.n); if (mode === 1) gl.uniform1i(pFlat.u('uAer'), 0); }
     // pits and pipes: solid where they show, ghosted where the ground hides them
     if (V.net && o.net) { gl.bindVertexArray(V.net.vao); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthFunc(gl.GREATER); gl.depthMask(false); gl.uniform1f(pFlat.u('uAlpha'), 0.5); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); }
     // water
@@ -271,5 +284,5 @@ function GriddyView(canvas, Core) {
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setNet, setSolids, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickTop, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }

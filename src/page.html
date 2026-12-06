@@ -207,9 +207,23 @@ canvas#gl.drag{cursor:grabbing}
 #choices .choice:hover{background:var(--c4)}
 .hOr{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 10px}
 .hOr::before,.hOr::after{content:"";flex:1;height:1px;background:var(--c4)}
-#vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#vec,#pitFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 #wallBar{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:rgba(20,20,20,.94);border:1px solid #666;border-radius:8px;padding:6px 8px 6px 12px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;max-width:calc(100% - 16px)}
 #wallBar[hidden]{display:none}
+#bldBox{position:absolute;z-index:10;width:268px;max-width:calc(100% - 12px);background:rgba(17,17,17,.97);border:1px solid #5a5a5a;border-radius:8px;padding:9px 11px 11px;font-size:12.5px;color:#ddd;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+#bldBox[hidden]{display:none}
+#bldBox .bbH{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #444}
+#bldBox .bbH b{color:#fff;font-size:13.5px}
+#bldBox .bbX{background:none;border:0;color:#bbb;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+#bldBox .bbR{display:flex;align-items:center;gap:6px;margin-top:7px}
+#bldBox .bbR span{flex:1;min-width:0}
+#bldBox .bbR input{width:74px;flex:none;height:30px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:14px;outline:none;font-variant-numeric:tabular-nums}
+#bldBox .bbR input:focus{border-color:#fff;box-shadow:0 0 0 3px rgba(164,83,44,.45)}
+#bldBox .bbR .btn{flex:none;min-width:30px}
+#bldBox .bbN{color:var(--t2);font-size:11.5px;margin-top:4px;line-height:1.35}
+#bldBox .bbN.warn{color:var(--warn)}
+#bldBox .bbB{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+#bldBox .btn.pri{background:var(--hl);border-color:var(--hl);color:#111}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
 #lsBox{position:absolute;left:12px;right:12px;bottom:64px;height:min(46%,400px);min-height:230px;z-index:10;display:flex;flex-direction:column;background:#1b1b1b;border:1px solid #5a5a5a;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.55);overflow:hidden}
@@ -375,6 +389,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #legendBox .lgBar,#legendBox .lgTicks{width:120px}
   #timeBar .tm{min-width:0;font-size:12px}
   .f input[type=number],.f input[type=text],.f select{font-size:16px;height:36px}
+  #bldBox .bbR input{font-size:16px;height:36px;width:84px}
   #wsStatus{gap:8px;font-size:12px}
   #hero .hBox{padding:16px}
   #hero h1{font-size:20px}
@@ -405,7 +420,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <aside id="wsPanel"><div id="wsPanelHd"><span id="wsPanelT">Surface</span><button class="ib" type="button" id="wsPanelX" title="Close the side panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="wsTabs"></div><div id="wsPanelBd"></div></aside>
     <main id="wsCanvas">
       <canvas id="gl" tabindex="0"></canvas>
-      <svg id="vec" aria-hidden="true"></svg>
+      <svg id="vec" aria-hidden="true"></svg><svg id="pitFx" aria-hidden="true"></svg>
       <div id="labels"></div>
       <svg id="north" viewBox="0 0 44 44" role="button" aria-label="North up"><title>Turn the view so north is up</title><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><g id="northG"><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.5" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#111">N</text></g></svg>
       <div id="hudCard" hidden><div class="hT"><span id="hudName">Storm</span><span class="chip idle" id="hudChip">READY</span></div><div class="hS" id="hudTime"></div><div class="hS" id="hudRain"></div><div class="hC"><canvas id="hudChart"></canvas></div></div>
@@ -424,7 +439,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="busy" id="busy" hidden></div>
       <div id="netTip" hidden></div>
       <div id="lsBox" hidden><div id="lsHd"><b id="lsTitle">Long section</b><button class="ib" type="button" id="lsX" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="lsWrap"><canvas id="lsCv"></canvas></div><div id="lsNote"></div></div>
-      <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
+      <div id="bldBox" hidden></div><div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
         <div class="hBox">

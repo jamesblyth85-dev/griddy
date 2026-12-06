@@ -47,19 +47,36 @@ brand mark style.
   is fetched, the buildings and the council's network come, the view goes to 3D and the selected
   storm starts.
 - **Earthworks, before and after:** under **Earthworks**, draw a pad on the model the way Sandpit
-  does (click the corners; it starts flat at the existing level in its middle; then set its
-  level, the level of any corner, and its batter slope), or import the pads of a Sandpit or
+  does (click the corners; it is flat on top, at the level where its cut and fill balance and at
+  least 0.5 m above the ground at its lowest corner; then set its level and its batter slope;
+  **Balance cut and fill** sets it again), or import the pads of a Sandpit or
   Groundwork project, or a design surface (LandXML, DXF 3D faces, GeoTIFF, .asc, XYZ). The
   earthworks become the ground, with batters out to the existing ground, and cut and fill are
-  reported. **Run before and after** runs the selected storm on the existing ground and then with
+  reported. They show on the model as hatched earth, never the aerial photo. **Run before and after** runs the selected storm on the existing ground and then with
   the earthworks; the heat maps then show water level, depth, velocity and D × V, each before,
   after and as the change (the change in water level is the afflux). **Save the report (.pdf)**
   makes an A3 PDF: a summary page (the earthworks, the highest rise and where, the areas that
   rise 10, 50 and 100 mm) and a sheet for each of the four.
+- **Check dams:** under **Earthworks**, **Draw a check dam** across a flow path and give it a
+  height. Its crest is level, that height above the lowest ground it crosses; water builds up
+  behind it and spills over as over a weir. **Run before and after** then maps velocity, depth
+  and level with and without the dams.
+- **Buildings of your own:** **Draw a building** under **Surface** adds a footprint, 3 m high to
+  start with. Right-click any building (press and hold on a phone) to raise or lower it, adjust
+  its footprint by dragging its corners, remove it, or give it an undercroft: you are asked for
+  the clear height, and water then passes beneath the building up to that height. With the
+  aerial on, each roof wears the photograph.
+- **Inverts set by hand:** right-click a pit or a pipe to correct an invert level where the
+  council's record is plainly wrong. What it came with is kept and can be put back.
+- **Arrows at the pits:** while a storm plays, white arrows close in on every pit that is taking
+  water, and orange arrows spread from one where water is coming back up.
+- **Cell size:** any model can be stepped down to the finest cell its size allows (1.6 million
+  cells on a desktop, 450,000 on a phone), 0.5 m wherever that fits. A fine run is slow, but it
+  only has to be made once: the frames are kept, and **Replay** plays them back at normal speed.
 - **Flow in the pipes:** while a storm plays, white streaks run down every pipe that is carrying
   water (seen through the ground), as they do over the surface, faster where the flow is faster.
-- **Long section of a line of pipes:** right-click a pipe or a pit (or click a pipe's row under
-  **Network**) for the long section of its line, from the top of the line to the outlet: the
+- **Long section of a line of pipes:** right-click a pipe or a pit and press **Long section** (or
+  click a pipe's row under **Network**) for the long section of its line, from the top of the line to the outlet: the
   ground, the pits and pipes, the water in them moving, and a hydraulic grade line now and at
   each pipe's peak flow. It follows the storm as it plays. The solver carries flows, not a
   grade line, so the line is worked back up from those flows (normal depth part full, friction
@@ -147,7 +164,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 14   # writes ../index.html, stamped with the iteration number given
+python3 build.py 15   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
