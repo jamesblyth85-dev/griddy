@@ -834,8 +834,8 @@ function GriddyCoreFactory() {
   let CPU_RATE = 0;
   function cpuRate() {
     if (CPU_RATE) return CPU_RATE; const W = 96, H = 96, zb = new Float32Array(W * H), act = new Uint8Array(W * H).fill(1); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) zb[j * W + i] = 10 - i * 0.01 + 0.05 * Math.sin(j * 0.4);
-    const s = new Sim({ W, H, dx: 1, zb, act, storm: { stepMin: 5, mm: [20, 20] }, tEnd: 600 }), now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()); s.h.fill(0.06); s.hmax = 0.06; for (let i = 0; i < 12; i++) s.step();
-    const t0 = now(); let n = 0; while (n < 400 && (n < 40 || now() - t0 < 25)) { s.step(); n++; } return (CPU_RATE = n * W * H / Math.max(0.2, now() - t0) * 1000);
+    const s = new Sim({ W, H, dx: 1, zb, act, storm: { stepMin: 5, mm: [20, 20] }, tEnd: 600 }), now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()); s.h.fill(0.06); s.hmax = 0.06; for (let i = 0; i < 60; i++) s.step();
+    const t0 = now(); let n = 0; while (n < 600 && (n < 60 || now() - t0 < 40)) { s.step(); n++; } return (CPU_RATE = n * W * H / Math.max(0.2, now() - t0) * 1000);
   }
   // the solver for a run: the graphics card where it is there and is the faster of the two (or where it is asked for), otherwise the processor
   function makeSim(cfg) {
@@ -847,8 +847,8 @@ function GriddyCoreFactory() {
         if (mode === 'auto' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
         g = new GpuSim(cfg);
         if (mode === 'auto') {   // a few steps of each, timed: the card's cost a step is the same wet or dry
-          for (let i = 0; i < 4; i++) g.step(); const t0 = now(); let n = 0; while (n < 60 && (n < 8 || now() - t0 < 120)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000; g.dispose(); g = null;
-          if (!(R.gpuMs < R.cpuMs * 0.9)) throw new Error('on a grid this size the processor is the faster (' + R.cpuMs.toFixed(1) + ' ms a step against ' + R.gpuMs.toFixed(1) + ' ms)');
+          for (let i = 0; i < 16; i++) g.step(); g.frame(); const t0 = now(); let n = 0; while (n < 80 && (n < 12 || now() - t0 < 100)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000;   // (the processor on a grid that is wet all over; over a whole storm it averages about half that, hence the 0.6) g.dispose(); g = null;
+          if (!(R.gpuMs < R.cpuMs * 0.6)) throw new Error('on a grid this size the processor is the faster (' + R.cpuMs.toFixed(1) + ' ms a step against ' + R.gpuMs.toFixed(1) + ' ms)');
           g = new GpuSim(cfg);
         }
         R.sim = g; R.engine = 'gpu'; return R;
