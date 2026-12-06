@@ -66,6 +66,20 @@ brand mark style.
   its footprint by dragging its corners, remove it, or give it an undercroft: you are asked for
   the clear height, and water then passes beneath the building up to that height. With the
   aerial on, each roof wears the photograph.
+- **Flow gauges:** under **Results**, **Draw a flow gauge** across a flow path. Every step of the
+  run the flow across each cell face the line crosses is added up (on the processor or the
+  graphics card alike), with the flow in any pipe that passes under it, and kept as a
+  hydrograph: peak, time of peak, volume, and the same before and after any works. In 3D the
+  gauge stands as a see-through screen with a flood depth marker giving the flow and depth as
+  the storm plays; on the heat map sheets it is a dashed blue line. A gauge drawn after a run is
+  worked out from the saved frames (within about 5%) until the storm is run again. The
+  hydrographs save as CSV, and with the project.
+- **Drawing the network:** under **Network**, **Add pits**, **Draw pipes** from pit to pit (each
+  click carries the line on), or **Draw a culvert** (a headwall at each end, a round or box
+  barrel between, any number of barrels, inverts on the ground at its ends, turned to run
+  downhill). Right-click any pit or pipe to change its levels, type, size or barrels, or remove
+  it.
+- **Building sides** take the colour of the aerial photo just outside them.
 - **Inverts set by hand:** right-click a pit or a pipe to correct an invert level where the
   council's record is plainly wrong. What it came with is kept and can be put back.
 - **Arrows at the pits:** while a storm plays, white arrows close in on every pit that is taking
@@ -189,7 +203,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 20   # writes ../index.html, stamped with the iteration number given
+python3 build.py 21   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
