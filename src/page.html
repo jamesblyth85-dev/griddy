@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Griddy v1.0 &middot; rain on grid, in 3D</title>
+<title>Griddy</title>
 <meta name="description" content="Griddy: simulate rainfall over a catchment and watch the runoff pond and flow across the surface in 3D, with pits and pipes carrying part of it underground.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23a4532c'/%3E%3Cg fill='%23f6ead2'%3E%3Crect x='17' y='17' width='7' height='7' rx='1.2'/%3E%3Crect x='28.5' y='28.5' width='7' height='7' rx='1.2'/%3E%3Crect x='40' y='40' width='7' height='7' rx='1.2'/%3E%3C/g%3E%3Cg fill='none' stroke='%23f6ead2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='14' width='36' height='36' rx='3.5'/%3E%3Cpath d='M26 14v36M38 14v36M14 26h36M14 38h36'/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -141,6 +141,7 @@ body.wsClean #wsTop,body.wsClean #wsMenu{display:none}
 .kv td{padding:3px 0;vertical-align:top;border-bottom:1px solid #3a3a3a}
 .kv td:first-child{color:var(--t2);padding-right:10px}
 .kv td:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--t0)}
+.kv.src td:first-child{width:32%}.kv.src td:last-child{text-align:left;font-variant-numeric:normal;line-height:1.35}.kv.src a{color:var(--hl);text-decoration:underline}
 .tbl{border-collapse:collapse;width:100%;font-size:12.5px;margin:0 0 6px}
 .tbl th,.tbl td{text-align:right;padding:3px 5px;border-bottom:1px solid #3a3a3a;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tbl th:first-child,.tbl td:first-child{text-align:left}
@@ -451,6 +452,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
           <div id="choices"></div>
           <div class="hOr">or</div>
           <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
+          <button type="button" class="stBig" id="heroOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7L10 5H4.5A1.5 1.5 0 003 6.5z"/></svg><span><b>Open a Griddy project</b><small>A .griddy file: the model as it was saved, with its runs ready to play back</small></span></button>
           <button type="button" class="stBig" id="heroDemo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/></svg><span><b>Try the demonstration catchment</b><small>A hillside with a road embankment, a culvert, three inlet pits and a basin, under a Brisbane 1% AEP storm</small></span></button>
           <p class="hDrop">or drop files anywhere on the page</p>
         </div>

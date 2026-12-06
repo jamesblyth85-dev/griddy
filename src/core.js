@@ -691,10 +691,19 @@ function GriddyCoreFactory() {
     if (!gl || !gl.getExtension('EXT_color_buffer_float')) return null;
     let name = ''; try { const d = gl.getExtension('WEBGL_debug_renderer_info'); name = String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch (e) { name = ''; }
     const m = /ANGLE \(([^,]+), ([^,(]+?)(?: \(0x[0-9a-fA-F]+\))?(?: Direct3D| OpenGL| Vulkan| Metal|,|$)/.exec(name), nice = (m ? m[2] : name).replace(/\s+/g, ' ').trim().slice(0, 60);
-    GLX = { gl, cv, lost: false, progs: {}, maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0, name: nice, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), vao: gl.createVertexArray() };
+    GLX = { gl, cv, lost: false, progs: {}, maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0, name: nice, full: name, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), kind: gpuKind(name), vendor: m ? m[1].trim() : '', vao: gl.createVertexArray() };
     if (cv.addEventListener) cv.addEventListener('webglcontextlost', e => { e.preventDefault(); GLX.lost = true; });
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.DITHER); gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     return GLX;
+  }
+  // what sort of card a renderer name is: 'dedicated' (a card of its own: NVIDIA, AMD Radeon RX or Pro, Intel Arc), 'built-in' (part of the processor: Intel UHD or Iris,
+  // AMD Radeon Graphics, Apple silicon, a phone's), 'software' (no card: the browser drawing on the processor), or 'unknown'
+  function gpuKind(name) {
+    const s = String(name || '').toLowerCase(); if (!s) return 'unknown';
+    if (/swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/.test(s)) return 'software';
+    if (/nvidia|geforce|quadro|rtx|gtx|tesla|titan/.test(s) || /intel.*\barc\b|\barc a\d/.test(s) || /radeon.*\b(rx|pro|r9|r7|vii|hd \d{4})\b|firepro|radeon \d{4}m?\b(?!.*graphics)/.test(s)) return 'dedicated';
+    if (/intel|apple|mali|adreno|powervr|radeon\(tm\) graphics|radeon graphics|vega \d|radeon \d{3}m/.test(s)) return 'built-in';
+    return 'unknown';
   }
   const GS_HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
   const GS_QUAD = GS_HEAD + 'void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }';
@@ -839,18 +848,19 @@ function GriddyCoreFactory() {
   }
   // the solver for a run: the graphics card where it is there and is the faster of the two (or where it is asked for), otherwise the processor
   function makeSim(cfg) {
-    const mode = cfg.gpu === 'gpu' || cfg.gpu === 'cpu' ? cfg.gpu : 'auto', N = cfg.W * cfg.H, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), R = { sim: null, engine: 'cpu', why: '', name: '', gpuMs: 0, cpuMs: 0 };
+    const mode = cfg.gpu === 'gpu' || cfg.gpu === 'cpu' || cfg.gpu === 'auto' ? cfg.gpu : 'pref', N = cfg.W * cfg.H, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), R = { sim: null, engine: 'cpu', why: '', name: '', gpuMs: 0, cpuMs: 0 };
     if (mode !== 'cpu') {
       let g = null;
       try {
         const X = gpuContext(); if (!X) throw new Error('this browser has no graphics card that WebGL2 can compute on'); R.name = X.name;
-        if (mode === 'auto' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
+        if (mode !== 'gpu' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
+        const timed = mode === 'auto' || (mode === 'pref' && X.kind !== 'dedicated'); R.kind = X.kind;   // (a card of its own is used without asking; one built into the processor is timed against it first)
         g = new GpuSim(cfg);
-        if (mode === 'auto') {   // a few steps of each, timed: the card's cost a step is the same wet or dry
+        if (timed) {   // a few steps of each, timed: the card's cost a step is the same wet or dry
           for (let i = 0; i < 16; i++) g.step(); g.frame(); const t0 = now(); let n = 0; while (n < 80 && (n < 12 || now() - t0 < 100)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000;   // (the processor on a grid that is wet all over; over a whole storm it averages about half that, hence the 0.6) g.dispose(); g = null;
           if (!(R.gpuMs < R.cpuMs * 0.6)) throw new Error('on a grid this size the processor is the faster (' + R.cpuMs.toFixed(1) + ' ms a step against ' + R.gpuMs.toFixed(1) + ' ms)');
           g = new GpuSim(cfg);
-        }
+        } else { for (let i = 0; i < 6; i++) g.step(); const t0 = now(); let n = 0; while (n < 30 && (n < 6 || now() - t0 < 40)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000; g.dispose(); g = new GpuSim(cfg); }
         R.sim = g; R.engine = 'gpu'; return R;
       } catch (e) { if (g) { try { g.dispose(); } catch (e2) { /* nothing to free */ } } R.why = String(e && e.message || e); }
     }
@@ -881,7 +891,7 @@ function GriddyCoreFactory() {
     scope.onmessage = e => {
       const m = e.data;
       if (m.type === 'init') { token++; running = false; if (sim && sim.dispose) sim.dispose(); let mk; try { mk = makeSim(m.cfg); sim = mk.sim; } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0;
-        try { sendFrame(true, false); } catch (err) { fail(err); return; } post({ type: 'ready', engine: mk.engine, name: mk.name, why: mk.why, gpuMs: mk.gpuMs, cpuMs: mk.cpuMs }); }
+        try { sendFrame(true, false); } catch (err) { fail(err); return; } post({ type: 'ready', engine: mk.engine, name: mk.name, kind: mk.kind || '', why: mk.why, gpuMs: mk.gpuMs, cpuMs: mk.cpuMs }); }
       else if (m.type === 'run') { if (sim && !sim.done && !running) { running = true; wall0 = now(); sim0 = sim.t; token++; const tk = token; setTimeout(() => loop(tk), 0); } }
       else if (m.type === 'pause') { running = false; if (sim) { try { sendFrame(false, false); } catch (err) { fail(err); } } }
       else if (m.type === 'rate') { rate = m.rate || 0; wall0 = now(); if (sim) sim0 = sim.t; }
@@ -915,7 +925,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
