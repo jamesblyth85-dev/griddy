@@ -526,8 +526,8 @@ function GriddyCoreFactory() {
     constructor(c) {
       const W = this.W = c.W, H = this.H = c.H, N = this.N = W * H; this.dx = c.dx; this.A = c.dx * c.dx;
       this.act = c.act; this.zb = new Float32Array(N); let nA = 0; for (let k = 0; k < N; k++) { if (c.act[k]) { this.zb[k] = c.zb[k]; nA++; } else this.zb[k] = 1e30; } this.nAct = nA;
-      this.h = new Float32Array(N); this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N);
-      this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1));
+      this.h = new Float32Array(N);
+      if (!c.lean) { this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N); this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1)); }   // (lean: the graphics card holds these)
       this.u = new Float32Array(N); this.v = new Float32Array(N); this.maxH = new Float32Array(N); this.maxV = new Float32Array(N); this.maxDV = new Float32Array(N); this.maxHz = new Uint8Array(N); this.vNow = 0; this.dvNow = 0;
       this.n = c.n > 0 ? c.n : 0.04; this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
       this.dtMax = c.dtMax > 0 ? c.dtMax : Math.max(0.25, Math.min(5, c.dx / 1.5)); this.bcOpen = c.bcOpen !== false; this.sqS = Math.sqrt(c.bcSlope > 0 ? c.bcSlope : 0.01);
@@ -678,6 +678,184 @@ function GriddyCoreFactory() {
   }
 
   /* ================================================================ the simulation as a service: messages in, frames out (a Web Worker, or the page itself) */
+
+  /* ================================================================ the same solver on the graphics card (WebGL2)
+   * Depths, face flows and the running maxima live in float textures; each step is three passes over the grid (the face flows; how far each cell's
+   * outflows must be held back so it is not drained below zero; the new depths), then a small read-back of the deepest water (for the next time step)
+   * and of the depth at each pit, so the pits and pipes are worked on the processor exactly as before. The whole state is read back only for a frame. */
+  let GLX = null;
+  function gpuContext() {
+    if (GLX) return GLX.lost ? null : GLX;
+    let cv = null; try { cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(4, 4) : typeof document !== 'undefined' ? document.createElement('canvas') : null; } catch (e) { cv = null; }
+    if (!cv) return null; let gl = null; try { gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }); } catch (e) { gl = null; }
+    if (!gl || !gl.getExtension('EXT_color_buffer_float')) return null;
+    let name = ''; try { const d = gl.getExtension('WEBGL_debug_renderer_info'); name = String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch (e) { name = ''; }
+    const m = /ANGLE \(([^,]+), ([^,(]+?)(?: \(0x[0-9a-fA-F]+\))?(?: Direct3D| OpenGL| Vulkan| Metal|,|$)/.exec(name), nice = (m ? m[2] : name).replace(/\s+/g, ' ').trim().slice(0, 60);
+    GLX = { gl, cv, lost: false, progs: {}, maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0, name: nice, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), vao: gl.createVertexArray() };
+    if (cv.addEventListener) cv.addEventListener('webglcontextlost', e => { e.preventDefault(); GLX.lost = true; });
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.DITHER); gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    return GLX;
+  }
+  const GS_HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
+  const GS_QUAD = GS_HEAD + 'void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }';
+  const GS_VEL = `
+    float faceDepth(ivec2 n, float e, float z, float hc) { if (n.x < 0 || n.y < 0 || n.x >= uSize.x || n.y >= uSize.y) return hc; vec4 t = texelFetch(uZ, n, 0); if (t.g < 0.5) return hc; return max(e, t.r + texelFetch(uH, n, 0).r) - max(z, t.r); }
+    vec2 vel(ivec2 p, float hc, float z) {   /* the speed at a cell centre: each face flow over the depth of flow at that face, halved */
+      float e = z + hc, a = 0.0, b = 0.0, hf; vec2 q = texelFetch(uQ, p, 0).rg; float qe = texelFetch(uQ, p + ivec2(1, 0), 0).r, qn = texelFetch(uQ, p + ivec2(0, 1), 0).g;
+      if (q.r != 0.0) { hf = faceDepth(p - ivec2(1, 0), e, z, hc); if (hf > uHmin) a += q.r / hf; }
+      if (qe != 0.0) { hf = p.x < uSize.x - 1 ? faceDepth(p + ivec2(1, 0), e, z, hc) : hc; if (hf > uHmin) a += qe / hf; }
+      if (q.g != 0.0) { hf = faceDepth(p - ivec2(0, 1), e, z, hc); if (hf > uHmin) b += q.g / hf; }
+      if (qn != 0.0) { hf = p.y < uSize.y - 1 ? faceDepth(p + ivec2(0, 1), e, z, hc) : hc; if (hf > uHmin) b += qn / hf; }
+      a *= 0.5; b *= 0.5; float s2 = a * a + b * b; if (s2 > 100.0) { float k = 10.0 / sqrt(s2); a *= k; b *= k; } return vec2(a, b); }`;
+  const GS = {
+    // the flow across the west and the south face of each cell (the edge of the grid has a column and a row of faces to itself)
+    flux: fs => GS_HEAD + (fs ? '#define FACES\n' : '') + `uniform sampler2D uH, uZ, uQ, uS; uniform ivec2 uSize; uniform float uGdt, uGf, uTh, uThc, uHmin, uCf, uCw, uKb; out vec4 o;
+    void cell(ivec2 p, out float h, out float z, out bool a) { if (p.x < 0 || p.y < 0 || p.x >= uSize.x || p.y >= uSize.y) { h = 0.0; z = 1e30; a = false; return; } vec4 t = texelFetch(uZ, p, 0); z = t.r; a = t.g > 0.5; h = texelFetch(uH, p, 0).r; }
+    float face(float hl, float zl, bool al, float hr, float zr, bool ar, float qo, float qn, float crest, float soff) {
+      if (al && ar) { if (hl <= uHmin && hr <= uHmin) return 0.0;
+        float el = zl + hl, er = zr + hr, zm = max(zl, zr); bool wr = false; if (crest > zm) { zm = crest; wr = true; }   /* a check dam (or a wall, a crest out of reach) on the face */
+        float hf = min(max(el, er) - zm, soff - zm); if (!(hf > uHmin)) return 0.0;   /* under an undercroft the opening stops at the soffit */
+        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
+      if (!(uKb > 0.0)) return 0.0;   /* an open edge: out at normal depth */
+      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb : 0.0; return 0.0; }
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs; bool ac, aw, asf; cell(p, hc, zc, ac); cell(p - ivec2(1, 0), hw, zw, aw); cell(p - ivec2(0, 1), hs, zs, asf);
+      vec2 q0 = texelFetch(uQ, p, 0).rg; float qxn = (p.x > 0 ? texelFetch(uQ, p - ivec2(1, 0), 0).r : 0.0) + (p.x < uSize.x ? texelFetch(uQ, p + ivec2(1, 0), 0).r : 0.0), qyn = (p.y > 0 ? texelFetch(uQ, p - ivec2(0, 1), 0).g : 0.0) + (p.y < uSize.y ? texelFetch(uQ, p + ivec2(0, 1), 0).g : 0.0);
+      #ifdef FACES
+      vec4 s = texelFetch(uS, p, 0);
+      #else
+      vec4 s = vec4(-1e30, -1e30, 1e30, 1e30);
+      #endif
+      o = vec4(p.y < uSize.y ? face(hw, zw, aw, hc, zc, ac, q0.r, qxn, s.r, s.b) : 0.0, p.x < uSize.x ? face(hs, zs, asf, hc, zc, ac, q0.g, qyn, s.g, s.a) : 0.0, 0.0, 1.0); }`,
+    // how far a cell's outflows are held back: to what it holds, so no cell is drained below zero whatever its neighbours send it
+    hold: GS_HEAD + `uniform sampler2D uH, uZ, uQ; uniform ivec2 uSize; uniform float uAv; out vec4 o;
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (p.x >= uSize.x || p.y >= uSize.y || texelFetch(uZ, p, 0).g < 0.5) { o = vec4(1.0); return; }
+      vec2 q = texelFetch(uQ, p, 0).rg; float qe = texelFetch(uQ, p + ivec2(1, 0), 0).r, qn = texelFetch(uQ, p + ivec2(0, 1), 0).g, w = max(-q.r, 0.0) + max(qe, 0.0) + max(-q.g, 0.0) + max(qn, 0.0), a = texelFetch(uH, p, 0).r * uAv; o = vec4(w > a ? a / w : 1.0); }`,
+    // the new depths, the face flows as held back, the highest depth so far and what has left at the edges
+    update: GS_HEAD + `uniform sampler2D uH, uZ, uQ, uG, uM; uniform ivec2 uSize; uniform float uK1, uEx, uKeep; layout(location=0) out vec4 oH; layout(location=1) out vec4 oQ; layout(location=2) out vec4 oM;
+    float hold(ivec2 p) { return p.x < 0 || p.y < 0 ? 1.0 : texelFetch(uG, p, 0).r; }
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec2 q = texelFetch(uQ, p, 0).rg; float g = hold(p), qw = q.r * (q.r > 0.0 ? hold(p - ivec2(1, 0)) : g), qs = q.g * (q.g > 0.0 ? hold(p - ivec2(0, 1)) : g); oQ = vec4(qw, qs, 0.0, 1.0);
+      vec4 z = texelFetch(uZ, p, 0); if (z.g < 0.5) { oH = vec4(0.0); oM = vec4(0.0); return; }
+      float qe = texelFetch(uQ, p + ivec2(1, 0), 0).r, qn = texelFetch(uQ, p + ivec2(0, 1), 0).g; qe *= qe > 0.0 ? g : hold(p + ivec2(1, 0)); qn *= qn > 0.0 ? g : hold(p + ivec2(0, 1));
+      float h0 = texelFetch(uH, p, 0).r; vec2 m = texelFetch(uM, p, 0).rg; int b = int(z.b + 0.5); float bo = 0.0; if ((b & 1) != 0) bo -= qw; if ((b & 2) != 0) bo += qe; if ((b & 4) != 0) bo -= qs; if ((b & 8) != 0) bo += qn;
+      oH = vec4(max(h0 + uK1 * (qw - qe + qs - qn) + uEx, 0.0)); oM = vec4(max(m.r, h0), m.g * uKeep + bo * uK1, 0.0, 1.0); }`,
+    // the deepest water, block by block
+    peak: GS_HEAD + `uniform sampler2D uT; uniform ivec2 uSrc; out vec4 o; void main() { ivec2 p = ivec2(gl_FragCoord.xy) * 8; float m = 0.0; for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { ivec2 s = p + ivec2(i, j); if (s.x < uSrc.x && s.y < uSrc.y) m = max(m, texelFetch(uT, s, 0).r); } o = vec4(m); }`,
+    // the depth at each pit, a point apiece, and new depths put back at the pits
+    probeV: GS_HEAD + `layout(location=0) in vec4 a; uniform vec2 uDst; flat out ivec2 vSrc; void main() { vSrc = ivec2(a.zw); gl_Position = vec4((a.xy + 0.5) / uDst * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }`,
+    probeF: GS_HEAD + `uniform sampler2D uH; flat in ivec2 vSrc; out vec4 o; void main() { o = vec4(texelFetch(uH, vSrc, 0).r); }`,
+    putV: GS_HEAD + `layout(location=0) in vec3 a; uniform vec2 uDst; flat out float vH; void main() { vH = a.z; gl_Position = vec4((a.xy + 0.5) / uDst * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }`,
+    putF: GS_HEAD + `flat in float vH; out vec4 o; void main() { o = vec4(vH); }`,
+    // the running maxima of speed, depth x speed and hazard
+    maxv: GS_HEAD + `uniform sampler2D uH, uZ, uQ, uM; uniform ivec2 uSize; uniform float uHmin; out vec4 o;` + GS_VEL + `
+    float haz(float d, float v) { float dv = d * v; if (d <= 0.3 && v <= 2.0 && dv <= 0.3) return 1.0; if (d <= 0.5 && v <= 2.0 && dv <= 0.6) return 2.0; if (d <= 1.2 && v <= 2.0 && dv <= 0.6) return 3.0; if (d <= 2.0 && v <= 2.0 && dv <= 1.0) return 4.0; if (d <= 4.0 && v <= 4.0 && dv <= 4.0) return 5.0; return 6.0; }
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec4 m = texelFetch(uM, p, 0); if (p.x >= uSize.x || p.y >= uSize.y) { o = m; return; } vec4 z = texelFetch(uZ, p, 0); float hc = texelFetch(uH, p, 0).r; if (z.g < 0.5 || hc < 0.003) { o = m; return; }
+      vec2 w = vel(p, hc, z.r); float sp = length(w); m.r = max(m.r, sp); if (hc > 0.02) { m.g = max(m.g, hc * sp); m.b = max(m.b, haz(hc, sp)); } o = m; }`,
+    // a frame: depth and velocity, with what has left at the edges since it was last counted
+    frame: GS_HEAD + `uniform sampler2D uH, uZ, uQ, uM; uniform ivec2 uSize; uniform float uHmin; out vec4 o;` + GS_VEL + `
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec4 z = texelFetch(uZ, p, 0); float hc = texelFetch(uH, p, 0).r; vec2 w = (z.g < 0.5 || hc < 0.003) ? vec2(0.0) : vel(p, hc, z.r); o = vec4(hc, w, texelFetch(uM, p, 0).g); }`,
+    peaks: GS_HEAD + `uniform sampler2D uH, uM, uV; out vec4 o; void main() { ivec2 p = ivec2(gl_FragCoord.xy); o = vec4(max(texelFetch(uM, p, 0).r, texelFetch(uH, p, 0).r), texelFetch(uV, p, 0).rgb); }`
+  };
+  class GpuSim extends Sim {
+    constructor(c) {
+      super(Object.assign({}, c, { lean: true })); const X = gpuContext(); if (!X) throw new Error('no graphics card that WebGL2 can compute on');
+      const gl = this.gl = X.gl, W = this.W, H = this.H, TW = this.TW = W + 1, TH = this.TH = H + 1, N = this.N; this.X = X; this.gpu = true; this.name = X.name;
+      if (TW > X.maxTex || TH > X.maxTex) throw new Error('the grid is larger than the graphics card takes (' + X.maxTex + ' cells a side)');
+      const T = this.T = [], F = this.F_ = [], tex = (ifmt, fmt, data, w, h) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w || TW, h || TH, 0, fmt, gl.FLOAT, data || null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); T.push(t); return t; };
+      const fbo = (...ts) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)); gl.drawBuffers(ts.map((t, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('the graphics card cannot draw into the textures the solver needs'); F.push(f); return f; };
+      // the ground (less its lowest level, to keep what a 32-bit number can hold for the water), which cells are in, and which of their faces are open edges
+      let zr = Infinity; for (let k = 0; k < N; k++) if (c.act[k] && c.zb[k] < zr) zr = c.zb[k]; if (!(zr < Infinity)) zr = 0; this.zr = zr;
+      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0;
+        if (a) Z[o + 2] = (i > 0 && c.act[k - 1] ? 0 : 1) + (i < W - 1 && c.act[k + 1] ? 0 : 2) + (j > 0 && c.act[k - W] ? 0 : 4) + (j < H - 1 && c.act[k + W] ? 0 : 8); }
+      this.tZ = tex(gl.RGBA32F, gl.RGBA, Z);
+      // what stands on the faces: a wall (a crest out of reach), a check dam's crest, the soffit of an undercroft
+      this.faces = !!(this.wx || this.wy || this.sx || this.sy || this.ux || this.uy);
+      if (this.faces) { const S = new Float32Array(TW * TH * 4), W1 = W + 1; for (let k = 0; k < TW * TH; k++) { S[k * 4] = -1e30; S[k * 4 + 1] = -1e30; S[k * 4 + 2] = 1e30; S[k * 4 + 3] = 1e30; }
+        const xo = f => f * 4, yo = f => (((f / W) | 0) * TW + f % W) * 4;   // (an east-west face has the same number here as there; a north-south one is one a row narrower there)
+        if (this.sx) for (let f = 0; f < this.sx.length; f++) if (this.sx[f] > -1e29) S[xo(f)] = this.sx[f] - zr; if (this.sy) for (let f = 0; f < this.sy.length; f++) if (this.sy[f] > -1e29) S[yo(f) + 1] = this.sy[f] - zr;
+        if (this.ux) for (let f = 0; f < this.ux.length; f++) if (this.ux[f] < 1e29) S[xo(f) + 2] = this.ux[f] - zr; if (this.uy) for (let f = 0; f < this.uy.length; f++) if (this.uy[f] < 1e29) S[yo(f) + 3] = this.uy[f] - zr;
+        if (this.wx) for (const f of this.wx) S[xo(f)] = 1e30; if (this.wy) for (const f of this.wy) S[yo(f) + 1] = 1e30; this.tS = tex(gl.RGBA32F, gl.RGBA, S); }
+      const zero = n => new Float32Array(TW * TH * n);
+      this.tH = [tex(gl.R32F, gl.RED, zero(1)), tex(gl.R32F, gl.RED, zero(1))]; this.tQ = [tex(gl.RG32F, gl.RG, zero(2)), tex(gl.RG32F, gl.RG, zero(2))]; this.tG = tex(gl.R32F, gl.RED, null);
+      this.tM = [tex(gl.RG32F, gl.RG, zero(2)), tex(gl.RG32F, gl.RG, zero(2))]; this.tV = [tex(gl.RGBA32F, gl.RGBA, zero(4)), tex(gl.RGBA32F, gl.RGBA, zero(4))]; this.tP = tex(gl.RGBA32F, gl.RGBA, null);
+      this.fFlux = fbo(this.tQ[1]); this.fHold = fbo(this.tG); this.fUpd = [fbo(this.tH[1], this.tQ[0], this.tM[1]), fbo(this.tH[0], this.tQ[0], this.tM[0])]; this.fH = [fbo(this.tH[0]), fbo(this.tH[1])]; this.fV = [fbo(this.tV[1]), fbo(this.tV[0])]; this.fP = fbo(this.tP);
+      // the deepest water: eight by eight blocks at a time, down to a patch small enough to read; the pits have a row of that patch each… and all of it is read in one go
+      const P = this.net ? this.net.pits : [], cells = [], at = new Map(); for (const p of P) if (p.cell >= 0 && !at.has(p.cell)) { at.set(p.cell, cells.length); cells.push(p.cell); } this.pitCells = cells;
+      const lv = []; let w = TW, h = TH; do { w = Math.ceil(w / 8); h = Math.ceil(h / 8); lv.push([w, h]); } while (w * h > 1600); const top = lv[lv.length - 1], PW = this.PW = Math.max(top[0], Math.min(256, Math.max(1, cells.length))), prow = Math.ceil(cells.length / PW), PH = this.PH = top[1] + prow; this.top = top;
+      this.lv = lv.slice(0, -1).map(s => { const t = tex(gl.R32F, gl.RED, null, s[0], s[1]); return { w: s[0], h: s[1], t, f: fbo(t) }; }); this.tB = tex(gl.RGBA32F, gl.RGBA, null, PW, PH); this.fB = fbo(this.tB); this.rbB = new Float32Array(PW * PH * 4);
+      if (cells.length) { const a = new Float32Array(cells.length * 4), b = this.putData = new Float32Array(cells.length * 3); cells.forEach((cc, k) => { a[k * 4] = k % PW; a[k * 4 + 1] = top[1] + ((k / PW) | 0); a[k * 4 + 2] = b[k * 3] = cc % W; a[k * 4 + 3] = b[k * 3 + 1] = (cc / W) | 0; });
+        this.vaoProbe = gl.createVertexArray(); gl.bindVertexArray(this.vaoProbe); this.bufProbe = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufProbe); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+        this.vaoPut = gl.createVertexArray(); gl.bindVertexArray(this.vaoPut); this.bufPut = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPut); gl.bufferData(gl.ARRAY_BUFFER, b, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); }
+      this.cur = 0; this.curV = 0; this.counted = true; this.fresh = false; this.rb = null; this.gpuMs = 0;
+      this.pFlux = this.prog('flux' + (this.faces ? 'F' : ''), GS_QUAD, GS.flux(this.faces)); this.pHold = this.prog('hold', GS_QUAD, GS.hold); this.pUpd = this.prog('update', GS_QUAD, GS.update); this.pPeak = this.prog('peak', GS_QUAD, GS.peak); this.pMaxv = this.prog('maxv', GS_QUAD, GS.maxv); this.pFrame = this.prog('frame', GS_QUAD, GS.frame); this.pPeaks = this.prog('peaks', GS_QUAD, GS.peaks);
+      if (cells.length) { this.pProbe = this.prog('probe', GS.probeV, GS.probeF); this.pPut = this.prog('put', GS.putV, GS.putF); }
+      const e = gl.getError(); if (e) throw new Error('the graphics card reported an error setting up (' + e + ')');
+    }
+    prog(key, vs, fs) {
+      const X = this.X, gl = this.gl; if (X.progs[key]) return X.progs[key]; const mk = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('shader ' + key + ': ' + gl.getShaderInfoLog(sh)); return sh; };
+      const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('shader ' + key + ': ' + gl.getProgramInfoLog(p));
+      const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); } return (X.progs[key] = { p, u });
+    }
+    // one pass: the program, where it draws, and the textures it reads
+    pass(P, f, w, h, texs) { const gl = this.gl; gl.useProgram(P.p); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); let k = 0; for (const nm in texs) { if (P.u[nm] == null) continue; gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, texs[nm]); gl.uniform1i(P.u[nm], k); k++; } if (P.u.uSize != null) gl.uniform2i(P.u.uSize, this.W, this.H); return P.u; }
+    tri() { const gl = this.gl; gl.bindVertexArray(this.X.vao); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    step() {
+      const gl = this.gl, X = this.X, dx = this.dx, TW = this.TW, TH = this.TH; if (X.lost) throw new Error('the graphics card dropped the work');
+      let dt = this.alpha * dx / Math.sqrt(G * Math.max(this.hmax, 0.005)); if (dt > this.dtMax) dt = this.dtMax; if (this.t + dt >= this.tEnd) { dt = this.tEnd - this.t; this.done = true; } if (!(dt > 0)) { this.done = true; return; }
+      const a = this.cur, b = 1 - a, hA = this.tH[a], hB = this.tH[b], cf = this.frMax * Math.sqrt(G); let u;
+      u = this.pass(this.pFlux, this.fFlux, TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[0], uS: this.tS }); gl.uniform1f(u.uGdt, G * dt / dx); gl.uniform1f(u.uGf, G * dt * this.n * this.n); gl.uniform1f(u.uTh, this.theta); gl.uniform1f(u.uThc, (1 - this.theta) * 0.5); gl.uniform1f(u.uHmin, this.hmin); gl.uniform1f(u.uCf, cf); gl.uniform1f(u.uCw, Math.min(cf, 1.7)); gl.uniform1f(u.uKb, this.bcOpen ? this.sqS / this.n : 0); this.tri();
+      u = this.pass(this.pHold, this.fHold, TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[1] }); gl.uniform1f(u.uAv, dx / dt * 0.999); this.tri();
+      const ex = this.rainStep(dt);
+      u = this.pass(this.pUpd, this.fUpd[a], TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[1], uG: this.tG, uM: this.tM[a] }); gl.uniform1f(u.uK1, dt / dx); gl.uniform1f(u.uEx, ex); gl.uniform1f(u.uKeep, this.counted ? 0 : 1); this.tri(); this.counted = false; this.cur = b;
+      // the deepest water and the depth at each pit, back to the processor
+      let src = hB, sw = TW, sh = TH; for (const L of this.lv) { u = this.pass(this.pPeak, L.f, L.w, L.h, { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri(); src = L.t; sw = L.w; sh = L.h; }
+      u = this.pass(this.pPeak, this.fB, this.top[0], this.top[1], { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri();
+      const nc = this.pitCells.length; if (nc) { u = this.pass(this.pProbe, this.fB, this.PW, this.PH, { uH: hB }); gl.uniform2f(u.uDst, this.PW, this.PH); gl.bindVertexArray(this.vaoProbe); gl.drawArrays(gl.POINTS, 0, nc); }
+      const B = this.rbB; gl.bindFramebuffer(gl.FRAMEBUFFER, this.fB); gl.readPixels(0, 0, this.PW, this.PH, gl.RGBA, gl.FLOAT, B);
+      let hm = 0; for (let j = 0; j < this.top[1]; j++) for (let i = 0, o = j * this.PW * 4; i < this.top[0]; i++, o += 4) if (B[o] > hm) hm = B[o]; if (!(hm >= 0)) throw new Error('the graphics card returned a depth that is not a number'); this.hmax = hm;
+      if (this.net) { const h = this.h, cells = this.pitCells, o0 = this.top[1] * this.PW * 4, pd = this.putData; for (let k = 0; k < nc; k++) h[cells[k]] = B[o0 + k * 4]; this.netStep(dt);
+        if (nc) { for (let k = 0; k < nc; k++) pd[k * 3 + 2] = h[cells[k]]; u = this.pass(this.pPut, this.fH[b], TW, TH, {}); gl.uniform2f(u.uDst, TW, TH); gl.bindVertexArray(this.vaoPut); gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPut); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pd); gl.drawArrays(gl.POINTS, 0, nc); } }
+      this.t += dt; this.dt = dt; this.steps++; this.fresh = false; this.freshMax = false;
+      if (this.steps % this.velEvery === 0) this.velocities();
+    }
+    velocities() { const c = this.curV, u = this.pass(this.pMaxv, this.fV[c], this.TW, this.TH, { uH: this.tH[this.cur], uZ: this.tZ, uQ: this.tQ[0], uM: this.tV[c] }); this.gl.uniform1f(u.uHmin, this.hmin); this.tri(); this.curV = 1 - c; }
+    readAll(P, texs) { const gl = this.gl, W = this.W, H = this.H; if (!this.rb) this.rb = new Float32Array(W * H * 4); const u = this.pass(P, this.fP, this.TW, this.TH, texs); if (u.uHmin != null) gl.uniform1f(u.uHmin, this.hmin); this.tri(); gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, this.rb); if (this.X.lost) throw new Error('the graphics card dropped the work'); return this.rb; }
+    // the state as it stands, back on the processor: depths, velocities, how much is on the surface and how much has left at the edges
+    sync() {
+      if (this.fresh) return; const R = this.readAll(this.pFrame, { uH: this.tH[this.cur], uZ: this.tZ, uQ: this.tQ[0], uM: this.tM[this.cur] }), N = this.N, h = this.h, u = this.u, v = this.v; let sum = 0, out = 0, wet = 0, vm = 0, dm = 0;
+      for (let k = 0, o = 0; k < N; k++, o += 4) { const hk = R[o], a = R[o + 1], b = R[o + 2]; h[k] = hk; u[k] = a; v[k] = b; sum += hk; out += R[o + 3]; if (hk > 0.01) wet++; if (hk > 0.02) { const sp = Math.sqrt(a * a + b * b); if (sp > vm) vm = sp; if (hk * sp > dm) dm = hk * sp; } }
+      this.store = sum * this.A; this.wet = wet; this.vNow = vm; this.dvNow = dm; if (!this.counted) { this.vol.out += out * this.A; this.counted = true; } this.fresh = true;
+    }
+    frame() { this.velocities(); this.sync(); const N = this.N, h = this.h, u = this.u, v = this.v, Hh = new Uint16Array(N), U = new Int16Array(N), V = new Int16Array(N); for (let k = 0; k < N; k++) { const d = h[k] * 1000 + 0.5; Hh[k] = d > 65535 ? 65535 : d; U[k] = u[k] * 1000; V[k] = v[k] * 1000; } return { h: Hh, u: U, v: V }; }
+    stats() { this.sync(); return super.stats(); }
+    flushMax() { if (this.freshMax) return; const R = this.readAll(this.pPeaks, { uH: this.tH[this.cur], uM: this.tM[this.cur], uV: this.tV[this.curV] }), N = this.N, a = this.maxH, b = this.maxV, c = this.maxDV, d = this.maxHz; for (let k = 0, o = 0; k < N; k++, o += 4) { a[k] = R[o]; b[k] = R[o + 1]; c[k] = R[o + 2]; d[k] = R[o + 3]; } this.freshMax = true; }
+    dispose() { const gl = this.gl; if (!gl || this.X.lost) return; for (const t of this.T) gl.deleteTexture(t); for (const f of this.F_) gl.deleteFramebuffer(f); if (this.bufProbe) { gl.deleteBuffer(this.bufProbe); gl.deleteBuffer(this.bufPut); gl.deleteVertexArray(this.vaoProbe); gl.deleteVertexArray(this.vaoPut); } this.T = []; this.F_ = []; this.gl = null; }
+  }
+  // how fast this processor works a wet grid (cells x steps a second), measured once on a small one
+  let CPU_RATE = 0;
+  function cpuRate() {
+    if (CPU_RATE) return CPU_RATE; const W = 96, H = 96, zb = new Float32Array(W * H), act = new Uint8Array(W * H).fill(1); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) zb[j * W + i] = 10 - i * 0.01 + 0.05 * Math.sin(j * 0.4);
+    const s = new Sim({ W, H, dx: 1, zb, act, storm: { stepMin: 5, mm: [20, 20] }, tEnd: 600 }), now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()); s.h.fill(0.06); s.hmax = 0.06; for (let i = 0; i < 60; i++) s.step();
+    const t0 = now(); let n = 0; while (n < 600 && (n < 60 || now() - t0 < 40)) { s.step(); n++; } return (CPU_RATE = n * W * H / Math.max(0.2, now() - t0) * 1000);
+  }
+  // the solver for a run: the graphics card where it is there and is the faster of the two (or where it is asked for), otherwise the processor
+  function makeSim(cfg) {
+    const mode = cfg.gpu === 'gpu' || cfg.gpu === 'cpu' ? cfg.gpu : 'auto', N = cfg.W * cfg.H, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), R = { sim: null, engine: 'cpu', why: '', name: '', gpuMs: 0, cpuMs: 0 };
+    if (mode !== 'cpu') {
+      let g = null;
+      try {
+        const X = gpuContext(); if (!X) throw new Error('this browser has no graphics card that WebGL2 can compute on'); R.name = X.name;
+        if (mode === 'auto' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
+        g = new GpuSim(cfg);
+        if (mode === 'auto') {   // a few steps of each, timed: the card's cost a step is the same wet or dry
+          for (let i = 0; i < 16; i++) g.step(); g.frame(); const t0 = now(); let n = 0; while (n < 80 && (n < 12 || now() - t0 < 100)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000;   // (the processor on a grid that is wet all over; over a whole storm it averages about half that, hence the 0.6) g.dispose(); g = null;
+          if (!(R.gpuMs < R.cpuMs * 0.6)) throw new Error('on a grid this size the processor is the faster (' + R.cpuMs.toFixed(1) + ' ms a step against ' + R.gpuMs.toFixed(1) + ' ms)');
+          g = new GpuSim(cfg);
+        }
+        R.sim = g; R.engine = 'gpu'; return R;
+      } catch (e) { if (g) { try { g.dispose(); } catch (e2) { /* nothing to free */ } } R.why = String(e && e.message || e); }
+    }
+    R.sim = new Sim(cfg); return R;
+  }
   function workerMain(scope) {
     let sim = null, running = false, outDt = 60, nextOut = 0, kOut = 0, lastPrev = 0, budget = 28, gap = 0, rate = 0, wall0 = 0, sim0 = 0, token = 0;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -685,7 +863,10 @@ function GriddyCoreFactory() {
     let cost = 0, busy = 0; const sendFrame = (store, final) => { const t00 = now(), f = sim.frame(), m = { type: 'frame', k: store ? kOut++ : -1, t: sim.t, h: f.h, u: f.u, v: f.v, stats: sim.stats(), net: sim.netState(), final: !!final, busy };
       if (final || (store && kOut % 8 === 0)) { sim.flushMax(); m.maxH = sim.maxH.slice(); m.maxV = sim.maxV.slice(); m.maxDV = sim.maxDV.slice(); m.maxHz = sim.maxHz.slice(); m.peaks = sim.netPeaks(); }
       post(m, [f.h.buffer, f.u.buffer, f.v.buffer]); const t1 = now(); cost = cost ? cost * 0.7 + (t1 - t00) * 0.3 : t1 - t00; lastPrev = t1; };
-    const loop = (tk) => {
+    // a run on the graphics card that the card drops (the driver resets, the tab loses it) is handed back, to be made again on the processor
+    const fail = err => { const g = !!(sim && sim.gpu); running = false; sim = null; token++; post({ type: 'error', gpu: g, msg: String(err && err.message || err) }); };
+    const loop = (tk) => { try { loop1(tk); } catch (err) { fail(err); } };
+    const loop1 = (tk) => {
       if (!running || !sim || tk !== token) return; const t0 = now();
       while (!sim.done && now() - t0 < budget) {
         if (rate > 0 && sim.t - sim0 > (now() - wall0) / 1000 * rate) break;
@@ -699,11 +880,13 @@ function GriddyCoreFactory() {
     let yieldCh = null, yieldTk = 0; try { if (typeof MessageChannel !== 'undefined' && typeof WorkerGlobalScope !== 'undefined') { yieldCh = new MessageChannel(); yieldCh.port1.onmessage = () => loop(yieldTk); } } catch (e) { yieldCh = null; }
     scope.onmessage = e => {
       const m = e.data;
-      if (m.type === 'init') { token++; running = false; try { sim = new Sim(m.cfg); } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0; sendFrame(true, false); post({ type: 'ready' }); }
+      if (m.type === 'init') { token++; running = false; if (sim && sim.dispose) sim.dispose(); let mk; try { mk = makeSim(m.cfg); sim = mk.sim; } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0;
+        try { sendFrame(true, false); } catch (err) { fail(err); return; } post({ type: 'ready', engine: mk.engine, name: mk.name, why: mk.why, gpuMs: mk.gpuMs, cpuMs: mk.cpuMs }); }
       else if (m.type === 'run') { if (sim && !sim.done && !running) { running = true; wall0 = now(); sim0 = sim.t; token++; const tk = token; setTimeout(() => loop(tk), 0); } }
-      else if (m.type === 'pause') { running = false; if (sim) sendFrame(false, false); }
+      else if (m.type === 'pause') { running = false; if (sim) { try { sendFrame(false, false); } catch (err) { fail(err); } } }
       else if (m.type === 'rate') { rate = m.rate || 0; wall0 = now(); if (sim) sim0 = sim.t; }
-      else if (m.type === 'stop') { running = false; sim = null; token++; }
+      else if (m.type === 'stop') { running = false; if (sim && sim.dispose) sim.dispose(); sim = null; token++; }
+      else if (m.type === 'loseGpu') { const x = GLX && GLX.gl.getExtension('WEBGL_lose_context'); if (x) { x.loseContext(); GLX.lost = true; } }   // (for testing what happens when the card drops a run)
     };
   }
 
@@ -732,7 +915,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
