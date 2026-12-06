@@ -46,6 +46,11 @@ brand mark style.
   `#gw=…` with the area, the site and the address) opens Griddy straight on that area: the ground
   is fetched, the buildings and the council's network come, the view goes to 3D and the selected
   storm starts.
+- **Pit and pipe details:** rest the pointer on a pit or a pipe in the 3D or plan view (or tap
+  it) for what it is: kind and size, levels, grade and full-bore capacity, the council's own
+  description, what was assumed about it, and, once a storm has run, what it is carrying now
+  and its peak. On a heat map the pit or pipe under the pointer is named in the same box as the
+  depth.
 - **Buildings:** the Queensland Government's building outlines (traced from LiDAR) are fetched
   with the site and stood on the model as blocks 3 m high (the height can be changed, and they
   can be switched out). Flow goes round them.
@@ -123,7 +128,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 11   # writes ../index.html, stamped with the iteration number given
+python3 build.py 12   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

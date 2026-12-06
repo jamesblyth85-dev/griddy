@@ -210,6 +210,15 @@ canvas#gl.drag{cursor:grabbing}
 #vec{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 #wallBar{position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:rgba(20,20,20,.94);border:1px solid #666;border-radius:8px;padding:6px 8px 6px 12px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;max-width:calc(100% - 16px)}
 #wallBar[hidden]{display:none}
+#netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
+#netTip[hidden]{display:none}
+#netTip .ntH{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px;padding-bottom:4px;border-bottom:1px solid #444}
+#netTip .ntH b{color:#fff;font-size:13.5px}
+#netTip .ntH span{color:var(--acL)}
+#netTip table{border-collapse:collapse}
+#netTip td{padding:1px 0;vertical-align:top}
+#netTip td:first-child{color:var(--t2);padding-right:10px;white-space:nowrap}
+#netTip td.ntN{color:var(--warn);white-space:normal;padding-top:3px}
 #wallBar .btn.pri{background:var(--hl);border-color:var(--hl);color:#111}
 #wallBar .btn:disabled{opacity:.45;cursor:default}
 #gl.draw{cursor:crosshair}
@@ -400,6 +409,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
         <div id="mapWrap"><canvas id="mapCv"></canvas><div id="mapTip" hidden></div></div>
       </div>
       <div class="busy" id="busy" hidden></div>
+      <div id="netTip" hidden></div>
       <div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
@@ -430,7 +440,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 11 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 12 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -1998,7 +2008,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 11;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 12;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2194,6 +2204,41 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const src = S.src; busy('Fetching the buildings and the council\'s pits and pipes…'); const [b, n] = await Promise.all([fetchBuildings(true), S.net ? null : fetchCouncil(true)]); if (S.src !== src) return; busy('');
     const bits = []; if (b && S.sg.nBld) bits.push(bldLine()); else if (S.bldMsg) bits.push(S.bldMsg.replace(/\.$/, '')); if (n) bits.push(netLine() + ' (what is not recorded was filled in: see Network)'); else if (S.netMsg) bits.push(S.netMsg.replace(/\.$/, ''));
     setStatus((lead ? lead + ' ' : '') + bits.join('. ') + '. Press Run.'); uiAll();
+  }
+  /* ---------- the pit or pipe under the pointer: what it is, what was assumed about it, and what it is carrying */
+  const NET_AS = { type: 'kind of pit', lintel: 'lintel length', grate: 'grate size', outlet: 'that it is an outlet', inlet: 'that it is a culvert mouth', size: 'size', us: 'upstream invert', ds: 'downstream invert', direction: 'flow direction', twin: 'carries a second pipe beside it' };
+  const asWords = a => a ? a.split(',').map(k => NET_AS[k] || k).join(', ') : '', pipeSize = q => (q.nb > 1 ? q.nb + ' × ' : '') + (q.w ? q.w + ' × ' + q.dia : q.dia) + ' mm' + (q.mat ? ' ' + q.mat : '') + (q.xk > 1 ? ' (with a second pipe beside it)' : '');
+  const pitDoes = p => p.cell < 0 ? 'off the surface: takes nothing in' : p.inlet ? (p.type === 'HW' ? 'takes water in as a culvert mouth' : 'takes water in') : p.terminal ? (p.toSurface ? 'outlet: puts the water back on the surface' : 'what reaches it leaves the model') : 'sealed';
+  // rows of [label, value] for a pit or a pipe (hit: { pit } or { pipe }); the first row is the heading
+  function netRows(hit) {
+    const np = S.netPrep, e = cur(), r = e && e.res, on = S.netUse && r, now = on && DISP.net, pk = on && r.peaks, R = [];
+    if (hit.pit) { const p = hit.pit, T = Core.PIT_TYPES[p.type] || {}, z = p.zs === p.zs ? p.zs : p.sl;
+      R.push([p.name, (p.type === 'ND' ? 'Joint' : T.name || p.type) + (p.size ? ', ' + p.size : '')]); if (z != null && z === z) R.push(['Surface level', z.toFixed(2) + ' m']); if (p.il === p.il && (p.out >= 0 || p.inn.length)) R.push(['Invert', p.il.toFixed(2) + ' m' + (z === z && z != null ? '  (' + (z - p.il).toFixed(2) + ' m deep)' : '')]);
+      R.push(['In the model', pitDoes(p)]); if (p.out >= 0) R.push(['Pipe out', 'to ' + np.pits[np.pipes[p.out].ds].name + ', ' + pipeSize(np.pipes[p.out])]); if (p.inn.length) R.push(['Pipes in', p.inn.map(k => np.pits[np.pipes[k].us].name).join(', ')]);
+      if (p.what) R.push(['Recorded as', p.what]); if (p.as) R.push(['Assumed', asWords(p.as)]);
+      if (now && (p.inlet || p.inn.length)) R.push(['Now', (p.inlet ? 'taking ' + fQ(now.pitCap[p.i]) : 'passing ' + fQ(p.out >= 0 ? now.pipeQ[np.pipes[p.out].k] : 0)) + (now.pitSur[p.i] > 0.0005 ? ', ' + fQ(now.pitSur[p.i]) + ' coming back up' : '')]);
+      if (pk) { if (p.inlet) R.push(['Over the storm', 'peak ' + fQ(pk.pkCap[p.i]) + ' in, ' + fVol(pk.vCap[p.i]) + ' in all']); if (pk.pkSur[p.i] > 0.0005) R.push(['Surcharge', 'peak ' + fQ(pk.pkSur[p.i]) + ', ' + fVol(pk.vSur[p.i]) + ' in all']); }
+      if (!S.netUse) R.push(['', 'The network is switched out of the simulation']); }
+    else { const q = hit.pipe, a = np.pits[q.us], b = np.pits[q.ds];
+      R.push([a.name + ' → ' + b.name, pipeSize(q)]); R.push(['Length', q.L.toFixed(1) + ' m']); R.push(['Inverts', q.usIL.toFixed(2) + ' m down to ' + q.dsIL.toFixed(2) + ' m']); R.push(['Grade', (q.S * 100).toFixed(2) + '%' + (q.S > 0 ? '  (1 in ' + Math.round(1 / q.S) + ')' : '')]);
+      R.push(['Full bore', fQ(q.Qfull) + (q.Vfull > 0 ? ' at ' + q.Vfull.toFixed(1) + ' m/s' : '')]); if (q.name) R.push(['Asset', q.name]); if (q.as) R.push(['Assumed', asWords(q.as)]);
+      if (now) R.push(['Now', fQ(now.pipeQ[q.k]) + (now.pipeCap[q.k] > 0 ? ' of the ' + fQ(now.pipeCap[q.k]) + ' it can take under the head it has' : '')]);
+      if (pk) R.push(['Peak flow', fQ(pk.pkPipe[q.k]) + (q.Qfull > 0 ? '  (' + Math.round(pk.pkPipe[q.k] / q.Qfull * 100) + '% of full bore)' : '')]);
+      if (!S.netUse) R.push(['', 'The network is switched out of the simulation']); }
+    return R;
+  }
+  // the pit (within 13 px) or, failing one, the pipe (within 7 px) drawn under a point of the 3D or plan view
+  function netAt(x, y) {
+    const np = S.netPrep; if (!np || !O.net || HM.on || WD.on) return null; const b = $('gl').getBoundingClientRect(), px = x - b.left, py = y - b.top, scr = (X, Y, z) => { const q = View.worldXY(X, Y); return View.projectRaw(q[0], q[1], View.wz(z)); }; let best = null, bd = 13;
+    for (const p of np.pits) { const z = p.zs === p.zs ? p.zs : p.sl; if (z == null || z !== z) continue; const c = scr(p.x, p.y, z); if (!c) continue; const d = Math.hypot(c[0] - px, c[1] - py) + (p.type === 'ND' ? 5 : 0); if (d < bd) { bd = d; best = { pit: p }; } }
+    if (best) return best; bd = 7;
+    for (const q of np.pipes) { const a = np.pits[q.us], c = np.pits[q.ds], s0 = scr(a.x, a.y, q.usIL + q.D / 2), s1 = scr(c.x, c.y, q.dsIL + q.D / 2); if (!s0 || !s1) continue; const vx = s1[0] - s0[0], vy = s1[1] - s0[1], L2 = vx * vx + vy * vy || 1, t = clamp(((px - s0[0]) * vx + (py - s0[1]) * vy) / L2, 0, 1), d = Math.hypot(px - s0[0] - t * vx, py - s0[1] - t * vy); if (d < bd) { bd = d; best = { pipe: q }; } }
+    return best;
+  }
+  function netTip(x, y) {
+    const tip = $('netTip'), hit = x == null ? null : netAt(x, y); if (!hit) { if (!tip.hidden) tip.hidden = true; return false; }
+    const R = netRows(hit); tip.textContent = ''; tip.append(el('div', { class: 'ntH' }, [el('b', { text: R[0][0] }), el('span', { text: R[0][1] })]), el('table', null, R.slice(1).map(r => el('tr', null, r[0] ? [el('td', { text: r[0] }), el('td', { text: r[1] })] : [el('td', { colspan: 2, class: 'ntN', text: r[1] })])))); tip.hidden = false;
+    const w = $('gl').getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight; let lx = x - w.left + 16, ly = y - w.top + 18; if (lx + tw > w.width - 6) lx = x - w.left - tw - 14; if (ly + th > w.height - 6) ly = y - w.top - th - 14; tip.style.left = clamp(lx, 4, Math.max(4, w.width - tw - 4)) + 'px'; tip.style.top = clamp(ly, 4, Math.max(4, w.height - th - 4)) + 'px'; return true;
   }
   /* ---------- walls: a line no water crosses, drawn on the model */
   const WD = { on: false, pts: [], hover: null };
@@ -2548,7 +2593,12 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const cv = $('mapCv'), tip = $('mapTip'), b = cv.getBoundingClientRect(), k = cv.width / Math.max(1, b.width), x = (ev.clientX - b.left) * k, y = (ev.clientY - b.top) * k, R = HM.rects.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h), D = HM.data; if (!R || !D) { tip.hidden = true; return null; }
     const sg = S.sg, i = clamp(Math.floor((x - R.x) / R.w * sg.W), 0, sg.W - 1), j = clamp(Math.floor((1 - (y - R.y) / R.h) * sg.H), 0, sg.H - 1), c = j * sg.W + i, p = D.panels[R.k], s = p.src; if (!sg.act[c]) { tip.hidden = true; return R; }
     let d, v, dv; if (s.max) { d = s.maxH[c]; v = s.maxV[c]; dv = s.maxDV ? s.maxDV[c] : 0; } else { d = s.h[c] / 1000; v = Math.hypot(s.u[c], s.v[c]) / 1000; dv = d * v; }
-    tip.textContent = ''; tip.append(el('b', { text: p.title + (s.max ? ' over the storm' : '') }), '   ground ' + sg.zb[c].toFixed(2) + ' m', el('br'), 'depth ' + d.toFixed(3) + ' m  ·  ' + v.toFixed(2) + ' m/s  ·  D × V ' + dv.toFixed(3) + ' m²/s'); tip.hidden = false;
+    tip.textContent = ''; tip.append(el('b', { text: p.title + (s.max ? ' over the storm' : '') }), '   ground ' + sg.zb[c].toFixed(2) + ' m', el('br'), 'depth ' + d.toFixed(3) + ' m  ·  ' + v.toFixed(2) + ' m/s  ·  D × V ' + dv.toFixed(3) + ' m²/s');
+    if (D.net) { const np = D.net, mpp = sg.W * sg.dx / R.w, E = sg.x0 - sg.dx / 2 + (x - R.x) * mpp, Nn = sg.y0 - sg.dx / 2 + (1 - (y - R.y) / R.h) * sg.H * sg.dx; let hit = null, bd = 7 * k * mpp;   // a pit within 7 px of the pointer, or a pipe within 4
+      for (const q of np.pits) { if (q.type === 'ND') continue; const dd = Math.hypot(q.x - E, q.y - Nn); if (dd < bd) { bd = dd; hit = { pit: q }; } }
+      if (!hit) { bd = 4 * k * mpp; for (const q of np.pipes) { const a = np.pits[q.us], b2 = np.pits[q.ds], vx = b2.x - a.x, vy = b2.y - a.y, L2 = vx * vx + vy * vy || 1, t = clamp(((E - a.x) * vx + (Nn - a.y) * vy) / L2, 0, 1), dd = Math.hypot(E - a.x - t * vx, Nn - a.y - t * vy); if (dd < bd) { bd = dd; hit = { pipe: q }; } } }
+      if (hit) { const rows = netRows(hit); tip.append(el('br'), el('b', { text: rows[0][0] }), '   ' + rows[0][1]); for (const r2 of rows.slice(1)) if (/^(Invert|Inverts|In the model|Full bore|Peak flow|Over the storm|Surcharge|Assumed)$/.test(r2[0])) tip.append(el('br'), r2[0] + ': ' + r2[1]); } }
+    tip.hidden = false;
     const wr = $('mapWrap').getBoundingClientRect(); tip.style.left = clamp(ev.clientX - wr.left + 14, 4, wr.width - tip.offsetWidth - 4) + 'px'; tip.style.top = clamp(ev.clientY - wr.top + 16, 4, wr.height - tip.offsetHeight - 4) + 'px'; return R;
   }
   function hmStep(d) { if (HM.np < 1) return; HM.single = ((HM.single < 0 ? 0 : HM.single) + d + HM.np) % HM.np; HM.dirty = true; }
@@ -2642,7 +2692,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       const t1 = el('table', { class: 'tbl' }, [el('tr', null, ['Pit', 'Type', 'Level', 'Takes water'].map(h => el('th', { text: h })))].concat(np.pits.slice(0, MAXR).map(p => el('tr', { title: [p.what, why(p.as)].filter(Boolean).join('\n') }, [el('td', { text: p.name }), el('td', { text: p.type + (p.size ? ' ' + String(p.size).replace(' lintel', '') : '') + (p.as ? ' *' : '') }), el('td', { text: p.zs === p.zs ? p.zs.toFixed(2) : '–' }), el('td', { class: p.cell < 0 ? 'w' : '', text: p.cell < 0 ? 'off surface' : p.inlet ? 'yes' : p.terminal ? (p.toSurface ? 'outlet' : 'leaves') : 'sealed' })]))));
       const t2 = el('table', { class: 'tbl' }, [el('tr', null, ['Pipe', 'Size', 'Grade', 'Full bore'].map(h => el('th', { text: h })))].concat(np.pipes.slice(0, MAXR).map(q => el('tr', { title: [q.name, why(q.as)].filter(Boolean).join('\n') }, [el('td', { text: np.pits[q.us].name + ' → ' + np.pits[q.ds].name }), el('td', { text: sizeOf(q) + (/size/.test(q.as) ? ' *' : '') }), el('td', { class: q.S <= 0 ? 'w' : '', text: (q.S * 100).toFixed(2) + '%' + (/us|ds/.test(q.as) ? ' *' : '') }), el('td', { text: fQ(q.Qfull) })]))));
       const more = (n, what) => n > MAXR ? el('p', { class: 'hint', text: 'The first ' + MAXR + ' of ' + fN(n, 0) + ' ' + what + '. The results file lists them all.' }) : null;
-      b.append(sub('Pits'), t1, more(np.pits.length, 'pits'), sub('Pipes'), t2, more(np.pipes.length, 'pipes'), I ? el('p', { class: 'hint', text: '* filled in or guessed. Rest the pointer on a row to see which value, and the council\'s own description of the asset.' }) : null, el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the network', onclick: () => { S.net = null; S.netName = ''; S.netInfo = null; clearResults('The network was removed'); dressGrid(); prepNetwork(); uiAll(); } })));
+      b.append(sub('Pits'), t1, more(np.pits.length, 'pits'), sub('Pipes'), t2, more(np.pipes.length, 'pipes'), I ? el('p', { class: 'hint', text: '* filled in or guessed. Rest the pointer on a row, or on the pit or pipe in the view, to see which value and the council\'s own description of the asset.' }) : null, el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the network', onclick: () => { S.net = null; S.netName = ''; S.netInfo = null; clearResults('The network was removed'); dressGrid(); prepNetwork(); uiAll(); } })));
     },
     rain(b) {
       const ifd = S.ifd; b.append(sub('Design rainfall'), kv([['IFD table', ifdLabel()], !ifd.builtIn && ifd.lat != null && ifd.lon != null ? ['Place', fLL(ifd.lat) + ', ' + fLL(ifd.lon)] : null, ['Durations', Core.durLabel(ifd.durs[0]) + ' to ' + Core.durLabel(ifd.durs[ifd.durs.length - 1])], S.arr.length ? ['ARR patterns', S.arr.length + ' from ' + S.arrName] : null]),
@@ -2724,7 +2774,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         + '<p>Griddy ' + VERSION + ', iteration ' + ITER + '. Rain on a grid, in the browser: nothing is uploaded, and it works offline (only searching for a site, the aerial photo and the IFD look-up need a connection).</p>'
         + '<div class="wsSub">How it works</div><ul><li><b>Surface flow.</b> The surface is cut into square cells. Each time step moves water between neighbouring cells with the local inertial form of the shallow water equations (Bates et al. 2010; de Almeida et al. 2012), with Manning friction and a time step that shortens as the water deepens. Volume is conserved, and the balance is reported under Results.</li>'
         + '<li><b>Rain and losses.</b> The storm falls evenly on every cell, less initial and continuing loss on the pervious share. Under Rainfall, <i>Get the IFD from the ARR Data Hub</i> asks the Data Hub for the IFD depth tables at the middle of the surface (or a latitude and longitude you type): its default table for the place on the 2030 and 1961–1990 baselines, and each dataset behind it. You choose which the storms use; the results file records it.</li>'
-        + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet.</li>'
+        + '<li><b>Pits.</b> An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d<sup>1.5</sup>, orifice 0.67 A √(2gd)), reduced by the blockage. Headwalls with a pipe leaving them take water in as a culvert inlet. Rest the pointer on a pit or a pipe in the view (or tap it) for its size, levels and capacity, what was assumed about it, and what it is carrying.</li>'
         + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
         + '<li><b>The council\'s network.</b> For a searched site, Griddy fetches the stormwater pits and pipes the council publishes as open data (the services Groundwork draws: Brisbane, Moreton Bay, Logan, Redland, Toowoomba, Noosa, Sunshine Coast and Gold Coast) and joins them into a network: pipes are joined at the pits they end on, recorded invert levels and pit types are used first, and what is not recorded is filled in (0.6 m of cover, 0.5% grade, a 2.4 m lintel, a 375 mm gully connection) and listed under Network. Pipes run from their higher invert to their lower; with no levels, the way the line was drawn or the fall of the ground decides. Switch the network out under Network to see the surface without it.</li>'
         + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
@@ -2813,25 +2863,26 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   /* ================================================================ mouse, touch and keys */
   function bindCanvas() {
-    const cv = $('gl'), pts = new Map(); let moved = 0, pinch = 0, mid = null, btn = 0, shift = false, lastHover = 0;
+    const cv = $('gl'), pts = new Map(); let moved = 0, pinch = 0, mid = null, btn = 0, shift = false, lastHover = 0, hoverT = 0;
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; } if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
+    cv.addEventListener('pointerdown', e => { clearTimeout(hoverT); netTip(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) { moved = 0; btn = e.button; shift = e.shiftKey; } if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
     cv.addEventListener('pointermove', e => {
       const p0 = pts.get(e.pointerId);
-      if (!p0) { const now = performance.now(); if (now - lastHover > 60 && S.sg) { lastHover = now; hover(e.clientX, e.clientY); if (WD.on) { const q = View.pickXY(e.clientX, e.clientY); WD.hover = q ? View.sceneToMap(q[0], q[1]) : null; labelsDirty = true; } } return; }
+      if (!p0) { const now = performance.now(), x = e.clientX, y = e.clientY, go = () => { lastHover = performance.now(); hover(x, y); if (WD.on) { const q = View.pickXY(x, y); WD.hover = q ? View.sceneToMap(q[0], q[1]) : null; labelsDirty = true; } }; clearTimeout(hoverT); if (!S.sg) return; if (now - lastHover > 60) go(); else hoverT = setTimeout(go, 70); return; }   // (not more than every 60 ms, but always for where the pointer comes to rest)
       const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
       if (pts.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; if (btn === 2 || btn === 1 || shift) View.pan(dx, dy); else View.orbit(dx, dy); }
       else if (pts.size === 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]), m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; if (pinch > 0 && d > 0) View.zoom(pinch / d); View.pan(m[0] - mid[0], m[1] - mid[1]); pinch = d; mid = m; }
     });
-    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY); } };
-    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { $('wsXY').textContent = ''; });
+    const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 4 && btn === 0 && e.type === 'pointerup') clickMap(e.clientX, e.clientY, e.pointerType === 'touch'); } };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', e => { $('wsXY').textContent = ''; clearTimeout(hoverT); if (e.pointerType !== 'touch') netTip(); });   // (a finger lifting is a leave too: the box it asked for stays)
     cv.addEventListener('dblclick', e => { if (WD.on) { e.preventDefault(); wallFinish(); } });
     cv.addEventListener('wheel', e => { e.preventDefault(); View.zoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0015), e.clientX, e.clientY); }, { passive: false });
     document.querySelectorAll('#wsZoomBox .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'fit') View.fit(); else View.zoom(z === 'in' ? 0.8 : 1.25); }));
   }
-  function hover(x, y) { const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
+  function hover(x, y) { netTip(x, y); const k = View.pick(x, y), sg = S.sg, o = $('wsXY'); if (k < 0) { o.textContent = ''; return; } const i = k % sg.W, j = (k / sg.W) | 0, d = DISP.h && cur() && cur().res ? DISP.h[k] : 0, D = View.V.D, sp = D && !O.max ? Math.hypot(D.u[k], D.v[k]) / 1000 : 0;
     o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
-  function clickMap(x, y) { if (!S.sg) return; if (WD.on) return wallClick(x, y); const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
+  function clickMap(x, y, touch) { if (!S.sg) return; if (WD.on) return wallClick(x, y); if (touch && netTip(x, y)) return;   // (a tap on a pit or pipe shows what it is; a tap anywhere else adds a point)
+    const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
   function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
     if (SM.on) return smKey(e);
     if (WD.on) { if (k === 'Enter') { e.preventDefault(); wallFinish(); } else if (k === 'Escape') wallCancel(); else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); WD.pts.pop(); wallUi(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
