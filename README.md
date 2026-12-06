@@ -80,6 +80,18 @@ brand mark style.
   downhill). Right-click any pit or pipe to change its levels, type, size or barrels, or remove
   it.
 - **Building sides** take the colour of the aerial photo just outside them.
+- **Layers:** the Layers list beside the view switches each kind of thing on or off: the aerial
+  photo, contours, lot boundaries, the site lot and simulation area, earthworks, buildings,
+  walls, check dams, flow gauges, depth points, pits and pipes, pit names, the arrows at pits,
+  the water, flow tracers and rain. It changes what is drawn, in 3D and on the heat maps, and
+  is saved with the project; the model is the same either way. The group folds away.
+- **Editing pits and pipes:** right-click any pit or pipe, the council's or one drawn here. A
+  pit: name, type and size (a standard size, or typed: "3.6 m lintel", "1200 × 900", "1050
+  dia"), with the weir length and opening that gives. A pipe: shape (round or box), size,
+  barrels, material and Manning's n, its inverts, or **Turn it round** where the data has it
+  running the wrong way. **Drag a pit** to move it; its pipes go with it (Ctrl+Z puts it back).
+  A council asset changed by hand keeps what it came with, and **Put it back as recorded**
+  restores it.
 - **Inverts set by hand:** right-click a pit or a pipe to correct an invert level where the
   council's record is plainly wrong. What it came with is kept and can be put back.
 - **Arrows at the pits:** while a storm plays, white arrows close in on every pit that is taking
@@ -203,7 +215,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 21   # writes ../index.html, stamped with the iteration number given
+python3 build.py 22   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

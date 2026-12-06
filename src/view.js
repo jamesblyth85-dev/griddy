@@ -33,12 +33,12 @@ function GriddyView(canvas, Core) {
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; return { p, u: n => (n in U ? U[n] : (U[n] = gl.getUniformLocation(p, n))) }; };
   const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; layout(location=2) in vec2 aPad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV; out vec2 vPad; out vec2 vXY;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vPad = aPad; vXY = aPos.xy; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
-    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx; out vec4 o;
+    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx, uPadOn; out vec4 o;
     void main(){ vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
-      if (vPad.x > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
+      if (vPad.x > 0.5 && uPadOn > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
         float bt = step(0.5, vPad.y), s0 = (bt > 0.5 ? vXY.x - vXY.y : vXY.x + vXY.y) / 1.2, w0 = max(fwidth(s0), 1e-6), k = exp2(ceil(log2(max(w0 / 0.14, 1.0)))), s = s0 / k, w = w0 / k, ln = 1.0 - smoothstep(0.1, 0.1 + w * 1.3, abs(fract(s) - 0.5));   /* (lines 1.2 m apart, or twice, four times… that where they would be closer than about seven pixels) */
         c = mix(mix(vec3(0.78, 0.63, 0.44), vec3(0.66, 0.52, 0.36), bt), vec3(0.43, 0.30, 0.18), ln * 0.8) * (0.52 + 0.62 * d); }
       if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, d1 = abs(fract(f - 0.5) - 0.5) / w, f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), d5 = abs(fract(f5 - 0.5) - 0.5) / w5;   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
@@ -281,7 +281,7 @@ function GriddyView(canvas, Core) {
     const m = mats(), o = V.opt, sg = V.sg; gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.depthMask(true);
     const common = (p) => { gl.useProgram(p.p); gl.uniformMatrix4fv(p.u('uMVP'), false, m.MVP); gl.uniform1f(p.u('uEx'), V.ex); gl.uniform1f(p.u('uZ0'), V.z0); gl.uniform3fv(p.u('uL'), L); };
     // ground
-    common(pTerr); const mode = o.terrain === 'aerial' && V.aerial ? 1 : o.terrain === 'tint' ? 2 : 0; gl.uniform1i(pTerr.u('uMode'), mode); gl.uniform2f(pTerr.u('uZr'), sg.zmin, sg.zmax + 1e-3); gl.uniform1f(pTerr.u('uCInt'), o.cint); gl.uniform1f(pTerr.u('uCon'), o.contours ? 1 : 0); gl.uniform4f(pTerr.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5);
+    common(pTerr); const mode = o.terrain === 'aerial' && V.aerial ? 1 : o.terrain === 'tint' ? 2 : 0; gl.uniform1i(pTerr.u('uMode'), mode); gl.uniform2f(pTerr.u('uZr'), sg.zmin, sg.zmax + 1e-3); gl.uniform1f(pTerr.u('uCInt'), o.cint); gl.uniform1f(pTerr.u('uCon'), o.contours ? 1 : 0); gl.uniform1f(pTerr.u('uPadOn'), o.pads === false ? 0 : 1); gl.uniform4f(pTerr.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, LUT.tint); gl.uniform1i(pTerr.u('uLut'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V.aerial || LUT.tint); gl.uniform1i(pTerr.u('uTex'), 1);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindVertexArray(V.terr.vao); gl.drawElements(gl.TRIANGLES, V.terr.n, gl.UNSIGNED_INT, 0); gl.disable(gl.POLYGON_OFFSET_FILL);
     common(pFlat); gl.uniform1f(pFlat.u('uAlpha'), 1); if (V.skirt && V.skirt.n) { gl.bindVertexArray(V.skirt.vao); gl.drawArrays(gl.TRIANGLES, 0, V.skirt.n); }
