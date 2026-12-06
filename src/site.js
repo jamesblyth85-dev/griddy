@@ -141,7 +141,7 @@ function GriddySite(Core) {
   async function getAerial(box, wkid, epoch, maxPx) {   // one picture of the window, north up
     const w0 = box[2] - box[0], h0 = box[3] - box[1], k = Math.min((maxPx || 2048) / Math.max(w0, h0), 12), w = Math.max(64, Math.round(w0 * k)), h = Math.max(64, Math.round(h0 * k));
     let r; try { r = await _fetch(aerialUrl(box, wkid, epoch, w, h)); } catch (e) { throw new Error('could not reach the aerial imagery service'); } if (!r.ok) throw new Error('the aerial imagery service answered ' + r.status);
-    const b = await r.blob(); if (!/^image\//.test(b.type || 'image/')) throw new Error('the aerial imagery service did not send a picture'); return createImageBitmap(b);
+    const b = await r.blob(); if (!/^image\//.test(b.type || 'image/')) throw new Error('the aerial imagery service did not send a picture'); const bmp = await createImageBitmap(b); try { bmp.blob = b; } catch (e) { /* (kept to save with a project) */ } return bmp;
   }
 
   /* ---------- a ground surface from contour lines.

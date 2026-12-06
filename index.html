@@ -452,6 +452,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
           <div id="choices"></div>
           <div class="hOr">or</div>
           <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
+          <button type="button" class="stBig" id="heroOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7L10 5H4.5A1.5 1.5 0 003 6.5z"/></svg><span><b>Open a Griddy project</b><small>A .griddy file: the model as it was saved, with its runs ready to play back</small></span></button>
           <button type="button" class="stBig" id="heroDemo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/></svg><span><b>Try the demonstration catchment</b><small>A hillside with a road embankment, a culvert, three inlet pits and a basin, under a Brisbane 1% AEP storm</small></span></button>
           <p class="hDrop">or drop files anywhere on the page</p>
         </div>
@@ -470,7 +471,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 19 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 20 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -1192,10 +1193,19 @@ function GriddyCoreFactory() {
     if (!gl || !gl.getExtension('EXT_color_buffer_float')) return null;
     let name = ''; try { const d = gl.getExtension('WEBGL_debug_renderer_info'); name = String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch (e) { name = ''; }
     const m = /ANGLE \(([^,]+), ([^,(]+?)(?: \(0x[0-9a-fA-F]+\))?(?: Direct3D| OpenGL| Vulkan| Metal|,|$)/.exec(name), nice = (m ? m[2] : name).replace(/\s+/g, ' ').trim().slice(0, 60);
-    GLX = { gl, cv, lost: false, progs: {}, maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0, name: nice, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), vao: gl.createVertexArray() };
+    GLX = { gl, cv, lost: false, progs: {}, maxTex: gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0, name: nice, full: name, soft: /swiftshader|llvmpipe|software|basic render/i.test(name), kind: gpuKind(name), vendor: m ? m[1].trim() : '', vao: gl.createVertexArray() };
     if (cv.addEventListener) cv.addEventListener('webglcontextlost', e => { e.preventDefault(); GLX.lost = true; });
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.DITHER); gl.pixelStorei(gl.PACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     return GLX;
+  }
+  // what sort of card a renderer name is: 'dedicated' (a card of its own: NVIDIA, AMD Radeon RX or Pro, Intel Arc), 'built-in' (part of the processor: Intel UHD or Iris,
+  // AMD Radeon Graphics, Apple silicon, a phone's), 'software' (no card: the browser drawing on the processor), or 'unknown'
+  function gpuKind(name) {
+    const s = String(name || '').toLowerCase(); if (!s) return 'unknown';
+    if (/swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/.test(s)) return 'software';
+    if (/nvidia|geforce|quadro|rtx|gtx|tesla|titan/.test(s) || /intel.*\barc\b|\barc a\d/.test(s) || /radeon.*\b(rx|pro|r9|r7|vii|hd \d{4})\b|firepro|radeon \d{4}m?\b(?!.*graphics)/.test(s)) return 'dedicated';
+    if (/intel|apple|mali|adreno|powervr|radeon\(tm\) graphics|radeon graphics|vega \d|radeon \d{3}m/.test(s)) return 'built-in';
+    return 'unknown';
   }
   const GS_HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
   const GS_QUAD = GS_HEAD + 'void main(){ vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(p, 0.0, 1.0); }';
@@ -1340,18 +1350,19 @@ function GriddyCoreFactory() {
   }
   // the solver for a run: the graphics card where it is there and is the faster of the two (or where it is asked for), otherwise the processor
   function makeSim(cfg) {
-    const mode = cfg.gpu === 'gpu' || cfg.gpu === 'cpu' ? cfg.gpu : 'auto', N = cfg.W * cfg.H, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), R = { sim: null, engine: 'cpu', why: '', name: '', gpuMs: 0, cpuMs: 0 };
+    const mode = cfg.gpu === 'gpu' || cfg.gpu === 'cpu' || cfg.gpu === 'auto' ? cfg.gpu : 'pref', N = cfg.W * cfg.H, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), R = { sim: null, engine: 'cpu', why: '', name: '', gpuMs: 0, cpuMs: 0 };
     if (mode !== 'cpu') {
       let g = null;
       try {
         const X = gpuContext(); if (!X) throw new Error('this browser has no graphics card that WebGL2 can compute on'); R.name = X.name;
-        if (mode === 'auto' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
+        if (mode !== 'gpu' && X.soft) throw new Error('the browser is drawing in software, which is slower than the processor');
+        const timed = mode === 'auto' || (mode === 'pref' && X.kind !== 'dedicated'); R.kind = X.kind;   // (a card of its own is used without asking; one built into the processor is timed against it first)
         g = new GpuSim(cfg);
-        if (mode === 'auto') {   // a few steps of each, timed: the card's cost a step is the same wet or dry
+        if (timed) {   // a few steps of each, timed: the card's cost a step is the same wet or dry
           for (let i = 0; i < 16; i++) g.step(); g.frame(); const t0 = now(); let n = 0; while (n < 80 && (n < 12 || now() - t0 < 100)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000;   // (the processor on a grid that is wet all over; over a whole storm it averages about half that, hence the 0.6) g.dispose(); g = null;
           if (!(R.gpuMs < R.cpuMs * 0.6)) throw new Error('on a grid this size the processor is the faster (' + R.cpuMs.toFixed(1) + ' ms a step against ' + R.gpuMs.toFixed(1) + ' ms)');
           g = new GpuSim(cfg);
-        }
+        } else { for (let i = 0; i < 6; i++) g.step(); const t0 = now(); let n = 0; while (n < 30 && (n < 6 || now() - t0 < 40)) { g.step(); n++; } g.sync(); R.gpuMs = (now() - t0) / n; R.cpuMs = N / cpuRate() * 1000; g.dispose(); g = new GpuSim(cfg); }
         R.sim = g; R.engine = 'gpu'; return R;
       } catch (e) { if (g) { try { g.dispose(); } catch (e2) { /* nothing to free */ } } R.why = String(e && e.message || e); }
     }
@@ -1382,7 +1393,7 @@ function GriddyCoreFactory() {
     scope.onmessage = e => {
       const m = e.data;
       if (m.type === 'init') { token++; running = false; if (sim && sim.dispose) sim.dispose(); let mk; try { mk = makeSim(m.cfg); sim = mk.sim; } catch (err) { post({ type: 'error', msg: String(err && err.message || err) }); return; } outDt = m.outDt || 60; nextOut = outDt; kOut = 0; busy = 0; budget = m.budget || 28; gap = m.gap || 0; rate = m.rate || 0;
-        try { sendFrame(true, false); } catch (err) { fail(err); return; } post({ type: 'ready', engine: mk.engine, name: mk.name, why: mk.why, gpuMs: mk.gpuMs, cpuMs: mk.cpuMs }); }
+        try { sendFrame(true, false); } catch (err) { fail(err); return; } post({ type: 'ready', engine: mk.engine, name: mk.name, kind: mk.kind || '', why: mk.why, gpuMs: mk.gpuMs, cpuMs: mk.cpuMs }); }
       else if (m.type === 'run') { if (sim && !sim.done && !running) { running = true; wall0 = now(); sim0 = sim.t; token++; const tk = token; setTimeout(() => loop(tk), 0); } }
       else if (m.type === 'pause') { running = false; if (sim) { try { sendFrame(false, false); } catch (err) { fail(err); } } }
       else if (m.type === 'rate') { rate = m.rate || 0; wall0 = now(); if (sim) sim0 = sim.t; }
@@ -1416,7 +1427,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
@@ -1466,8 +1477,12 @@ function GriddyView(canvas, Core) {
       if (vPad.x > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
         float bt = step(0.5, vPad.y), s0 = (bt > 0.5 ? vXY.x - vXY.y : vXY.x + vXY.y) / 1.2, w0 = max(fwidth(s0), 1e-6), k = exp2(ceil(log2(max(w0 / 0.14, 1.0)))), s = s0 / k, w = w0 / k, ln = 1.0 - smoothstep(0.1, 0.1 + w * 1.3, abs(fract(s) - 0.5));   /* (lines 1.2 m apart, or twice, four times… that where they would be closer than about seven pixels) */
         c = mix(mix(vec3(0.78, 0.63, 0.44), vec3(0.66, 0.52, 0.36), bt), vec3(0.43, 0.30, 0.18), ln * 0.8) * (0.52 + 0.62 * d); }
-      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, l1 = lv * (1.0 - smoothstep(0.0, 1.1 + 0.6 * ae, abs(fract(f - 0.5) - 0.5) / w)), f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), l5 = lv * (1.0 - smoothstep(0.0, 1.7 + 0.7 * ae, abs(fract(f5 - 0.5) - 0.5) / w5));   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
-        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0); c = mix(c, uMode == 1 ? vec3(1.0, 0.98, 0.9) : vec3(0.1), max(l1 * (0.3 + 0.32 * ae) * dense, l5 * (0.55 + 0.37 * ae) * dense5) * uCon); }   /* (on the aerial the lines are wider and stronger, or they are lost in the picture) */
+      if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, d1 = abs(fract(f - 0.5) - 0.5) / w, f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), d5 = abs(fract(f5 - 0.5) - 0.5) / w5;   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
+        float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0);
+        if (uMode == 1) {   /* on the aerial photo: a light line with a dark edge either side, so it reads on light ground and dark alike; every fifth one bolder */
+          float k1 = lv * dense * uCon, k5 = lv * dense5 * uCon, e1 = k1 * (1.0 - smoothstep(1.2, 2.6, d1)), e5 = k5 * (1.0 - smoothstep(1.9, 3.6, d5)), l1 = k1 * (1.0 - smoothstep(0.35, 1.25, d1)), l5 = k5 * (1.0 - smoothstep(0.7, 1.9, d5));
+          c = mix(c, vec3(0.03, 0.03, 0.04), max(e1 * 0.62, e5 * 0.8)); c = mix(c, vec3(1.0, 0.97, 0.82), max(l1 * 0.9, l5)); }
+        else { float l1 = lv * (1.0 - smoothstep(0.0, 1.1, d1)), l5 = lv * (1.0 - smoothstep(0.0, 1.7, d5)); c = mix(c, vec3(0.1), max(l1 * 0.3 * dense, l5 * 0.55 * dense5) * uCon); } }
       o = vec4(c, 1.0); }`);
   const pWat = prog(`layout(location=0) in vec3 aPos; layout(location=2) in vec2 aHS; uniform mat4 uMVP; uniform float uEx, uZ0, uBias; out float vH; out float vS; out vec3 vW;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z + aHS.x - uZ0) * uEx + uBias); vH = aHS.x; vS = aHS.y; vW = p; gl_Position = uMVP * vec4(p, 1.0); }`,
@@ -2038,7 +2053,7 @@ function GriddySite(Core) {
   async function getAerial(box, wkid, epoch, maxPx) {   // one picture of the window, north up
     const w0 = box[2] - box[0], h0 = box[3] - box[1], k = Math.min((maxPx || 2048) / Math.max(w0, h0), 12), w = Math.max(64, Math.round(w0 * k)), h = Math.max(64, Math.round(h0 * k));
     let r; try { r = await _fetch(aerialUrl(box, wkid, epoch, w, h)); } catch (e) { throw new Error('could not reach the aerial imagery service'); } if (!r.ok) throw new Error('the aerial imagery service answered ' + r.status);
-    const b = await r.blob(); if (!/^image\//.test(b.type || 'image/')) throw new Error('the aerial imagery service did not send a picture'); return createImageBitmap(b);
+    const b = await r.blob(); if (!/^image\//.test(b.type || 'image/')) throw new Error('the aerial imagery service did not send a picture'); const bmp = await createImageBitmap(b); try { bmp.blob = b; } catch (e) { /* (kept to save with a project) */ } return bmp;
   }
 
   /* ---------- a ground surface from contour lines.
@@ -2371,7 +2386,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 19;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 20;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2397,9 +2412,12 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     events: [], cur: 0,
     site: null,
     model: { n: 0.04, fi: 50, ilP: 10, clP: 2.5, ilI: 1, bcOpen: true, bcSlope: 1, runOn: 20, blockage: 50, ku: 1.5, outlets: 'auto' },
-    pane: 'surface', probes: [], playSecs: 28, solver: 'auto', gpuBad: ''
+    pane: 'surface', probes: [], playSecs: 28, solver: 'pref', useGpu: true, gpuBad: ''
   };
   const O = View.V.opt; O.lots = true;   // what the view shows
+  // settings of this computer rather than of the model, kept between visits
+  const PREF = { get: (k, d) => { try { const v = localStorage.getItem('griddy.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('griddy.' + k, JSON.stringify(v)); } catch (e) { /* storage not allowed here: the setting lasts this visit */ } } };
+  S.useGpu = PREF.get('useGpu', true) !== false;
   const SM = { on: false, draw: false, pts: [], hover: null, showCont: true, pics: {}, asked: {}, load: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
   const RUN = { ev: null, state: 'idle', queue: [], eng: null };
   const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
@@ -2439,15 +2457,15 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
   // how long a run would take (s) on cells of size c covering n of them, going by the last run: the processor's time a step grows with the cells, the card's hardly at all
   function estSecs(c, n, tEnd) { const P = S.perf; if (!P || !(P.steps > 0)) return NaN; const steps = P.steps * (P.dx / c) * (tEnd / P.tEnd), g = k => 0.4 + 5e-7 * k, cpu = P.cpuStep > 0 ? P.cpuStep * n / P.cells * steps / 1000 : Infinity, gpu = P.gpuStep > 0 ? P.gpuStep * g(n) / g(P.cells) * steps / 1000 : Infinity;
-    const t = S.solver === 'cpu' || S.gpuBad ? cpu : S.solver === 'gpu' && gpu < Infinity ? gpu : Math.min(cpu, gpu); return t < Infinity ? t : NaN; }
+    const t = S.solver === 'cpu' || !S.useGpu || S.gpuBad ? cpu : S.solver === 'gpu' && gpu < Infinity ? gpu : Math.min(cpu, gpu); return t < Infinity ? t : NaN; }
   function startRun(e, fast, pre) {   // pre: the 'before' run of a before and after, on the existing ground without the earthworks
     if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return;
     stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor((phone.matches ? 72e6 : 420e6) / (6 * N)), N > 2e6 ? 12 : 24, 240), outDt = niceStep(tEnd / maxF);
     let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < (phone.matches ? 330e6 : 620e6)) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
     e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now(), pre: !!pre };
-    const est = estSecs(sg.dx, N, tEnd), slow = est === est ? est > 90 : N > 300000 && S.solver === 'cpu', sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
+    const est = estSecs(sg.dx, N, tEnd), slow = est === est ? est > 90 : N > 300000 && (S.solver === 'cpu' || !S.useGpu), sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
     const uf = sg0 && sg.uc ? Core.underFaces(sg, sg.z0, sg.uc) : sg;
-    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, sx: pre ? null : sg.sx, sy: pre ? null : sg.sy, ux: uf.ux, uy: uf.uy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, blockage: M.blockage, ku: M.ku, gpu: S.gpuBad ? 'cpu' : S.solver };
+    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, sx: pre ? null : sg.sx, sy: pre ? null : sg.sy, ux: uf.ux, uy: uf.uy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, blockage: M.blockage, ku: M.ku, gpu: S.gpuBad || !S.useGpu ? 'cpu' : S.solver };
     RUN.ev = e; RUN.state = 'running'; RUN.eng = spawnEngine(onEngine); RUN.last = { type: 'init', cfg, outDt, budget: RUN.eng.shim ? 20 : 28, gap: RUN.eng.shim ? 1 : 0, rate: fast ? 0 : tEnd / S.playSecs };
     RUN.eng.post(RUN.last); RUN.eng.post({ type: 'run' });
     if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus((pre ? 'Before: simulating ' : RUN.impact ? 'After: simulating ' : 'Simulating ') + e.name + ', ' + e.sub + (pre ? ' without ' + worksName() + ', ' : RUN.impact ? ' with ' + worksName() + ', ' : ' on ') + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…' + (slow ? ' At this cell size it takes a while. The run is kept as it goes: when it is done, Replay plays it at normal speed.' : '')); uiAll();
@@ -2464,14 +2482,36 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       const s = r.stats; setStatus(e.name + ', ' + e.sub + ': done in ' + (r.wall < 120 ? fN(r.wall, 1) + ' s' : fN(r.wall / 60, 1) + ' min') + ' (' + fN(s.steps, 0) + ' steps' + (r.engine === 'gpu' ? ', on the graphics card' : '') + '). Peak depth ' + fN(peakOf(r.maxH), 2) + ' m; volume balance within ' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%.' + (r.wall > 40 ? ' The run is kept: Replay plays it back at normal speed.' : '') + (r.engine === 'gpu' && Math.abs(s.err) > 0.005 * Math.max(1, s.rain) ? ' That balance is poorer than it should be: this graphics card may not be working the model properly. Set Simulate on to The processor, under Model, and run it again.' : ''), r.engine === 'gpu' && Math.abs(s.err) > 0.005 * Math.max(1, s.rain) ? 'warn' : '');
       if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; }
       const nx = RUN.queue.shift(); if (nx) startRun(nx, true); uiAll(); }
-    else if (m.type === 'ready') { r.engine = m.engine; r.gpuName = m.name || ''; r.why = m.why || ''; r.gpuMs = m.gpuMs || 0; r.cpuMs = m.cpuMs || 0; S.engine = { engine: m.engine, name: m.name || '', why: m.why || '', gpuMs: m.gpuMs || 0, cpuMs: m.cpuMs || 0, cells: S.sg.W * S.sg.H };
-      if (m.engine === 'gpu') setStatus($('status').textContent.replace(/…/, '… On the graphics card' + (m.name ? ' (' + m.name + ')' : '') + '.')); else if (S.solver === 'gpu' && m.why) setStatus('The graphics card cannot be used here: ' + m.why + '. Running on the processor.', 'warn'); if (S.pane === 'model') uiPane(); }
+    else if (m.type === 'ready') { r.engine = m.engine; r.gpuName = m.name || ''; r.why = m.why || ''; r.gpuMs = m.gpuMs || 0; r.cpuMs = m.cpuMs || 0; S.engine = { engine: m.engine, name: m.name || '', kind: m.kind || '', why: m.why || '', gpuMs: m.gpuMs || 0, cpuMs: m.cpuMs || 0, cells: S.sg.W * S.sg.H };
+      if (m.engine === 'gpu') setStatus($('status').textContent.replace(/…/, '… On the graphics card' + (m.name ? ' (' + m.name + ')' : '') + '.')); else if (S.useGpu && S.gpu && S.gpu.kind === 'dedicated' && m.why) setStatus('The graphics card cannot be used here: ' + m.why + '. Running on the processor.', 'warn'); if (S.pane === 'model') uiPane(); }
     else if (m.type === 'error') {
       // a run the graphics card dropped is made again on the processor, from the start
       if (m.gpu && !S.gpuBad) { const fast = !RUN.last || !RUN.last.rate, pre = !!r.pre, imp = RUN.impact; S.gpuBad = m.msg || 'it stopped answering'; stopRun(true); RUN.impact = imp; startRun(e, fast, pre); setStatus('The graphics card stopped part way (' + S.gpuBad + '). Starting this run again on the processor.', 'warn'); uiAll(); return; }
       setStatus('The simulation stopped: ' + m.msg, 'err'); stopRun(true); uiAll(); }
   }
   let lastRes = 0;
+  /* ---------- the graphics card: which one the browser draws with, and whether the simulation may use it */
+  const KIND = { dedicated: 'a card of its own (dedicated)', 'built-in': 'built into the processor (integrated)', software: 'none: the browser is drawing in software', unknown: 'not known' };
+  function gpuInfo() {
+    if (!S.gpu) { let X = null; try { X = Core.gpuContext(); } catch (e) { X = null; } S.gpu = X ? { name: X.name, full: X.full, kind: X.kind, vendor: X.vendor } : { name: '', full: '', kind: 'none', vendor: '' };
+      // does the computer have another card the browser is not using? (WebGPU can name the high-performance one and the low-power one)
+      if (navigator.gpu && navigator.gpu.requestAdapter) (async () => { const inf = async a => !a ? null : a.info || (a.requestAdapterInfo ? await a.requestAdapterInfo().catch(() => null) : null);
+        try { const hi = await inf(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })), lo = await inf(await navigator.gpu.requestAdapter({ powerPreference: 'low-power' })); S.gpu.hi = hi ? { vendor: String(hi.vendor || ''), arch: String(hi.architecture || ''), desc: String(hi.description || hi.device || '') } : null; S.gpu.lo = lo ? { vendor: String(lo.vendor || ''), arch: String(lo.architecture || '') } : null; if (S.pane === 'model') uiPane(); } catch (e) { /* no answer: nothing more to say */ } })(); }
+    return S.gpu;
+  }
+  // a dedicated card in the computer that the browser is not drawing with
+  const otherCard = g => { const h = g && g.hi, v = h && h.vendor.toLowerCase(); if (!v || g.kind === 'dedicated') return ''; const mine = (g.vendor || g.full || '').toLowerCase(); if (/nvidia/.test(v) && !/nvidia/.test(mine)) return 'an NVIDIA card'; if (/amd|ati/.test(v) && !/amd|radeon|ati/.test(mine) && g.lo && g.lo.vendor && !/amd|ati/i.test(g.lo.vendor)) return 'an AMD card'; return ''; };
+  function setUseGpu(on) { S.useGpu = !!on; PREF.set('useGpu', S.useGpu); if (on) S.gpuBad = ''; setStatus(on ? 'The simulation will use the graphics card where it can.' : 'The simulation will run on the processor.'); uiPane(); }
+  function gpuSection() {
+    const g = gpuInfo(), E = S.engine, other = otherCard(g), d = el('div', { id: 'gpuSec' });
+    d.append(sub('Graphics card'), el('label', { class: 'chk' }, [el('input', { type: 'checkbox', id: 'useGpu', checked: S.useGpu, disabled: g.kind === 'none', onchange: ev => setUseGpu(ev.target.checked) }), 'Use the graphics card for the simulation']),
+      kv([['Card the browser draws with', g.kind === 'none' ? 'none that the simulation can use' : (g.name || 'not named') + (g.kind === 'dedicated' ? '' : '')], g.kind !== 'none' ? ['Kind', KIND[g.kind] || g.kind] : null, ['This setting', 'kept on this computer, for every project']]));
+    if (other) d.append(el('div', { class: 'note', id: 'gpuOther', text: 'This computer also has ' + other + ', but the browser is drawing with the ' + (g.name || 'built-in one') + '. A web page cannot choose the card itself: the computer decides which one the browser uses. On Windows: Settings → System → Display → Graphics, add the browser (or the Claude app), choose Options → High performance, then close and reopen it. On a laptop with NVIDIA graphics you can also set it in the NVIDIA Control Panel, under Manage 3D settings → Program settings.' }));
+    d.append(el('p', { class: 'hint', text: (g.kind === 'none' ? 'This browser has no graphics card the simulation can use (it needs WebGL2 with floating-point textures), so every run is on the processor. ' : g.kind === 'software' ? 'The browser is drawing in software here, which is slower than the processor, so runs stay on the processor. ' : '') +
+      'With a card of its own (NVIDIA, AMD Radeon RX or Pro, Intel Arc) every run is made on it. With one built into the processor (Intel UHD or Iris, AMD Radeon Graphics, Apple silicon), a few steps of each are timed at the start of a run and the faster is used. Griddy always asks the browser for the high-performance card; where a computer has two, the computer decides which the browser gets. Turned off, every run is made on the processor. The answers are the same either way, to within a millimetre or two (the card works in single precision); the pits and pipes are always worked on the processor.' +
+      (S.gpuBad ? ' The graphics card dropped a run earlier (' + S.gpuBad + '), so the processor is being used until this is turned off and on again.' : '') + (!E ? '' : E.engine === 'gpu' ? ' The last run was on the graphics card' + (E.name ? ' (' + E.name + ')' : '') + (E.gpuMs ? ': ' + fMs(E.gpuMs) + ' a step, against about ' + fMs(E.cpuMs) + ' on the processor.' : '.') : ' The last run was on the processor' + (E.why ? ': ' + E.why + '.' : '.')) }));
+    return d;
+  }
   const fMs = v => v >= 10 ? Math.round(v) + ' ms' : v >= 1 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
   const peakOf = a => { let m = 0; if (a) for (let k = 0; k < a.length; k++) if (a[k] > m) m = a[k]; return m; };
   function stopRun(drop) { if (RUN.eng) { RUN.eng.kill(); RUN.eng = null; } if (RUN.ev && RUN.ev.res && RUN.ev.res.status !== 'done' && drop) RUN.ev.res = null; RUN.ev = null; RUN.state = 'idle'; }
@@ -2508,7 +2548,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   /* ================================================================ the surface, the grid and the network */
   function setSurface(g, name, keepNet) {
-    if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
+    if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.aerialBlob = null; PJ.handle = null; PJ.name = ''; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && (S.netInfo || !netFits(S.net, g))) { S.net = null; S.netName = ''; S.netInfo = null; }
     if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; S.dams = []; bldMenuClose(); beStop(); bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
@@ -2518,20 +2558,21 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // the most cells a model may have: what the solver, the 3D view and the saved frames of a run can hold (less on a phone, or a computer short of memory)
   const maxCells = () => phone.matches ? 450000 : navigator.deviceMemory && navigator.deviceMemory < 8 ? 1600000 : 5000000;
   // is there a graphics card here that the solver can use? (asked once; a browser drawing in software does not count)
-  let gpuHere = null; const gpuOk = () => { if (gpuHere === null) { try { const X = Core.gpuContext(); gpuHere = !!X && !X.soft; } catch (e) { gpuHere = false; } } return gpuHere && S.solver !== 'cpu' && !S.gpuBad; };
+  let gpuHere = null; const gpuOk = () => { if (gpuHere === null) { try { const X = Core.gpuContext(); gpuHere = !!X && !X.soft; } catch (e) { gpuHere = false; } } return gpuHere && S.solver !== 'cpu' && S.useGpu && !S.gpuBad; };
   const CELLS = [0.1, 0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50];
-  // the cell size Auto takes. With a graphics card to work it: the size that brings the model nearest 250,000 cells (never over 400,000, never finer than 0.5 m or than half
-  // the spacing of the levels). Without one, or on a phone, a smaller model that the processor gets through in reasonable time.
-  function autoDx(g) { const k = phone.matches ? 0.5 : 1, wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy);
-    if (!phone.matches && gpuOk()) { let best = 0, bd = Infinity; for (const c of CELLS.concat([100])) { const n = (wid / c) * (hei / c); if (c < Math.max(0.5, src * 0.5) * 0.999 || n > 400000) continue; const d = Math.abs(Math.log(n / 250000)); if (d < bd) { bd = d; best = c; } } if (best) return best; }
-    for (const c of [0.25, 0.5, 1, 2, 3, 4, 5, 10, 20, 25, 50, 100]) { if (c < src * 0.999) continue; if ((wid / c) * (hei / c) <= Math.min(120000, 30000 * c) * k) return c; } return Core.niceCell(Math.sqrt(wid * hei / (120000 * k))); }
+  // the cell size Auto takes: the one that brings the model nearest 80,000 cells (40,000 on a phone), never over half as many again, and never finer than 0.5 m
+  // or than half the spacing of the levels. A model can still be stepped down to finer cells by hand.
+  const AUTO_CELLS = () => +window.GRIDDY_AUTO_CELLS || (phone.matches ? 40000 : 80000);   // (GRIDDY_AUTO_CELLS: set by the tests, to keep their models small)
+  function autoDx(g) { const T = AUTO_CELLS(), wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy); let best = 0, bd = Infinity;
+    for (const c of CELLS.concat([100])) { const n = (wid / c) * (hei / c); if (c < Math.max(0.5, src * 0.5) * 0.999 || n > T * 1.6) continue; const d = Math.abs(Math.log(n / T)); if (d < bd) { bd = d; best = c; } }
+    return best || Core.niceCell(Math.sqrt(wid * hei / T)); }
   function rebuildGrid() {
-    clearResults('The grid changed'); const g = S.src; if (!g) return; let dx = S.cell === 'auto' ? autoDx(g) : +S.cell;
+    clearResults('The grid changed'); const g = S.src; if (!g) return; let dx = PJ.dx || (S.cell === 'auto' ? autoDx(g) : +S.cell);   // (a project opening keeps the cells it was saved with)
     while ((g.W * g.cx / dx) * (g.H * g.cy / dx) > maxCells()) dx = Core.niceCell(dx * 1.5);
     S.sg = Core.makeSimGrid(g, dx); const sg = S.sg, rel = Math.max(0.1, sg.zmax - sg.zmin), ext = Math.max(sg.W, sg.H) * sg.dx, ratio = rel / ext;
     if (S.exAuto) S.ex = ratio > 0.12 ? 1 : ratio > 0.06 ? 1.5 : ratio > 0.03 ? 2 : ratio > 0.012 ? 3 : 5;
     O.cint = niceUp(rel / 22, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]); if (S.cintSet) O.cint = S.cintSet;
-    if (O.terrain === 'aerial') O.terrain = 'clay'; View.setGrid(sg, S.ex); dressGrid(); prepNetwork(); buildOverlay(); DISP.dirty = true; uiAll(); if (g.fromSite) loadAerial(true);
+    if (O.terrain === 'aerial') O.terrain = 'clay'; View.setGrid(sg, S.ex); dressGrid(); prepNetwork(); buildOverlay(); DISP.dirty = true; uiAll(); if (g.fromSite && !PJ.opening) loadAerial(true);
   }
   function prepNetwork() { S.netPrep = S.net && S.sg ? Core.prepNet(S.net, S.sg, { outlets: S.model.outlets }) : null; View.setNet(S.netPrep); labelsDirty = true; }
   function setNetwork(net, name, info) {
@@ -2889,6 +2930,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   async function handleFiles(list, hint) { for (const f of list) { busy('Reading ' + f.name + '…'); await tickUI(); try { await importFile(f, hint); } catch (e) { setStatus(f.name + ': ' + (e && e.message || e), 'err'); } } busy(''); }
   async function importFile(f, hint) {
     const name = f.name, ext = (name.split('.').pop() || '').toLowerCase();
+    if (ext === 'griddy' || hint === 'project') { const P = await readProject(f); await openProject(P, name); PJ.handle = null; return; }
     if (hint === 'pad') {   // for the earthworks: a project's pads, or a design surface in any form a surface is read in
       if (ext === 'tif' || ext === 'tiff') return setDesign(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name); const t = await f.text(), hd = t.slice(0, 6000);
       if (hd.trim()[0] === '{') { let obj; try { obj = JSON.parse(t); } catch (e) { throw new Error('not a readable project file'); } return setPadsFrom(Core.parseProject(obj), name); }
@@ -2923,7 +2965,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const x0 = sg.x0 - sg.dx / 2, y0 = sg.y0 - sg.dx / 2, x1 = x0 + sg.W * sg.dx, y1 = y0 + sg.H * sg.dx;
     if (!(x0 > 100000 && x1 < 900000 && y0 > 6000000 && y1 < 9000000)) { if (!quiet) setStatus('The surface is not in MGA coordinates, so the Queensland aerial cannot be laid on it.', 'warn'); return; }
     if (!quiet) busy('Fetching the Queensland aerial…');
-    try { const bmp = await Site.getAerial([x0, y0, x1, y1], wk, site && site.epoch, 2048); if (S.sg !== sg) return; View.setAerial(bmp); O.terrain = 'aerial'; if (site) site.aerialOk = true;
+    try { const bmp = await Site.getAerial([x0, y0, x1, y1], wk, site && site.epoch, 2048); if (S.sg !== sg) return; View.setAerial(bmp); S.aerialBlob = bmp.blob || null; O.terrain = 'aerial'; if (site) site.aerialOk = true;
       if (!quiet) setStatus('Aerial imagery © State of Queensland (Department of Resources), CC BY. Laid on the surface as EPSG:' + wk + '.'); }
     catch (e) { if (site) site.aerialOk = false; if (!quiet) setStatus('The aerial could not be fetched (' + (e && e.message || e) + '). It needs an internet connection and a surface in Queensland MGA coordinates.', 'warn'); }
     if (!quiet) busy(''); View.V.dirty = true; if (S.pane === 'surface') uiPane();
@@ -2962,8 +3004,9 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     if (!SM.on) return; SM.rect = smRect(); const my = ++SM.seq, r = SM.rect, dpr = Math.min(2, window.devicePixelRatio || 1), M = 0.3, view = smViewBox(0), box = smViewBox(M).map(v => Math.round(v * 10) / 10), wm = view[2] - view[0];
     let pw = r.w * (1 + M) * dpr, ph = r.h * (1 + M) * dpr; const sc = Math.min(1, 2048 / Math.max(pw, ph)); pw = Math.max(16, Math.round(pw * sc)); ph = Math.max(16, Math.round(ph * sc));
     const have = key => { const a = SM.asked[key]; return a && a.mpp === SM.mpp && a.ep === (key === 'aerial' && SM.epoch ? SM.epoch.id : 0) && view[0] >= a.box[0] && view[1] >= a.box[1] && view[2] <= a.box[2] && view[3] <= a.box[3]; };
-    const pic = (key, url) => { if (have(key)) return; const tag = SM.asked[key] = { box, mpp: SM.mpp, ep: key === 'aerial' && SM.epoch ? SM.epoch.id : 0 }, im = new Image(); SM.pend++; SM.load[key] = (SM.load[key] || 0) + 1;
-      const done = ok => { SM.pend--; SM.load[key]--; if (SM.on && SM.asked[key] === tag) { if (ok) { SM.pics[key] = { img: im, box }; SM.dirty = true; } else SM.asked[key] = null; } smLoading(); }; im.onload = () => done(true); im.onerror = () => done(false); im.src = url; smLoading(); };
+    const pic = (key, url) => { if (have(key)) return; const tag = SM.asked[key] = { box, mpp: SM.mpp, ep: key === 'aerial' && SM.epoch ? SM.epoch.id : 0 }, im = new Image(), cors = key === 'cont' && !SM.noCors; SM.pend++; SM.load[key] = (SM.load[key] || 0) + 1;
+      const done = ok => { SM.pend--; SM.load[key]--; if (SM.on && SM.asked[key] === tag) { if (ok) { SM.pics[key] = { img: key === 'cont' ? contourLit(im) : im, box }; SM.dirty = true; } else SM.asked[key] = null; } smLoading(); };
+      im.onload = () => done(true); im.onerror = () => { if (cors) SM.noCors = true; done(false); }; if (cors) im.crossOrigin = 'anonymous'; im.src = url; smLoading(); };
     const aerial = () => pic('aerial', Site.aerialUrl(box, SM.wk, SM.epoch, pw, ph));
     // which aerial survey: the newest sharp one over the middle of the view, looked up again when the view has moved well away from where it was last asked
     if (!SM.epAt || Math.hypot(SM.cx - SM.epAt[0], SM.cy - SM.epAt[1]) > Math.max(400, wm * 0.5)) { const first = !SM.epoch; SM.epAt = [SM.cx, SM.cy];
@@ -2974,10 +3017,23 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     // the lot boundaries, as lines, while the view is no wider than a couple of kilometres
     if (wm <= 2600) { const L = SM.lotsBox; if (!L || view[0] < L[0] || view[1] < L[1] || view[2] > L[2] || view[3] > L[3]) { const b = smViewBox(0.45), q = ++SM.lotsSeq; Site.getLots(b, SM.wk).then(lots => { if (SM.on && q === SM.lotsSeq) { SM.lots = lots.map(l => ({ lotplan: l.lotplan, rings: l.rings, bb: Site.bboxOf(l.rings) })); SM.lotsBox = b; SM.dirty = true; } }).catch(() => {}); } }
   }
+  // the State draws its contours in pale orange (every fifth in deeper orange) with brown levels on a white ground: redrawn here as white lines (every fifth pale gold)
+  // with the levels dark on white, so that with a dark edge round them they read on any photograph. Where the picture cannot be read back, it is used as it came.
+  function contourLit(im) {
+    try { const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.drawImage(im, 0, 0); const D = x.getImageData(0, 0, w, h), d = D.data;
+      for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (!a) continue; const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+        if (r >= 190 && mx - mn > 50 && b < 190) { const idx = g < 190; d[i] = 255; d[i + 1] = idx ? 228 : 255; d[i + 2] = idx ? 120 : 246; d[i + 3] = Math.min(255, a * 1.8 + 30); }   // a line
+        else if (lum < 0.62) { d[i] = 22; d[i + 1] = 18; d[i + 2] = 10; }   // a level written on it
+        else { d[i] = d[i + 1] = d[i + 2] = 252; } }   // the white behind a level
+      x.putImageData(D, 0, 0); cv.lit = true; return cv; } catch (e) { return im; }
+  }
   function smPaint() {
     SM.dirty = false; const cv = $('smCv'), r = SM.rect = smRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.w * dpr), H = Math.round(r.h * dpr); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; smSettle(); }
     const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#3a3a3a'; c.fillRect(0, 0, r.w, r.h); c.imageSmoothingQuality = 'high';
-    for (const key of ['aerial', 'cont']) { const p = SM.pics[key]; if (!p || (key === 'cont' && !SM.showCont)) continue; const a = smW2S(p.box[0], p.box[3]), b = smW2S(p.box[2], p.box[1]); try { c.drawImage(p.img, a[0], a[1], b[0] - a[0], b[1] - a[1]); } catch (e) { /* a picture that did not decode */ } }
+    // the aerial, then the State's contours over it: the photo dimmed a little under them, and each line (and its level) drawn white with a dark edge, so they read on light ground and dark alike
+    for (const key of ['aerial', 'cont']) { const p = SM.pics[key]; if (!p || (key === 'cont' && !SM.showCont)) continue; const a = smW2S(p.box[0], p.box[3]), b = smW2S(p.box[2], p.box[1]), at = () => c.drawImage(p.img, a[0], a[1], b[0] - a[0], b[1] - a[1]);
+      try { if (key === 'aerial') { at(); continue; } if (SM.pics.aerial) { c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(0, 0, r.w, r.h); }
+        if ('filter' in c) { c.save(); c.filter = 'brightness(0) blur(1.5px)'; c.globalAlpha = 0.9; at(); at(); c.restore(); } at(); } catch (e) { /* a picture that did not decode */ } }
     const v = smViewBox(0), ring = (R, close) => { for (let i = 0; i < R.length; i++) { const q = smW2S(R[i][0], R[i][1]); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); } if (close) c.closePath(); }, two = (dark, wd, light, wl, dash) => { c.lineJoin = 'round'; c.setLineDash([]); c.strokeStyle = dark; c.lineWidth = wd; c.stroke(); c.setLineDash(dash || []); c.strokeStyle = light; c.lineWidth = wl; c.stroke(); c.setLineDash([]); };
     if (SM.lots.length && v[2] - v[0] <= 2600) { c.beginPath(); for (const l of SM.lots) { if (l.bb[2] < v[0] || l.bb[0] > v[2] || l.bb[3] < v[1] || l.bb[1] > v[3]) continue; for (const R of l.rings) ring(R, true); } two('rgba(0,0,0,.55)', 2.6, '#fff', 1); }
     if (SM.prev) { c.beginPath(); ring(SM.prev, true); two('rgba(0,0,0,.6)', 4, '#f6ead2', 1.8, [7, 4]); }
@@ -3251,6 +3307,81 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function hmStep(d) { if (HM.np < 1) return; HM.single = ((HM.single < 0 ? 0 : HM.single) + d + HM.np) % HM.np; HM.dirty = true; }
   function parseBands(txt) { const v = [...new Set(String(txt).split(/[\s,;]+/).map(Number).filter(x => isFinite(x) && x > 0))].sort((a, b) => a - b); return v.length >= 2 && v.length <= 12 ? v : null; }
 
+  /* ================================================================ projects: the whole model, finished runs included, in a .griddy file
+   * A gzip of: "GRIDDY\x01\n", the length of the header (4 bytes), the header as JSON, then every array of numbers as raw bytes, each at an offset the header gives.
+   * Opened again, the model is rebuilt from what it was built from, so its cells are the same, and the kept runs play back at normal speed. */
+  const PJ = { magic: 'GRIDDY\x01\n', handle: null, name: '', busy: false };
+  const TA = { Float32Array, Float64Array, Int32Array, Uint32Array, Int16Array, Uint16Array, Uint8Array, Int8Array };
+  const resOut = r => ({ status: 'done', frames: r.frames.map(f => ({ t: f.t, h: f.h, u: f.u, v: f.v, stats: f.stats, net: f.net })), tEnd: r.tEnd, outDt: r.outDt, t: r.t, maxH: r.maxH, maxV: r.maxV, maxDV: r.maxDV, maxHz: r.maxHz, peaks: r.peaks, stats: r.stats, wall: r.wall, busy: r.busy, engine: r.engine, gpuName: r.gpuName, trimmed: !!r.trimmed, hold: {} });
+  async function projectBlob() {
+    const sg = S.sg, src = S.src, c = View.V.cam, bins = []; let off = 0, skipped = 0;
+    const P = { app: 'Griddy', format: 1, version: VERSION, iter: ITER, saved: new Date().toISOString(), name: PJ.name || baseName(),
+      src: { W: src.W, H: src.H, cx: src.cx, cy: src.cy, x0: src.x0, y0: src.y0, Z: src.Z, epsg: src.epsg || null, fromSite: src.fromSite || null }, srcName: S.srcName, site: S.site, epsg: S.epsg, zone: S.zone, datum: S.datum,
+      cell: S.cell, exAuto: S.exAuto, ex: S.ex, cintSet: S.cintSet || 0, model: S.model, playSecs: S.playSecs,
+      ifd: S.ifd.builtIn ? { builtIn: true } : S.ifd, ifdName: S.ifdName, hub: S.hub, hubSel: S.hubSel, loc: S.loc, arr: S.arr, arrName: S.arrName,
+      events: S.events.map(e => ({ id: e.id, kind: e.kind, aep: e.aep, dur: e.dur, pattern: e.pattern, arrId: e.arrId, uplift: e.uplift, fileName: e.fileName, storm: e.kind === 'file' ? e.storm : null })), cur: S.cur,
+      net: S.net, netName: S.netName, netInfo: S.netInfo, netUse: S.netUse, bld: S.bld, bldOn: S.bldOn, bldH: S.bldH, walls: S.walls, pads: S.pads, padsOn: S.padsOn, padBat: S.padBat, padSeq: S.padSeq, dsurf: S.dsurf ? { g: S.dsurf.g, name: S.dsurf.name } : null, dams: S.dams, damH: S.damH, probes: S.probes,
+      view: { cam: { tx: c.tx, ty: c.ty, tz: c.tz, dist: c.dist, az: c.az, el: c.el, plan: c.plan }, opt: { terrain: O.terrain, contours: O.contours, water: O.water, flow: O.flow, rain: O.rain, net: O.net, layer: O.layer, minD: O.minD, lots: O.lots } },
+      perf: S.perf, results: S.events.map(e => { const r = e.res; if (r && r.status !== 'done') skipped++; return { res: r && r.status === 'done' && r.frames.length ? resOut(r) : null, base: e.base ? { maxH: e.base.maxH, maxV: e.base.maxV, maxDV: e.base.maxDV, maxHz: e.base.maxHz, stats: e.base.stats, bed: e.base.bed, wall: e.base.wall } : null }; }),
+      cells: sg.W * sg.H, dx: sg.dx, aerial: null };
+    if (S.aerialBlob && O.terrain === 'aerial') P.aerial = { type: S.aerialBlob.type || 'image/jpeg', bin: S.aerialBlob };
+    // arrays of numbers (and the aerial photo) go after the header as bytes; the header says where
+    const json = JSON.stringify(P, (k, v) => { if (v && (ArrayBuffer.isView(v) || v instanceof Blob)) { const n = v instanceof Blob ? v.size : v.byteLength, o = off; bins.push(v); off += n + ((8 - n % 8) % 8); return { $bin: o, n, t: v instanceof Blob ? 'Blob' : v.constructor.name, len: v instanceof Blob ? n : v.length }; } return v; });
+    const head = new TextEncoder().encode(json), len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length, true); const pad0 = (8 - (8 + 4 + head.length) % 8) % 8, parts = [new TextEncoder().encode(PJ.magic), len, head, new Uint8Array(pad0)];
+    for (const b of bins) { const n = b instanceof Blob ? b.size : b.byteLength; parts.push(b instanceof Blob ? b : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); const p = (8 - n % 8) % 8; if (p) parts.push(new Uint8Array(p)); }
+    const raw = new Blob(parts, { type: 'application/octet-stream' }); let out = raw;
+    if (typeof CompressionStream !== 'undefined') out = await new Response(raw.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    return { blob: new Blob([out], { type: 'application/x-griddy' }), raw: raw.size, skipped, runs: P.results.filter(q => q.res).length };
+  }
+  async function readProject(file) {
+    let buf = await file.arrayBuffer(), u = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
+    if (u[0] === 0x1f && u[1] === 0x8b) { if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot unpack a compressed project: use a current Chrome, Edge, Firefox or Safari'); buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); u = new Uint8Array(buf, 0, 16); }
+    if (new TextDecoder().decode(u.subarray(0, 8)) !== PJ.magic) throw new Error('that is not a Griddy project');
+    const hl = new DataView(buf).getUint32(8, true), base = 12 + hl + (8 - (12 + hl) % 8) % 8, P = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hl)), (k, v) => {
+      if (v && typeof v === 'object' && v.$bin != null && v.t) { const o = base + v.$bin; if (v.t === 'Blob') return new Blob([new Uint8Array(buf, o, v.n)]); const T = TA[v.t]; if (!T) return null; return new T(buf.slice(o, o + v.n)); } return v; });   // (each array gets its own copy, so none holds the whole file)
+    if (P.app !== 'Griddy') throw new Error('that is not a Griddy project'); return P;
+  }
+  async function openProject(P, fname) {
+    stopRun(true); if (HM.on) hmSet(false); wallCancel(true); beStop(); bldMenuClose(); if (LS.on) closeLong(); smClose(); RUN.queue = []; RUN.impact = false;
+    const g = Core.gridStats(Object.assign({}, P.src)); if (!(g.n > 8)) throw new Error('the project has no ground levels');
+    S.src = g; S.srcName = P.srcName; S.site = P.site || null; S.surfaces = []; S.epsg = P.epsg; S.zone = P.zone || S.zone; S.datum = P.datum || S.datum; S.loc = P.loc || null;
+    S.cell = P.cell; S.exAuto = P.exAuto; S.ex = P.ex; S.cintSet = P.cintSet || 0; Object.assign(S.model, P.model || {}); if (P.playSecs) S.playSecs = P.playSecs;
+    S.ifd = P.ifd && !P.ifd.builtIn ? P.ifd : Core.BRIS_IFD; S.ifdName = P.ifdName || ''; S.hub = P.hub || null; S.hubSel = P.hubSel || ''; S.hubErr = null; S.arr = P.arr || []; S.arrName = P.arrName || '';
+    S.net = P.net || null; S.netName = P.netName || ''; S.netInfo = P.netInfo || null; S.netUse = P.netUse !== false; S.netMsg = ''; S.bld = P.bld || null; S.bldOn = P.bldOn !== false; S.bldH = P.bldH || 3; S.bldMsg = '';
+    S.walls = P.walls || []; S.pads = P.pads || []; S.padsOn = P.padsOn !== false; S.padBat = P.padBat || 2; S.padSeq = P.padSeq || S.pads.length + 1; S.dsurf = P.dsurf && P.dsurf.g ? { g: Core.gridStats(P.dsurf.g), name: P.dsurf.name } : null; S.dams = P.dams || []; S.damH = P.damH || 0.5; S.probes = P.probes || [];
+    S.events = (P.events || []).map(o => { const e = Object.assign({ res: null, base: null }, o); if (e.kind === 'file') { e.name = e.fileName; e.sub = Core.durLabel(Math.round(e.storm.durMin)) + ' · ' + fN(e.storm.total, 0) + ' mm'; } else refreshStorm(e); return e; }); evSeq = Math.max(0, ...S.events.map(e => e.id || 0)); if (!S.events.length) addEvent({});
+    S.cur = clamp(P.cur || 0, 0, S.events.length - 1); S.perf = P.perf || null; bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; S.auto = null;
+    if (S.cell === 'auto' && P.dx && autoDx(g) !== P.dx) S.cell = P.dx;   // (Auto may choose differently on this computer: the runs need the same cells)
+    PJ.opening = true; PJ.dx = P.dx || 0; try { rebuildGrid(); } finally { PJ.opening = false; PJ.dx = 0; }
+    const sg = S.sg; $('hero').hidden = true;
+    if (P.view) { const c = View.V.cam; Object.assign(c, P.view.cam || {}); View.setPlan(!!(P.view.cam && P.view.cam.plan)); Object.assign(c, P.view.cam || {}); for (const k in P.view.opt || {}) if (k !== 'terrain') O[k] = P.view.opt[k]; View.V.dirty = true; }
+    // the runs: kept only if they were made on this same grid
+    let kept = 0, lost = 0; (P.results || []).forEach((q, i) => { const e = S.events[i]; if (!e || !q) return; const ok = a => a && a.length === sg.W * sg.H;
+      if (q.res && ok(q.res.maxH) && q.res.frames.every(f => ok(f.h))) { e.res = q.res; kept++; } else if (q.res) lost++; if (q.base && ok(q.base.maxH)) e.base = q.base; });
+    // the aerial photo: from the file if it is there, otherwise fetched again
+    S.aerialBlob = null; if (P.aerial && P.aerial.bin) { try { const blob = new Blob([P.aerial.bin], { type: P.aerial.type || 'image/jpeg' }), bmp = await createImageBitmap(blob); View.setAerial(bmp); S.aerialBlob = blob; O.terrain = 'aerial'; if (S.site) S.site.aerialOk = true; } catch (e) { if (g.fromSite) loadAerial(true); } } else if (g.fromSite) loadAerial(true);
+    if (P.view && P.view.opt && P.view.opt.terrain && (P.view.opt.terrain !== 'aerial' || View.V.aerial)) O.terrain = P.view.opt.terrain;
+    PJ.name = (fname || P.name || 'project').replace(/\.griddy$/i, ''); selectEvent(S.cur); uiTools(); View.V.dirty = true; DISP.dirty = true;
+    setStatus('Opened ' + PJ.name + ' (saved ' + new Date(P.saved).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) + ' with Griddy ' + P.version + ', iteration ' + P.iter + '): ' + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m' + (kept ? ', and ' + kept + ' finished run' + (kept > 1 ? 's' : '') + ' kept: press Replay to play ' + (kept > 1 ? 'them' : 'it') + ' at normal speed.' : '. No finished runs were saved with it.') + (lost ? ' ' + lost + ' run' + (lost > 1 ? 's' : '') + ' could not be matched to the grid and ' + (lost > 1 ? 'were' : 'was') + ' left out.' : ''), lost ? 'warn' : ''); uiAll();
+  }
+  async function openProjectFile(file, handle) { if (PJ.busy) return; PJ.busy = true; busy('Opening ' + file.name + '…'); await tickUI(); try { const P = await readProject(file); await openProject(P, file.name); PJ.handle = handle || null; } catch (e) { setStatus(file.name + ': ' + (e && e.message || e), 'err'); } finally { PJ.busy = false; busy(''); } }
+  async function openProjectClick() {
+    if (window.showOpenFilePicker) { try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Griddy project', accept: { 'application/x-griddy': ['.griddy'] } }], multiple: false }); return openProjectFile(await h.getFile(), h); } catch (e) { if (e && e.name === 'AbortError') return; } }
+    pickFiles('project', '.griddy');
+  }
+  // save: back to the file it came from where the browser allows it, otherwise as a download
+  async function saveProject(as) {
+    if (!S.sg) return setStatus('There is no model to save yet: search for a site, import a surface or load the demonstration.', 'warn'); if (PJ.busy) return; PJ.busy = true;
+    try {
+      let h = as ? null : PJ.handle; const nm = (PJ.name || baseName()) + '.griddy';
+      if (!h && window.showSaveFilePicker) { try { h = await window.showSaveFilePicker({ suggestedName: nm, types: [{ description: 'Griddy project', accept: { 'application/x-griddy': ['.griddy'] } }] }); } catch (e) { if (e && e.name === 'AbortError') return; h = null; } }
+      busy('Saving the project…'); await tickUI(); const t0 = performance.now(), R = await projectBlob();
+      if (h) { const w = await h.createWritable(); await w.write(R.blob); await w.close(); PJ.handle = h; PJ.name = String(h.name || nm).replace(/\.griddy$/i, ''); } else { download(R.blob, nm); PJ.name = nm.replace(/\.griddy$/i, ''); }
+      const mb = v => v >= 1048576 ? fN(v / 1048576, v < 10485760 ? 1 : 0) + ' MB' : fN(v / 1024, 0) + ' kB';
+      setStatus('Saved ' + PJ.name + '.griddy (' + mb(R.blob.size) + (R.raw > R.blob.size * 1.3 ? ', packed down from ' + mb(R.raw) : '') + '): the model' + (R.runs ? ' and ' + R.runs + ' finished run' + (R.runs > 1 ? 's' : '') + ', which play back at normal speed when it is opened' : '') + '.' + (R.skipped ? ' A run still going was not saved: save again when it has finished.' : '') + (h ? '' : ' It went to your downloads folder.'));
+    } catch (e) { setStatus('The project could not be saved: ' + (e && e.message || e), 'err'); } finally { PJ.busy = false; busy(''); }
+  }
+
   /* ================================================================ data sources, and the record of the model: a pane that lists them, and a report to print */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const QLD = 'Queensland Government (Department of Resources)', QLIC = '© State of Queensland (Department of Resources), Creative Commons Attribution (CC BY)';
@@ -3355,12 +3486,12 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
       H3('Pits and pipes'), P('An inlet pit takes water from its cell as a weir or an orifice, whichever is less (weir 1.66 P d^1.5, orifice 0.67 A √(2 g d), with P the weir length, A the clear opening and d the depth at the pit), and no more than half the water in the cell in one step. A grated inlet is reduced by the blockage factor. A headwall with a pipe leaving it takes water in once the water is over the pipe invert.'),
       P('Each pipe carries what arrives, up to its full-bore capacity under the head available: Q = √(ΔH / (L / K² + Ku / (2 g A²))), with K the Manning conveyance of the full pipe, Ku the pit loss factor, and ΔH the fall from the water level at the upstream pit to the pipe’s outlet (its obvert, or the water over it where the downstream pit is full or opens to the surface). What will not fit stays on the surface or comes back up at the pit. Travel time and storage in the pipes are ignored, and there is no hydraulic grade line through the network: the one drawn on a long section is worked back from the flows.'),
       H3('Velocity and hazard'), P('The speed at a cell is half the sum of its face flows over the depth of flow at each face, capped at 10 m/s. Hazard is H1 to H6 by the combined depth and velocity curves of Australian Rainfall and Runoff 2019, Book 6, Chapter 7.'),
-      H3('What worked it out'), P((E ? (E.engine === 'gpu' ? 'The last run was made on the graphics card' + (E.name ? ' (' + E.name + ')' : '') + ': the same equations in single precision, every cell at once, with the pits and pipes worked on the processor.' : 'The last run was made on the processor' + (E.why ? ' (' + E.why + ')' : '') + '.') : 'No run has been made yet.') + ' Simulate on is set to ' + (S.solver === 'gpu' ? 'the graphics card' : S.solver === 'cpu' ? 'the processor' : 'whichever is faster') + '. The two give the same depths to within a millimetre or two.'),
+      H3('What worked it out'), P((E ? (E.engine === 'gpu' ? 'The last run was made on the graphics card' + (E.name ? ' (' + E.name + ')' : '') + ': the same equations in single precision, every cell at once, with the pits and pipes worked on the processor.' : 'The last run was made on the processor' + (E.why ? ' (' + E.why + ')' : '') + '.') : 'No run has been made yet.') + ' The graphics card is ' + (S.useGpu ? 'turned on in the settings' : 'turned off in the settings') + '. The two give the same depths to within a millimetre or two.'),
       H3('References'), UL(['Bates, P.D., Horritt, M.S. and Fewtrell, T.J. (2010). A simple inertial formulation of the shallow water equations for efficient two-dimensional flood inundation modelling. Journal of Hydrology 387, 33–45. https://doi.org/10.1016/j.jhydrol.2010.03.027', 'de Almeida, G.A.M., Bates, P., Freer, J.E. and Souvignet, M. (2012). Improving the stability of a simple formulation of the shallow water equations for 2-D flood modeling. Water Resources Research 48, W05528. https://doi.org/10.1029/2011WR011570', 'Ball, J. and others (editors) (2019). Australian Rainfall and Runoff: A Guide to Flood Estimation. Commonwealth of Australia (Geoscience Australia). https://arr.ga.gov.au/']));
     // 4
     out.push(H2('4. Settings of the model'), T(['Setting', 'Value'], [['Cell size', sg.dx + ' m' + (S.cell === 'auto' ? ' (Auto)' : '')], ['Cells', fN(sg.nAct, 0) + ' in the area (' + sg.W + ' × ' + sg.H + ' over the rectangle round it)'], ['Area', haNum(A)], ['Coordinates', crsName(S.epsg)], ["Manning's n", String(M.n)], ['Impervious share', M.fi + '%'], ['Pervious initial loss', M.ilP + ' mm'], ['Pervious continuing loss', M.clP + ' mm/h'], ['Impervious initial loss', M.ilI + ' mm'],
       ['Edges of the surface', M.bcOpen ? 'open: water leaves at normal depth' : 'closed'], M.bcOpen ? ['Edge slope', M.bcSlope + '%'] : null, ['Run on after the rain', M.runOn + ' min'], ['Building height', S.bldH + ' m' + (S.bld && S.bld.list.length ? '' : ' (no buildings on the model)')], np ? ['Inlet blockage', M.blockage + '%'] : null, np ? ['Pit loss factor Ku', String(M.ku)] : null, np ? ['Outlets', M.outlets === 'surface' ? 'all onto the surface' : M.outlets === 'leave' ? 'all leave the model' : 'headwalls onto the surface, other ends leave the model'] : null, np ? ['Network in the simulation', S.netUse ? 'yes' : 'no'] : null,
-      ['Simulate on', S.solver === 'gpu' ? 'the graphics card' : S.solver === 'cpu' ? 'the processor' : 'whichever is faster'], ['Time step', '0.55 Δx / √(g h), at most ' + Math.max(0.25, Math.min(5, sg.dx / 1.5)).toFixed(2) + ' s'], ['Flow weighting (θ)', '0.9'], ['Least depth that moves', '1 mm'], ['Froude limit at a face', '1']]));
+      ['Graphics card', S.useGpu && !S.gpuBad ? 'used where it can be' + (S.gpu && S.gpu.name ? ' (' + S.gpu.name + ', ' + (KIND[S.gpu.kind] || S.gpu.kind) + ')' : '') : 'not used: runs are on the processor'], ['Time step', '0.55 Δx / √(g h), at most ' + Math.max(0.25, Math.min(5, sg.dx / 1.5)).toFixed(2) + ' s'], ['Flow weighting (θ)', '0.9'], ['Least depth that moves', '1 mm'], ['Froude limit at a face', '1']]));
     // 5
     out.push(H2('5. Rainfall'));
     const ifd = S.ifd; if (S.events.some(e => e.kind === 'ifd')) out.push(H3('IFD table in use: ' + ifdLabel()), P('Rainfall depth in millimetres, by duration and annual exceedance probability.' + (!ifd.builtIn && ifd.lat != null ? ' Place: ' + fLL(ifd.lat) + ', ' + fLL(ifd.lon) + '.' : '')), T(['Duration'].concat(ifd.aeps.map(a => '#' + Core.aepLabel(a))), ifd.durs.map(d => [Core.durLabel(d)].concat(ifd.aeps.map(a => { const v = Core.ifdDepth(ifd, d, a); return v == null ? '' : v.toFixed(v < 100 ? 1 : 0); })))));
@@ -3419,7 +3550,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m, ' + fN(nOf(auto), 0) + ' cells)']].concat(CELLS.filter(c => (g.W * g.cx / c) >= 3 && (g.H * g.cy / c) >= 3).map(c => nOf(c) > maxCells() ? [c, c + ' m  (' + fN(nOf(c), 0) + ' cells: over the limit)', true] : [c, c + ' m  (' + fN(nOf(c), 0) + ' cells' + tOf(c) + ')']));
         const fine = CELLS.find(c => nOf(c) <= maxCells());
         b.append(sub('Simulation grid'), el('div', { class: 'grid' }, [field('Cell size', select(opts, S.cell, v => { S.cell = v; rebuildGrid(); })), field('Cells in use', el('input', { type: 'text', value: fN(sg.nAct, 0) + ' at ' + sg.dx + ' m', disabled: true }))]),
-          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: with each halving there are four times the cells and twice the steps. A model can have up to ' + fN(maxCells(), 0) + ' cells' + (phone.matches ? ' on a phone' : '') + ', counted over the rectangle round it; sizes that would take it over that are greyed out' + (CELLS.some(c => nOf(c) > maxCells()) ? ' (the finest this one can run at is ' + fine + ' m)' : '') + '. Auto ' + (!phone.matches && gpuOk() ? 'takes the size that brings the model nearest 250,000 cells, and never finer than 0.5 m' : 'keeps the model small enough for the processor to get through in reasonable time') + '.' + (sg.dx < src0 * 0.999 ? ' The cells are finer than the ' + +src0.toFixed(2) + ' m levels, which are read between: the water moves in finer steps, but the ground has no more detail than the levels hold.' : '') + ' A slow run only has to be made once: it is kept, and Replay plays it back at normal speed.' }));
+          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: with each halving there are four times the cells and twice the steps. A model can have up to ' + fN(maxCells(), 0) + ' cells' + (phone.matches ? ' on a phone' : '') + ', counted over the rectangle round it; sizes that would take it over that are greyed out' + (CELLS.some(c => nOf(c) > maxCells()) ? ' (the finest this one can run at is ' + fine + ' m)' : '') + '. Auto takes the size that brings the model nearest ' + fN(AUTO_CELLS(), 0) + ' cells, and never finer than 0.5 m.' + (sg.dx < src0 * 0.999 ? ' The cells are finer than the ' + +src0.toFixed(2) + ' m levels, which are read between: the water moves in finer steps, but the ground has no more detail than the levels hold.' : '') + ' A slow run only has to be made once: it is kept, and Replay plays it back at normal speed.' }));
         { const wk = surfWkid(), has = S.bld && S.bld.list.length, nOwn = has ? S.bld.list.filter(q => q.own).length : 0, nSet = has ? S.bld.list.filter(q => q.h > 0).length : 0, nUc = has ? S.bld.list.filter(q => q.ucr > 0).length : 0; b.append(sub('Buildings'));
           if (has) b.append(el('div', { class: 'grid' }, [el('label', { class: 'chk wide' }, [el('input', { type: 'checkbox', checked: S.bldOn, onchange: ev => { S.bldOn = ev.target.checked; clearResults('The buildings were switched ' + (S.bldOn ? 'in' : 'out')); dressGrid(); uiAll(); } }), 'Buildings stand in the way of the flow']),
             field(nSet ? 'Height of the rest (m)' : 'Building height (m)', num(S.bldH, { min: 0.5, max: 30, step: 0.5 }, v => { S.bldH = v; clearResults('The building height changed'); dressGrid(); uiAll(); })), field('On the model', el('input', { type: 'text', disabled: true, value: S.bldOn ? fN(sg.nBld, 0) + ' buildings, ' + haNum((sg.nBldCells + sg.nUc) * sg.dx * sg.dx) : 'switched out' }))]));
@@ -3536,9 +3667,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         el('p', { class: 'hint', text: 'With the edges open, water reaching the edge of the surface flows out at normal depth for that slope. Closed, the edge is a wall.' }),
         sub('Time'), el('div', { class: 'grid' }, [field('Run on after the rain (min)', num(M.runOn, { min: 0, max: 720, step: 5 }, v => setModel('runOn', v))), field('How fast the storm plays', select([['12', 'Fast (about 12 s)'], ['28', 'Normal (about 30 s)'], ['70', 'Slow (about 70 s)'], ['0.01', 'As fast as it computes']], S.playSecs, v => { S.playSecs = +v; $('tbSpeed').value = ['12', '28', '70'].includes(v) ? v : '12'; if (RUN.eng && RUN.ev) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); }))]),
         el('p', { class: 'hint', text: 'While it simulates, the storm is held back to this pace so you can watch it; a big grid may compute more slowly than that. Run all always goes as fast as it can.' }),
-        sub('What works it out'), el('div', { class: 'grid' }, [field('Simulate on', select([['auto', 'Whichever is faster'], ['gpu', 'The graphics card'], ['cpu', 'The processor']], S.solver, v => { S.solver = v; if (v !== 'cpu') S.gpuBad = ''; uiPane(); }), true)]),
-        el('p', { class: 'hint', text: (() => { const E = S.engine, t = 'The same model either way: on the graphics card every cell is worked at once, which is many times faster on a big grid with a proper graphics card, and no faster on a small grid or a basic one. Set to whichever is faster, a few steps of each are timed at the start of every run. The pits and pipes are always worked on the processor. Depths can differ in the last millimetre between the two, as the card works in single precision. ';
-          return t + (S.gpuBad ? 'The graphics card dropped a run earlier (' + S.gpuBad + '), so the processor is being used; choose the graphics card again to try it. ' : '') + (!E ? '' : E.engine === 'gpu' ? 'The last run was on the graphics card' + (E.name ? ' (' + E.name + ')' : '') + (E.gpuMs ? ': ' + fMs(E.gpuMs) + ' a step, against about ' + fMs(E.cpuMs) + ' on the processor.' : '.') : 'The last run was on the processor' + (E.why ? ': ' + E.why + '.' : '.')); })() }));
+        gpuSection());
     },
     sources(b) {
       b.append(sub('Data sources'));
@@ -3601,8 +3730,9 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. With the aerial on, each roof wears the photograph. <i>Draw a building</i> under Surface adds a footprint of your own. Right-click a building (press and hold on a phone) to raise or lower it, adjust its footprint by dragging its corners, remove it, or give it an undercroft: you are asked for the clear height, the building then stands off the ground, and water passes beneath it up to that height (its columns are not modelled). A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
         + '<li><b>Check dams.</b> Under Earthworks, <i>Draw a check dam</i> across a flow path and give it a height. Its crest is level, that height above the lowest ground it crosses; water builds up behind it and spills over as over a weir (1.7 H<sup>1.5</sup> a metre of crest). <i>Run before and after</i> then maps velocity, depth and level with and without the dams.</li>'
         + '<li><b>On the graphics card.</b> Where the browser can compute on the graphics card (WebGL2 with floating-point textures), the surface flow is worked there: every cell at once, three passes over the grid a step, the same equations and the same answers as on the processor to within the last millimetre (the card works in single precision). The pits and pipes stay on the processor, fed the depth at each pit every step. A few steps of each are timed at the start of a run and the faster one makes it; choose one or the other under Model. If the card drops a run part way, the run starts again on the processor.</li>'
-        + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows, from 50 m to 0.1 m, up to ' + fN(maxCells(), 0) + ' cells on this device; sizes that would go over are greyed out. Auto takes the size nearest 250,000 cells where there is a graphics card to work it. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
+        + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows, from 50 m to 0.1 m, up to ' + fN(maxCells(), 0) + ' cells on this device; sizes that would go over are greyed out. Auto takes the size nearest ' + fN(AUTO_CELLS(), 0) + ' cells. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
         + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model (click the corners; it is flat on top, at the level where its cut and fill balance and at least 0.5 m above the ground at its lowest corner; set its level and its batter slope). It shows as hatched earth, whatever the ground around it wears, or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
+        + '<li><b>Projects.</b> <i>File → Save the project</i> (Ctrl+S) keeps the whole model in a .griddy file: the ground, the site and its aerial photo, the buildings, walls, earthworks and check dams, the pits and pipes, the rainfall and storms, every setting, and every finished run. <i>Open a project</i> (Ctrl+O, or drop the file on the page) builds the model again as it was, and the runs play back at normal speed without simulating again.</li>'
         + '<li><b>Sources.</b> The Sources pane lists everything the model is built from (the address and lots, the ground, the aerial photo, the buildings, the stormwater network, the rainfall), each with where it came from and its link. <i>Print the report</i> gives the full record: every source and link, how the data was worked into the model, the methods and their references, every setting, the IFD table and storms in use, the pits and pipes with what was assumed, and the results so far.</li>'
         + '<li><b>Heat maps.</b> Plan maps of depth, velocity or depth × velocity at the critical times of the storm (peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, end of the rain, end of the run) and the maximum over the storm, in colour bands whose limits you can set.</li>'
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
@@ -3712,7 +3842,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     o.textContent = 'E ' + (sg.x0 + i * sg.dx).toFixed(1) + '   N ' + (sg.y0 + j * sg.dx).toFixed(1) + '   ground ' + sg.zb[k].toFixed(2) + ' m' + (d > 0.002 ? '   depth ' + d.toFixed(3) + ' m   level ' + (sg.zb[k] + d).toFixed(2) + ' m' + (sp > 0.005 ? '   ' + sp.toFixed(2) + ' m/s' : '') : ''); }
   function clickMap(x, y, touch) { if (!S.sg) return; if (WD.on) return wallClick(x, y); if (BE.on) return; if (touch && netTip(x, y)) return;   // (a tap on a pit or pipe shows what it is; a tap anywhere else adds a point)
     const k = View.pick(x, y); if (k < 0) return; if (S.probes.length >= 3) S.probes.shift(); S.probes.push({ k }); labelsDirty = true; renderProbe(); View.V.dirty = true; if (phone.matches) setStatus('Point added: open the menu, View, to see the depth there over the storm.'); }
-  function bindKeys() { window.addEventListener('keydown', e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
+  function bindKeys() { window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'o' || e.key === 'O')) { e.preventDefault(); if (/o/i.test(e.key)) openProjectClick(); else saveProject(e.shiftKey); return; } if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key;
     if (SM.on) return smKey(e);
     if (BE.on) { if (k === 'Enter') { e.preventDefault(); beDone(); } else if (k === 'Escape') beCancel(); else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
     if (WD.on) { if (k === 'Enter') { e.preventDefault(); wallFinish(); } else if (k === 'Escape') wallCancel(); else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); WD.pts.pop(); wallUi(); } else if (k === 'f' || k === 'F') viewClick('fit'); else if (k === 'v' || k === 'V') viewClick(View.V.cam.plan ? '3d' : 'plan'); return; }
@@ -3721,9 +3851,9 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   /* ================================================================ menus */
   let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
   const MENUS = {
-    file: () => [['Search for a site…', 'address or lot on plan', openSearch], ['Import a surface or project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], ['Get the IFD for a location…', 'ARR Data Hub', () => { openPaneForce('rain'); const i = $('hubLat'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
+    file: () => [['Open a project…', 'Ctrl+O', openProjectClick], ['Save the project', 'Ctrl+S', () => saveProject(false)], ['Save the project as…', '', () => saveProject(true)], null, ['Search for a site…', 'address or lot on plan', openSearch], ['Import a surface, or a Sandpit or Groundwork project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], ['Get the IFD for a location…', 'ARR Data Hub', () => { openPaneForce('rain'); const i = $('hubLat'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
     view: () => [['3D', 'V', () => viewClick('3d')], ['Plan', 'V', () => viewClick('plan')], ['Heat maps at the critical times', 'H', () => viewClick('maps')], ['Fit the surface', 'F', () => viewClick('fit')], ['North up', '', () => viewClick('north')], null, [(O.water ? '✓ ' : '') + 'Water', '', () => viewClick('water')], [(O.flow ? '✓ ' : '') + 'Flow tracers', '', () => viewClick('flow')], [(O.rain ? '✓ ' : '') + 'Falling rain', '', () => viewClick('rain')], [(O.net ? '✓ ' : '') + 'Pits and pipes', '', () => viewClick('net')], [(O.max ? '✓ ' : '') + 'Maximum over the storm', 'M', () => { O.max = !O.max; DISP.dirty = true; uiTools(); }]],
-    sim: () => [['Run, pause or resume this storm', 'Space', runClick], ['Run every storm event', '', runAll], ['Clear the results of this storm', '', resetClick], ['Clear all results', '', () => { clearResults(); setStatus('All results cleared.'); uiAll(); }], null, ['Add a storm event', '', addEventClick]],
+    sim: () => [['Run, pause or resume this storm', 'Space', runClick], ['Run every storm event', '', runAll], ['Clear the results of this storm', '', resetClick], ['Clear all results', '', () => { clearResults(); setStatus('All results cleared.'); uiAll(); }], null, ['Add a storm event', '', addEventClick], null, ['Graphics card settings…', '', () => { openPaneForce('model'); const q = $('gpuSec'); if (q) q.scrollIntoView({ block: 'start' }); }]],
     help: () => [['How Griddy works, and its limits', '', () => openPaneForce('about')], ['Keys and mouse', '', () => openPaneForce('about')]]
   };
   const openPaneForce = k => { S.pane = k; document.body.classList.remove('wsNoPanel', 'wsNoLeft'); if (phone.matches) document.body.classList.add('drawer'); uiPane(); };
@@ -3747,7 +3877,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     $('tbPlay').addEventListener('click', playClick); $('tbLive').addEventListener('click', () => { DISP.live = true; DISP.playing = false; DISP.dirty = true; });
     $('tbSlider').addEventListener('input', ev => { const r = cur() && cur().res; if (!r || r.frames.length < 2) return; DISP.live = false; DISP.playing = false; const t = +ev.target.value / 1000 * r.tEnd; let p = r.frames.length - 1; for (let i = 0; i < r.frames.length - 1; i++) if (t <= r.frames[i + 1].t) { p = i + (t - r.frames[i].t) / Math.max(1e-6, r.frames[i + 1].t - r.frames[i].t); break; } DISP.pos = clamp(p, 0, r.frames.length - 1); if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; });
     $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
-    $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroDemo').addEventListener('click', loadDemo);
+    $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroOpen').addEventListener('click', openProjectClick); $('heroDemo').addEventListener('click', loadDemo);
     $('lsX').addEventListener('click', closeLong); $('lsCv').addEventListener('click', lsClick);
     $('wallUndo').addEventListener('click', () => { WD.pts.pop(); wallUi(); }); $('bldBox').addEventListener('pointerdown', e => e.stopPropagation()); $('bldBox').addEventListener('contextmenu', e => e.preventDefault()); $('wallDone').addEventListener('click', wallFinish); $('wallCancel').addEventListener('click', () => wallCancel());
     $('mapClose').addEventListener('click', () => { hmSet(false); uiPane(); }); $('mapSave').addEventListener('click', hmSave); $('mapAll').addEventListener('click', () => { HM.single = -1; HM.dirty = true; }); $('mapPrev').addEventListener('click', () => hmStep(-1)); $('mapNext').addEventListener('click', () => hmStep(1));
@@ -3760,7 +3890,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, LS, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, LS, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

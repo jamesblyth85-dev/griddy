@@ -71,6 +71,11 @@ brand mark style.
 - **Arrows at the pits:** while a storm plays, white arrows close in on every pit that is taking
   water, orange arrows spread from one where water is coming back up, and yellow arrows stream
   out of every pipe outlet that is flowing.
+- **Projects:** **File → Save the project** (Ctrl+S) keeps the whole model in a `.griddy` file:
+  the ground, the site and its aerial photo, buildings, walls, earthworks and check dams, pits
+  and pipes, rainfall and storms, every setting, and every finished run (packed with gzip).
+  **Open a project** (Ctrl+O, the start screen, or drop the file on the page) builds the model
+  again as it was, and the runs play back at normal speed without simulating again.
 - **Sources and the model record:** the **Sources** pane lists everything the model is built
   from, each with where it came from and its link. **Print the report** gives the full record:
   every source and link, how the data was worked into the model, the methods and their
@@ -78,15 +83,18 @@ brand mark style.
   assumed, and the results so far. **Save it (.html)** keeps the same report as a web page.
 - **Cell size:** any model can be stepped down to the finest cell its size allows, from 50 m to
   0.1 m, up to 5 million cells on a desktop (450,000 on a phone); sizes that would go over are
-  greyed out. Auto takes the size that brings the model nearest 250,000 cells where there is a
-  graphics card to work it (never finer than 0.5 m), and a smaller model where there is not. A
-  fine run is slow, but it only has to be made once: the frames are kept, and **Replay** plays
-  them back at normal speed.
+  greyed out. Auto takes the size that brings the model nearest 80,000 cells (never finer than
+  0.5 m). A fine run is slow, but it only has to be made once: the frames are kept, and
+  **Replay** plays them back at normal speed.
 - **On the graphics card:** where the browser can compute on the graphics card (WebGL2 with
   floating-point textures), the surface flow is worked there, every cell at once: the same
   equations and the same answers as on the processor, to within the last millimetre. The pits
   and pipes stay on the processor. A few steps of each are timed at the start of a run and the
-  faster makes it; **Simulate on**, under **Model**, forces one or the other. On a 20 ha site at
+  faster makes it. Under **Model → Graphics card** the card can be turned off (kept on the
+  computer for every project); a card of its own (NVIDIA, AMD Radeon RX, Intel Arc) is always
+  used, one built into the processor only where it is faster. A web page cannot choose between
+  two cards: where the browser draws with the built-in one, the section says so and how to set
+  Windows to give the browser the high-performance card. On a 20 ha site at
   0.5 m (810,000 cells) a 30 minute storm took 30 seconds on an RTX 3070, and at 0.25 m
   (3.2 million cells) 2.3 minutes. If the card drops a
   run part way, the run starts again on the processor.
@@ -181,7 +189,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 19   # writes ../index.html, stamped with the iteration number given
+python3 build.py 20   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
