@@ -72,8 +72,8 @@ function GriddyView(canvas, Core) {
   const wx = i => (i - (V.sg.W - 1) / 2) * V.sg.dx, wy = j => (j - (V.sg.H - 1) / 2) * V.sg.dx;   // grid column / row -> scene metres (origin at the middle of the surface)
   const wz = z => (z - V.z0) * V.ex;
 
-  function setGrid(sg, ex) {
-    free(V.terr); free(V.water); free(V.skirt); free(V.solids); V.terr = V.water = V.skirt = V.solids = null; V.sg = sg; V.D = null; if (V.aerial) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
+  function setGrid(sg, ex, keep) {   // keep: the same grid with new levels (earthworks): the aerial and the camera stay as they are
+    free(V.terr); free(V.water); free(V.skirt); free(V.solids); V.terr = V.water = V.skirt = V.solids = null; V.sg = sg; V.D = null; if (V.aerial && !keep) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
     const W = sg.W, H = sg.H, N = W * H, dx = sg.dx, act = sg.act, zb = sg.zb, pos = new Float32Array(N * 3), grad = new Float32Array(N * 2);
     V.z0 = (sg.zmin + sg.zmax) / 2; V.ext = Math.max(W, H) * dx; V.ex = ex || 1; V.zBase = sg.zmin - Math.max(0.6, (sg.zmax - sg.zmin) * 0.12);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, a = act[k], z = a ? zb[k] : sg.zmin; pos[k * 3] = wx(i); pos[k * 3 + 1] = wy(j); pos[k * 3 + 2] = z;
@@ -93,7 +93,7 @@ function GriddyView(canvas, Core) {
     for (let j = 0; j < H; j++) for (let i = 0; i < W - 1; i++) { const up = full(i, j), dn = full(i, j - 1); if (up !== dn) side(j * W + i, j * W + i + 1, 0, up ? -1 : 1); }
     for (let j = 0; j < H - 1; j++) for (let i = 0; i < W; i++) { const rt = full(i, j), lf = full(i - 1, j); if (rt !== lf) side(j * W + i, (j + 1) * W + i, rt ? -1 : 1, 0); }
     V.skirt = flatMesh(new Float32Array(F));
-    gl.bindVertexArray(null); P.n = 0; fit(); V.dirty = true;
+    gl.bindVertexArray(null); P.n = 0; if (!keep) fit(); V.dirty = true;
   }
   function flatMesh(arr, dyn) { const o = { n: arr.length / 10, arr, b: buf(arr, dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW), vao: gl.createVertexArray() }; gl.bindVertexArray(o.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.b);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24); gl.bindVertexArray(null); return o; }

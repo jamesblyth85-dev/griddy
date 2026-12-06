@@ -46,6 +46,16 @@ brand mark style.
   `#gw=…` with the area, the site and the address) opens Griddy straight on that area: the ground
   is fetched, the buildings and the council's network come, the view goes to 3D and the selected
   storm starts.
+- **Earthworks, before and after:** under **Earthworks**, draw a pad on the model the way Sandpit
+  does (click the corners; it starts flat at the existing level in its middle; then set its
+  level, the level of any corner, and its batter slope), or import the pads of a Sandpit or
+  Groundwork project, or a design surface (LandXML, DXF 3D faces, GeoTIFF, .asc, XYZ). The
+  earthworks become the ground, with batters out to the existing ground, and cut and fill are
+  reported. **Run before and after** runs the selected storm on the existing ground and then with
+  the earthworks; the heat maps then show water level, depth, velocity and D × V, each before,
+  after and as the change (the change in water level is the afflux). **Save the report (.pdf)**
+  makes an A3 PDF: a summary page (the earthworks, the highest rise and where, the areas that
+  rise 10, 50 and 100 mm) and a sheet for each of the four.
 - **Pit and pipe details:** rest the pointer on a pit or a pipe in the 3D or plan view (or tap
   it) for what it is: kind and size, levels, grade and full-bore capacity, the council's own
   description, what was assumed about it, and, once a storm has run, what it is carrying now
@@ -128,7 +138,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 12   # writes ../index.html, stamped with the iteration number given
+python3 build.py 13   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

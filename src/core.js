@@ -171,6 +171,53 @@ function GriddyCoreFactory() {
     }
     return { zs, mask, n, nb };
   }
+  /* ---------- earthworks: pads as Sandpit makes them (an outline with a level at each corner and a batter slope), and a design surface laid over the ground */
+  function earclip(P) {   // a plain outline cut into triangles: [[i, j, k], …]
+    const n = P.length, T = [], Q = []; if (n < 3) return T; let A = 0; for (let i = 0, j = n - 1; i < n; j = i++) A += P[j][0] * P[i][1] - P[i][0] * P[j][1];
+    for (let i = 0; i < n; i++) Q.push(A > 0 ? i : n - 1 - i); const cr = (a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[b][1] - P[a][1]) * (P[c][0] - P[a][0]); let guard = 0;
+    while (Q.length > 3 && guard++ < 4000) { let cut = -1, flat = 0, fv = Infinity;
+      for (let i = 0; i < Q.length && cut < 0; i++) { const a = Q[(i + Q.length - 1) % Q.length], b = Q[i], c = Q[(i + 1) % Q.length], k = cr(a, b, c); if (Math.abs(k) < fv) { fv = Math.abs(k); flat = i; } if (k <= 1e-9) continue; let ok = true;
+        for (const p of Q) { if (p === a || p === b || p === c) continue; if (cr(a, b, p) >= 0 && cr(b, c, p) >= 0 && cr(c, a, p) >= 0) { ok = false; break; } } if (ok) cut = i; }
+      if (cut < 0) { Q.splice(flat, 1); continue; } T.push([Q[(cut + Q.length - 1) % Q.length], Q[cut], Q[(cut + 1) % Q.length]]); Q.splice(cut, 1); }
+    if (Q.length === 3) T.push([Q[0], Q[1], Q[2]]); return T;
+  }
+  // the level at each corner of a pad: the ones that are set, and the others read between their neighbours round the outline (as Sandpit does)
+  function padLevels(s) {
+    const n = s.pts.length, z = Array.isArray(s.z) ? s.z.slice(0, n) : []; while (z.length < n) z.push(null); const known = z.map(v => v != null && v !== '' && isFinite(+v)); if (!known.some(Boolean)) return z.map(() => +s.zc || 0);
+    return z.map((v, i) => { if (known[i]) return +v; let a = i, b = i, da = 0, db = 0; do { a = (a + n - 1) % n; da++; } while (!known[a]); do { b = (b + 1) % n; db++; } while (!known[b]); return +z[a] + (+z[b] - +z[a]) * da / (da + db); });
+  }
+  const polyArea = P => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(a / 2); };
+  // the ground with the pads on it. Inside a pad: the planes between its corner levels. Outside: a batter at 1 in N from the nearest point of its edge, down to the ground (fill)
+  // or up to it (cut), for as far as the batter stays clear of the ground on the way out. base: the levels to build on (left as they are). pads: [{ pts, z, bat }].
+  // Returns { z, mask (1 pad, 2 batter), cut, fill (m³), per: [{ area, cut, fill, lo, hi }] }
+  function applyPads(sg, base, pads) {
+    const W = sg.W, H = sg.H, dx = sg.dx, act = sg.act, A = dx * dx, z = new Float32Array(base), mask = new Uint8Array(W * H), per = []; let cut = 0, fill = 0;
+    const at = (g, x, y) => { const i = Math.round((x - sg.x0) / dx), j = Math.round((y - sg.y0) / dx); return i < 0 || j < 0 || i >= W || j >= H || !act[j * W + i] ? NaN : g[j * W + i]; };
+    for (const p of pads || []) {
+      const P = p.pts, n = P ? P.length : 0; if (n < 3) { per.push({ area: 0, cut: 0, fill: 0 }); continue; } const Z = padLevels(p), T = earclip(P), N = Math.min(50, Math.max(0.2, +p.bat || 2)), g0 = new Float32Array(z); let dz = 0, pc = 0, pf = 0;
+      P.forEach((q, i) => { const e = at(g0, q[0], q[1]); if (e === e) dz = Math.max(dz, Math.abs(Z[i] - e)); }); const R = Math.min(150, N * (dz + 2) + 2 * dx);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+      const i0 = Math.max(0, Math.floor((x0 - R - sg.x0) / dx)), i1 = Math.min(W - 1, Math.ceil((x1 + R - sg.x0) / dx)), j0 = Math.max(0, Math.floor((y0 - R - sg.y0) / dx)), j1 = Math.min(H - 1, Math.ceil((y1 + R - sg.y0) / dx));
+      const inside = (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const a = P[i], q = P[j]; if ((a[1] > y) !== (q[1] > y) && x < (q[0] - a[0]) * (y - a[1]) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
+      const level = (x, y) => { for (const [i, j, k] of T) { const a = P[i], b = P[j], c = P[k], d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); if (Math.abs(d) < 1e-12) continue; const l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d, l3 = 1 - l1 - l2; if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) return l1 * Z[i] + l2 * Z[j] + l3 * Z[k]; } return Z.reduce((a, v) => a + v, 0) / n; };
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i; if (!act[k]) continue; const x = sg.x0 + i * dx, y = sg.y0 + j * dx, g = g0[k]; let zn;
+        if (inside(x, y)) { zn = level(x, y); mask[k] = 1; }
+        else { if (mask[k] === 1) continue; let bd = Infinity, bz = 0, bx = 0, by = 0;
+          for (let e = 0; e < n; e++) { const a = P[e], b = P[(e + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1e-12, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)), px = a[0] + ex * t, py = a[1] + ey * t, d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; bz = Z[e] + (Z[(e + 1) % n] - Z[e]) * t; bx = px; by = py; } }
+          if (bd > R) continue; const zf = bz - bd / N, zc = bz + bd / N, sgn = g < zf - 1e-4 ? 1 : g > zc + 1e-4 ? -1 : 0; if (!sgn) continue;
+          let clear = true; for (let m = Math.floor(bd / dx) - 1; m >= 1 && clear; m--) { const f = m * dx / bd, e = at(g0, bx + (x - bx) * f, by + (y - by) * f), d = bd * f; if (e === e && (sgn > 0 ? e >= bz - d / N : e <= bz + d / N)) clear = false; }   // (the batter has to be clear of the ground all the way out from the edge)
+          if (!clear) continue; zn = sgn > 0 ? zf : zc; if (!mask[k]) mask[k] = 2; }
+        const d = zn - g; if (d > 0) pf += d * A; else pc -= d * A; z[k] = zn; }
+      cut += pc; fill += pf; per.push({ area: polyArea(P), cut: pc, fill: pf, lo: Math.min(...Z), hi: Math.max(...Z) });
+    }
+    return { z, mask, cut, fill, per };
+  }
+  // a design surface laid over the ground: wherever it has a level, that is the new ground. Returns { z, mask, cut, fill, n }
+  function applySurface(sg, base, g) {
+    const W = sg.W, H = sg.H, dx = sg.dx, A = dx * dx, z = new Float32Array(base), mask = new Uint8Array(W * H); let cut = 0, fill = 0, n = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!sg.act[k]) continue; const v = gridAt(g, sg.x0 + i * dx, sg.y0 + j * dx); if (!(v === v)) continue; const d = v - z[k]; if (d > 0) fill += d * A; else cut -= d * A; z[k] = v; mask[k] = 1; n++; }
+    return { z, mask, cut, fill, n };
+  }
   // walls: the faces between cells that a wall line runs across. A face is shut when the line joining the two cell middles crosses the wall, so no way round is left open
   // between one side and the other (a wall takes up no room of its own). walls: [{ pts: [[x, y], …] }]. Returns the face numbers the solver uses: wx east–west faces, wy north–south.
   function wallFaces(sg, walls) {
@@ -365,6 +412,7 @@ function GriddyCoreFactory() {
     const W = obj.work || obj; const des = W.design || obj.design; if (des) addG(des, 'Design surface' + (des.name ? ' – ' + des.name : ''));
     const S = obj.surfaces || W.surfaces || []; if (Array.isArray(S)) S.forEach((s, i) => addG(s, (s.name || ({ dem: 'DEM', survey: 'Survey', gis: 'GIS contours' })[s.kind] || 'Surface ' + (i + 1))));
     out.net = normNet(W.drn || obj.drn || obj.network || (Array.isArray(obj.pits) ? obj : null));
+    out.pads = (Array.isArray(W.shapes) ? W.shapes : Array.isArray(obj.shapes) ? obj.shapes : []).filter(q => q && q.pad && Array.isArray(q.pts) && q.pts.length >= 3 && q.pts.every(c => Array.isArray(c) && isFinite(+c[0]) && isFinite(+c[1]))).map(q => ({ pts: q.pts.map(c => [+c[0], +c[1]]), z: padLevels(q), bat: +q.bat > 0 ? +q.bat : 2, name: q.name || '' }));   // Sandpit's earthworks pads (its retaining walls and feature lines are in its design surface, not here)
     const ifd = (W.rat && W.rat.ifd) || obj.ifd; if (ifd && Array.isArray(ifd.aeps) && Array.isArray(ifd.durs) && Array.isArray(ifd.I)) out.ifd = ifd;
     if (obj.site && obj.site.rec && obj.site.rec.wkid) out.epsg = obj.site.rec.wkid;
     return out;
@@ -646,7 +694,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

@@ -212,6 +212,10 @@ canvas#gl.drag{cursor:grabbing}
 #wallBar[hidden]{display:none}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
+.padCn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin-top:9px}
+.padCn label{display:flex;align-items:center;gap:5px;min-width:0}
+.padCn i{flex:none;width:19px;height:19px;border-radius:50%;border:1px solid #ffb066;display:grid;place-items:center;font:700 10.5px/1 Helvetica,Arial,sans-serif;font-style:normal;color:#fff}
+.padCn input{min-width:0;width:100%}
 #netTip .ntH{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px;padding-bottom:4px;border-bottom:1px solid #444}
 #netTip .ntH b{color:#fff;font-size:13.5px}
 #netTip .ntH span{color:var(--acL)}
@@ -440,7 +444,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 12 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 13 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -642,6 +646,53 @@ function GriddyCoreFactory() {
     }
     return { zs, mask, n, nb };
   }
+  /* ---------- earthworks: pads as Sandpit makes them (an outline with a level at each corner and a batter slope), and a design surface laid over the ground */
+  function earclip(P) {   // a plain outline cut into triangles: [[i, j, k], …]
+    const n = P.length, T = [], Q = []; if (n < 3) return T; let A = 0; for (let i = 0, j = n - 1; i < n; j = i++) A += P[j][0] * P[i][1] - P[i][0] * P[j][1];
+    for (let i = 0; i < n; i++) Q.push(A > 0 ? i : n - 1 - i); const cr = (a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[b][1] - P[a][1]) * (P[c][0] - P[a][0]); let guard = 0;
+    while (Q.length > 3 && guard++ < 4000) { let cut = -1, flat = 0, fv = Infinity;
+      for (let i = 0; i < Q.length && cut < 0; i++) { const a = Q[(i + Q.length - 1) % Q.length], b = Q[i], c = Q[(i + 1) % Q.length], k = cr(a, b, c); if (Math.abs(k) < fv) { fv = Math.abs(k); flat = i; } if (k <= 1e-9) continue; let ok = true;
+        for (const p of Q) { if (p === a || p === b || p === c) continue; if (cr(a, b, p) >= 0 && cr(b, c, p) >= 0 && cr(c, a, p) >= 0) { ok = false; break; } } if (ok) cut = i; }
+      if (cut < 0) { Q.splice(flat, 1); continue; } T.push([Q[(cut + Q.length - 1) % Q.length], Q[cut], Q[(cut + 1) % Q.length]]); Q.splice(cut, 1); }
+    if (Q.length === 3) T.push([Q[0], Q[1], Q[2]]); return T;
+  }
+  // the level at each corner of a pad: the ones that are set, and the others read between their neighbours round the outline (as Sandpit does)
+  function padLevels(s) {
+    const n = s.pts.length, z = Array.isArray(s.z) ? s.z.slice(0, n) : []; while (z.length < n) z.push(null); const known = z.map(v => v != null && v !== '' && isFinite(+v)); if (!known.some(Boolean)) return z.map(() => +s.zc || 0);
+    return z.map((v, i) => { if (known[i]) return +v; let a = i, b = i, da = 0, db = 0; do { a = (a + n - 1) % n; da++; } while (!known[a]); do { b = (b + 1) % n; db++; } while (!known[b]); return +z[a] + (+z[b] - +z[a]) * da / (da + db); });
+  }
+  const polyArea = P => { let a = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) a += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); return Math.abs(a / 2); };
+  // the ground with the pads on it. Inside a pad: the planes between its corner levels. Outside: a batter at 1 in N from the nearest point of its edge, down to the ground (fill)
+  // or up to it (cut), for as far as the batter stays clear of the ground on the way out. base: the levels to build on (left as they are). pads: [{ pts, z, bat }].
+  // Returns { z, mask (1 pad, 2 batter), cut, fill (m³), per: [{ area, cut, fill, lo, hi }] }
+  function applyPads(sg, base, pads) {
+    const W = sg.W, H = sg.H, dx = sg.dx, act = sg.act, A = dx * dx, z = new Float32Array(base), mask = new Uint8Array(W * H), per = []; let cut = 0, fill = 0;
+    const at = (g, x, y) => { const i = Math.round((x - sg.x0) / dx), j = Math.round((y - sg.y0) / dx); return i < 0 || j < 0 || i >= W || j >= H || !act[j * W + i] ? NaN : g[j * W + i]; };
+    for (const p of pads || []) {
+      const P = p.pts, n = P ? P.length : 0; if (n < 3) { per.push({ area: 0, cut: 0, fill: 0 }); continue; } const Z = padLevels(p), T = earclip(P), N = Math.min(50, Math.max(0.2, +p.bat || 2)), g0 = new Float32Array(z); let dz = 0, pc = 0, pf = 0;
+      P.forEach((q, i) => { const e = at(g0, q[0], q[1]); if (e === e) dz = Math.max(dz, Math.abs(Z[i] - e)); }); const R = Math.min(150, N * (dz + 2) + 2 * dx);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+      const i0 = Math.max(0, Math.floor((x0 - R - sg.x0) / dx)), i1 = Math.min(W - 1, Math.ceil((x1 + R - sg.x0) / dx)), j0 = Math.max(0, Math.floor((y0 - R - sg.y0) / dx)), j1 = Math.min(H - 1, Math.ceil((y1 + R - sg.y0) / dx));
+      const inside = (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const a = P[i], q = P[j]; if ((a[1] > y) !== (q[1] > y) && x < (q[0] - a[0]) * (y - a[1]) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
+      const level = (x, y) => { for (const [i, j, k] of T) { const a = P[i], b = P[j], c = P[k], d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); if (Math.abs(d) < 1e-12) continue; const l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d, l3 = 1 - l1 - l2; if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) return l1 * Z[i] + l2 * Z[j] + l3 * Z[k]; } return Z.reduce((a, v) => a + v, 0) / n; };
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i; if (!act[k]) continue; const x = sg.x0 + i * dx, y = sg.y0 + j * dx, g = g0[k]; let zn;
+        if (inside(x, y)) { zn = level(x, y); mask[k] = 1; }
+        else { if (mask[k] === 1) continue; let bd = Infinity, bz = 0, bx = 0, by = 0;
+          for (let e = 0; e < n; e++) { const a = P[e], b = P[(e + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1e-12, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)), px = a[0] + ex * t, py = a[1] + ey * t, d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; bz = Z[e] + (Z[(e + 1) % n] - Z[e]) * t; bx = px; by = py; } }
+          if (bd > R) continue; const zf = bz - bd / N, zc = bz + bd / N, sgn = g < zf - 1e-4 ? 1 : g > zc + 1e-4 ? -1 : 0; if (!sgn) continue;
+          let clear = true; for (let m = Math.floor(bd / dx) - 1; m >= 1 && clear; m--) { const f = m * dx / bd, e = at(g0, bx + (x - bx) * f, by + (y - by) * f), d = bd * f; if (e === e && (sgn > 0 ? e >= bz - d / N : e <= bz + d / N)) clear = false; }   // (the batter has to be clear of the ground all the way out from the edge)
+          if (!clear) continue; zn = sgn > 0 ? zf : zc; if (!mask[k]) mask[k] = 2; }
+        const d = zn - g; if (d > 0) pf += d * A; else pc -= d * A; z[k] = zn; }
+      cut += pc; fill += pf; per.push({ area: polyArea(P), cut: pc, fill: pf, lo: Math.min(...Z), hi: Math.max(...Z) });
+    }
+    return { z, mask, cut, fill, per };
+  }
+  // a design surface laid over the ground: wherever it has a level, that is the new ground. Returns { z, mask, cut, fill, n }
+  function applySurface(sg, base, g) {
+    const W = sg.W, H = sg.H, dx = sg.dx, A = dx * dx, z = new Float32Array(base), mask = new Uint8Array(W * H); let cut = 0, fill = 0, n = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!sg.act[k]) continue; const v = gridAt(g, sg.x0 + i * dx, sg.y0 + j * dx); if (!(v === v)) continue; const d = v - z[k]; if (d > 0) fill += d * A; else cut -= d * A; z[k] = v; mask[k] = 1; n++; }
+    return { z, mask, cut, fill, n };
+  }
   // walls: the faces between cells that a wall line runs across. A face is shut when the line joining the two cell middles crosses the wall, so no way round is left open
   // between one side and the other (a wall takes up no room of its own). walls: [{ pts: [[x, y], …] }]. Returns the face numbers the solver uses: wx east–west faces, wy north–south.
   function wallFaces(sg, walls) {
@@ -836,6 +887,7 @@ function GriddyCoreFactory() {
     const W = obj.work || obj; const des = W.design || obj.design; if (des) addG(des, 'Design surface' + (des.name ? ' – ' + des.name : ''));
     const S = obj.surfaces || W.surfaces || []; if (Array.isArray(S)) S.forEach((s, i) => addG(s, (s.name || ({ dem: 'DEM', survey: 'Survey', gis: 'GIS contours' })[s.kind] || 'Surface ' + (i + 1))));
     out.net = normNet(W.drn || obj.drn || obj.network || (Array.isArray(obj.pits) ? obj : null));
+    out.pads = (Array.isArray(W.shapes) ? W.shapes : Array.isArray(obj.shapes) ? obj.shapes : []).filter(q => q && q.pad && Array.isArray(q.pts) && q.pts.length >= 3 && q.pts.every(c => Array.isArray(c) && isFinite(+c[0]) && isFinite(+c[1]))).map(q => ({ pts: q.pts.map(c => [+c[0], +c[1]]), z: padLevels(q), bat: +q.bat > 0 ? +q.bat : 2, name: q.name || '' }));   // Sandpit's earthworks pads (its retaining walls and feature lines are in its design surface, not here)
     const ifd = (W.rat && W.rat.ifd) || obj.ifd; if (ifd && Array.isArray(ifd.aeps) && Array.isArray(ifd.durs) && Array.isArray(ifd.I)) out.ifd = ifd;
     if (obj.site && obj.site.rec && obj.site.rec.wkid) out.epsg = obj.site.rec.wkid;
     return out;
@@ -1117,7 +1169,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, raiseBuildings, wallFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
@@ -1198,8 +1250,8 @@ function GriddyView(canvas, Core) {
   const wx = i => (i - (V.sg.W - 1) / 2) * V.sg.dx, wy = j => (j - (V.sg.H - 1) / 2) * V.sg.dx;   // grid column / row -> scene metres (origin at the middle of the surface)
   const wz = z => (z - V.z0) * V.ex;
 
-  function setGrid(sg, ex) {
-    free(V.terr); free(V.water); free(V.skirt); free(V.solids); V.terr = V.water = V.skirt = V.solids = null; V.sg = sg; V.D = null; if (V.aerial) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
+  function setGrid(sg, ex, keep) {   // keep: the same grid with new levels (earthworks): the aerial and the camera stay as they are
+    free(V.terr); free(V.water); free(V.skirt); free(V.solids); V.terr = V.water = V.skirt = V.solids = null; V.sg = sg; V.D = null; if (V.aerial && !keep) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
     const W = sg.W, H = sg.H, N = W * H, dx = sg.dx, act = sg.act, zb = sg.zb, pos = new Float32Array(N * 3), grad = new Float32Array(N * 2);
     V.z0 = (sg.zmin + sg.zmax) / 2; V.ext = Math.max(W, H) * dx; V.ex = ex || 1; V.zBase = sg.zmin - Math.max(0.6, (sg.zmax - sg.zmin) * 0.12);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, a = act[k], z = a ? zb[k] : sg.zmin; pos[k * 3] = wx(i); pos[k * 3 + 1] = wy(j); pos[k * 3 + 2] = z;
@@ -1219,7 +1271,7 @@ function GriddyView(canvas, Core) {
     for (let j = 0; j < H; j++) for (let i = 0; i < W - 1; i++) { const up = full(i, j), dn = full(i, j - 1); if (up !== dn) side(j * W + i, j * W + i + 1, 0, up ? -1 : 1); }
     for (let j = 0; j < H - 1; j++) for (let i = 0; i < W; i++) { const rt = full(i, j), lf = full(i - 1, j); if (rt !== lf) side(j * W + i, (j + 1) * W + i, rt ? -1 : 1, 0); }
     V.skirt = flatMesh(new Float32Array(F));
-    gl.bindVertexArray(null); P.n = 0; fit(); V.dirty = true;
+    gl.bindVertexArray(null); P.n = 0; if (!keep) fit(); V.dirty = true;
   }
   function flatMesh(arr, dyn) { const o = { n: arr.length / 10, arr, b: buf(arr, dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW), vao: gl.createVertexArray() }; gl.bindVertexArray(o.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.b);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24); gl.bindVertexArray(null); return o; }
@@ -1403,6 +1455,14 @@ function GriddyMaps() {
     vel: { name: 'Velocity', title: 'VELOCITY OF FLOW', unit: 'm/s', bands: [0.1, 0.25, 0.5, 1, 1.5, 2, 3, 4] },
     dv: { name: 'D × V', title: 'DEPTH × VELOCITY', unit: 'm²/s', bands: [0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.6, 1] }
   };
+  // before and after (earthworks): the four things compared, and the bands of the change (after less before); the middle band is 'no change' and is left as ground
+  const CMP = {
+    level: { name: 'Water level', title: 'WATER LEVEL', unit: 'm', d: [-0.3, -0.1, -0.05, -0.01, 0.01, 0.05, 0.1, 0.3], change: 'AFFLUX' },
+    depth: { name: 'Depth', title: 'DEPTH OF WATER', unit: 'm', d: [-0.3, -0.1, -0.05, -0.01, 0.01, 0.05, 0.1, 0.3], change: 'CHANGE IN DEPTH' },
+    vel: { name: 'Velocity', title: 'VELOCITY OF FLOW', unit: 'm/s', d: [-1, -0.5, -0.25, -0.1, 0.1, 0.25, 0.5, 1], change: 'CHANGE IN VELOCITY' },
+    dv: { name: 'D × V', title: 'DEPTH × VELOCITY', unit: 'm²/s', d: [-0.3, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.3], change: 'CHANGE IN D × V' }
+  };
+  const DIV = [[8, 81, 156], [49, 130, 189], [107, 174, 214], [189, 215, 231], [233, 233, 233], [254, 227, 145], [254, 153, 41], [230, 85, 13], [165, 15, 21]];   // falls in blue, rises in yellow to red
   const MIN_D = 0.02;   // velocity and D × V are only mapped where the water is at least this deep (thin films move fast and mean little)
   const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const fT = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); };
@@ -1429,15 +1489,16 @@ function GriddyMaps() {
   // one map as pixels: north up, values smoothed between cell centres and then cut into bands, with a dark line where the band changes
   function renderMap(sg, F, edges, cols, pw, ph, o) {
     const W = sg.W, H = sg.H, act = sg.act, zb = sg.zb, sh = o.shade ? shadeOf(sg) : null, img = new ImageData(pw, ph), d = img.data, nb = edges.length, lw = Math.max(1, Math.round(o.lw || 1)), cint = o.cint > 0 ? o.cint : 0;
-    const cls = new Int8Array(pw * ph), zc = cint ? new Int32Array(pw * ph) : null, gr = new Uint8Array(pw * ph);
+    const cls = new Int8Array(pw * ph), zc = cint ? new Int32Array(pw * ph) : null, gr = new Uint8Array(pw * ph), mk = o.mask || null;
     for (let py = 0; py < ph; py++) {
       const gy = (1 - (py + 0.5) / ph) * H - 0.5; let j0 = Math.floor(gy); if (j0 < 0) j0 = 0; if (j0 > H - 2) j0 = H - 2; let ty = gy - j0; ty = ty < 0 ? 0 : ty > 1 ? 1 : ty; const jn = ty < 0.5 ? j0 : j0 + 1;
       for (let px = 0; px < pw; px++) {
         const gx = (px + 0.5) / pw * W - 0.5; let i0 = Math.floor(gx); if (i0 < 0) i0 = 0; if (i0 > W - 2) i0 = W - 2; let tx = gx - i0; tx = tx < 0 ? 0 : tx > 1 ? 1 : tx;
         const p = py * pw + px, kn = jn * W + (tx < 0.5 ? i0 : i0 + 1); if (!act[kn]) { cls[p] = -2; continue; }
         const k = j0 * W + i0, a = act[k], b = act[k + 1], c = act[k + W], e = act[k + W + 1], wa = a ? (1 - tx) * (1 - ty) : 0, wb = b ? tx * (1 - ty) : 0, wc = c ? (1 - tx) * ty : 0, we = e ? tx * ty : 0, ws = wa + wb + wc + we || 1;
-        const v = (F[k] * wa + F[k + 1] * wb + F[k + W] * wc + F[k + W + 1] * we) / ws;
-        let ci = -1; if (v >= edges[0]) { ci = 0; while (ci + 1 < nb && v >= edges[ci + 1]) ci++; } cls[p] = ci;
+        let v; if (mk) { const va = mk[k] ? wa : 0, vb = mk[k + 1] ? wb : 0, vc = mk[k + W] ? wc : 0, ve = mk[k + W + 1] ? we : 0, vs = va + vb + vc + ve; v = vs > 0 && mk[kn] ? (F[k] * va + F[k + 1] * vb + F[k + W] * vc + F[k + W + 1] * ve) / vs : NaN; }
+        else v = (F[k] * wa + F[k + 1] * wb + F[k + W] * wc + F[k + W + 1] * we) / ws;
+        let ci = -1; if (o.div) { if (v === v) { let c2 = 0; while (c2 < nb && v >= edges[c2]) c2++; ci = c2 === o.none ? -1 : c2; } } else if (v >= edges[0]) { ci = 0; while (ci + 1 < nb && v >= edges[ci + 1]) ci++; } cls[p] = ci;
         if (zc) zc[p] = Math.floor(((a ? zb[k] : 0) * wa + (b ? zb[k + 1] : 0) * wb + (c ? zb[k + W] : 0) * wc + (e ? zb[k + W + 1] : 0) * we) / ws / cint);
         gr[p] = sh ? 168 + 84 * ((sh[k] * wa + sh[k + 1] * wb + sh[k + W] * wc + sh[k + W + 1] * we) / ws) : 242;
       }
@@ -1470,7 +1531,7 @@ function GriddyMaps() {
   /* the sheet: a title, the maps in a grid, the legend down the right-hand side. D: { sg, q, pal, edges, panels: [{ title, labels, F, max }], heading, sub, foot, net, shade, cint, single }.
    * Returns where each map was drawn (for the pointer). */
   function drawSheet(ctx, PW, PH, D) {
-    const u = D.u || Math.max(PW, PH * 1.2) / 1400, sg = D.sg, Q = QTY[D.q], cols = bandCols(D.pal, D.edges.length), FONT = '"Arial Narrow","Liberation Sans Narrow",Arial,Helvetica,sans-serif', font = (px, w) => { ctx.font = (w || 400) + ' ' + (px * u).toFixed(2) + 'px ' + FONT; };
+    const u = D.u || Math.max(PW, PH * 1.2) / 1400, sg = D.sg, Q = D.Q || QTY[D.q], cols = bandCols(D.pal, Math.max(1, D.edges.length)), FONT = '"Arial Narrow","Liberation Sans Narrow",Arial,Helvetica,sans-serif', font = (px, w) => { ctx.font = (w || 400) + ' ' + (px * u).toFixed(2) + 'px ' + FONT; };
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PW, PH); ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'miter';
     const M = 22 * u, narrow = PW < PH, hH = (narrow ? 66 : 52) * u, fH = 20 * u, LW = (narrow ? 118 : 172) * u;
     const fit = (txt, w) => { if (ctx.measureText(txt).width <= w) return txt; let s = txt; while (s.length > 3 && ctx.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
@@ -1481,7 +1542,10 @@ function GriddyMaps() {
     font(10.5, 400); ctx.fillStyle = '#555'; ctx.fillText(fit(D.foot, PW - 2 * M), M, PH - M + 4 * u);
     const ax = M, ay = M + hH + 12 * u, aw = PW - 2 * M - LW - 14 * u, ah = PH - ay - M - fH, lx = PW - M - LW, n = D.panels.length, rects = [];
     // legend, down the side
-    { let y = ay + 14 * u; ctx.fillStyle = '#111'; font(14.5, 700); ctx.fillText(Q.name.toUpperCase() + ' (' + Q.unit + ')', lx, y); y += 12 * u; const sw = 26 * u, shh = Math.min(24 * u, (ah * 0.52) / (cols.length + 1));
+    if (D.legends) { let y = ay + 14 * u; const sw = 26 * u, nR = D.legends.reduce((t, L) => t + L.rows.length + 1.6, 0), shh = Math.min(22 * u, (ah * 0.6) / nR), wrapT = t => { const words = t.split(' '); let line = ''; for (const w of words) { if (ctx.measureText(line + ' ' + w).width > LW && line) { ctx.fillText(line, lx, y); y += 14.5 * u; line = w; } else line = line ? line + ' ' + w : w; } ctx.fillText(line, lx, y); y += 17 * u; };
+      for (const L of D.legends) { ctx.fillStyle = '#111'; font(14, 700); ctx.fillText(L.title, lx, y); y += 10 * u; for (const r of L.rows) { ctx.fillStyle = r[0]; ctx.fillRect(lx, y, sw, shh); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.8 * u; ctx.strokeRect(lx, y, sw, shh); ctx.fillStyle = '#111'; font(13, 400); ctx.fillText(r[1], lx + sw + 8 * u, y + shh / 2 + 4.5 * u); y += shh; } y += 24 * u; }
+      font(12, 400); ctx.fillStyle = '#444'; y -= 6 * u; for (const t of D.lnotes || []) wrapT(t); D._legendEnd = y; }
+    else     { let y = ay + 14 * u; ctx.fillStyle = '#111'; font(14.5, 700); ctx.fillText(Q.name.toUpperCase() + ' (' + Q.unit + ')', lx, y); y += 12 * u; const sw = 26 * u, shh = Math.min(24 * u, (ah * 0.52) / (cols.length + 1));
       for (let i = cols.length - 1; i >= 0; i--) { ctx.fillStyle = css(cols[i]); ctx.fillRect(lx, y, sw, shh); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.8 * u; ctx.strokeRect(lx, y, sw, shh); ctx.fillStyle = '#111'; font(14, 400); ctx.fillText(i === cols.length - 1 ? 'over ' + fB(D.edges[i]) : fB(D.edges[i]) + ' – ' + fB(D.edges[i + 1]), lx + sw + 8 * u, y + shh / 2 + 4.5 * u); y += shh; }
       ctx.fillStyle = '#e9e9e9'; ctx.fillRect(lx, y, sw, shh); ctx.strokeStyle = '#000'; ctx.strokeRect(lx, y, sw, shh); ctx.fillStyle = '#111'; font(14, 400); ctx.fillText('under ' + fB(D.edges[0]), lx + sw + 8 * u, y + shh / 2 + 4.5 * u); y += shh + 16 * u;
       font(12, 400); ctx.fillStyle = '#444'; const notes = [D.q === 'depth' ? 'Ground shows where the water is shallower than the first band.' : 'Mapped where the water is at least ' + MIN_D * 1000 + ' mm deep.']; if (D.cint) notes.push('Ground contours at ' + D.cint + ' m.'); if (D.net) notes.push('Pits and pipes in black.'); if (D.bld && D.bld.length) notes.push('Buildings in grey.'); if (D.walls && D.walls.length) notes.push('Walls in red.');
@@ -1497,15 +1561,17 @@ function GriddyMaps() {
     D.panels.forEach((p, k) => {
       const col = k % best.c, row = Math.floor(k / best.c), cy = ay + row * (mh + capH + gap), mx = Math.round(offX + col * (mw + gapX)), my = Math.round(cy + capH);
       ctx.fillStyle = '#111'; ctx.textAlign = 'left'; font(D.single ? 19 : 15.5, 700); const tt = p.title; ctx.fillText(tt, mx, cy + (D.single ? 17 : 14) * u); const tw = ctx.measureText(tt).width;
-      font(D.single ? 14 : 12.5, 400); ctx.fillStyle = '#333'; const mxT = 'max ' + fB(p.max) + ' ' + Q.unit, mxW = ctx.measureText(mxT).width, y1 = cy + (D.single ? 17 : 14) * u, y2 = cy + (D.single ? 34 : 29) * u, lab = p.labels.join(' · ').toUpperCase(), one = tw + mxW + 14 * u <= mw;
+      font(D.single ? 14 : 12.5, 400); ctx.fillStyle = '#333'; const mxT = p.maxText != null ? p.maxText : 'max ' + fB(p.max) + ' ' + Q.unit, mxW = ctx.measureText(mxT).width, y1 = cy + (D.single ? 17 : 14) * u, y2 = cy + (D.single ? 34 : 29) * u, lab = p.labels.join(' · ').toUpperCase(), one = tw + mxW + 14 * u <= mw;
       ctx.textAlign = 'right'; ctx.fillText(mxT, mx + mw, one ? y1 : y2); ctx.textAlign = 'left';
       if (one && ctx.measureText(lab).width < mw - tw - mxW - 22 * u) ctx.fillText(lab, mx + tw + 10 * u, y1); else ctx.fillText(fit(lab, one ? mw : mw - mxW - 8 * u), mx, y2);
-      tc.putImageData(renderMap(sg, p.F, D.edges, cols, mw, mh, { shade: D.shade, cint: D.shade ? D.cint : 0, lw: lwp }), 0, 0); ctx.drawImage(tmp, mx, my);
+      tc.putImageData(renderMap(p.sg || sg, p.F, p.edges || D.edges, p.cols || cols, mw, mh, { shade: D.shade, cint: D.shade ? D.cint : 0, lw: lwp, mask: p.mask, div: p.div, none: p.none }), 0, 0); ctx.drawImage(tmp, mx, my);
       if ((D.bld && D.bld.length) || (D.walls && D.walls.length)) {   // what stands on the ground: buildings as grey blocks, walls as heavy lines
         const X = E => mx + (E - x0w) / wid * mw, Y = Nn => my + (1 - (Nn - y0w) / hei) * mh; ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
         if (D.bld && D.bld.length) { ctx.beginPath(); for (const bl of D.bld) for (const r of bl.rings || [bl.ring]) { r.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.closePath(); } ctx.fillStyle = '#cfccc6'; ctx.fill('evenodd'); ctx.strokeStyle = '#4a4a4a'; ctx.lineWidth = 0.9 * u; ctx.stroke(); }
         for (const w of D.walls || []) for (const pass of [0, 1]) { ctx.strokeStyle = pass ? '#8c2f14' : '#fff'; ctx.lineWidth = (pass ? 2.4 : 4.4) * u * (D.single ? 1.3 : 1); ctx.beginPath(); w.pts.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.stroke(); }
         ctx.restore(); }
+      if (D.pads && D.pads.length) { const X = E => mx + (E - x0w) / wid * mw, Y = Nn => my + (1 - (Nn - y0w) / hei) * mh; ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.lineJoin = 'round';   // the earthworks: a dashed outline
+        for (const pass of [0, 1]) { ctx.strokeStyle = pass ? '#000' : '#fff'; ctx.lineWidth = (pass ? 1.5 : 3.6) * u * (D.single ? 1.3 : 1); ctx.setLineDash(pass ? [7 * u, 4 * u] : []); for (const P of D.pads) { ctx.beginPath(); P.forEach((q, i) => { if (i) ctx.lineTo(X(q[0]), Y(q[1])); else ctx.moveTo(X(q[0]), Y(q[1])); }); ctx.closePath(); ctx.stroke(); } } ctx.setLineDash([]); ctx.restore(); }
       if (D.net) { const X = E => mx + (E - x0w) / wid * mw, Y = Nn => my + (1 - (Nn - y0w) / hei) * mh; ctx.save(); ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip(); ctx.lineCap = 'round';
         for (const pass of [0, 1]) { ctx.strokeStyle = pass ? '#000' : '#fff'; ctx.lineWidth = (pass ? 1.3 : 3.2) * u * (D.single ? 1.3 : 1); ctx.beginPath(); for (const q of D.net.pipes) { const a = D.net.pits[q.us], b = D.net.pits[q.ds]; ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(b.x), Y(b.y)); } ctx.stroke(); }
         const s = (D.single ? 4 : 2.8) * u; for (const pt of D.net.pits) { if (pt.type === 'ND') continue; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.1 * u; ctx.fillRect(X(pt.x) - s, Y(pt.y) - s, 2 * s, 2 * s); ctx.strokeRect(X(pt.x) - s, Y(pt.y) - s, 2 * s, 2 * s); }
@@ -1529,7 +1595,31 @@ function GriddyMaps() {
       y += 52 * u; ctx.lineWidth = 1 * u; ctx.strokeStyle = '#000'; for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#000'; ctx.fillRect(lx + bw / 4 * i, y, bw / 4, 5 * u); } ctx.strokeRect(lx, y, bw, 5 * u); font(11.5, 400); ctx.fillStyle = '#111'; ctx.fillText('0', lx - 2 * u, y + 19 * u); ctx.textAlign = 'right'; ctx.fillText(len + ' m', lx + bw + 4 * u, y + 19 * u); ctx.textAlign = 'left'; }
     return rects;
   }
-  return { PAL, QTY, MIN_D, bandCols, field, renderMap, critical, drawSheet, fT, fB };
+  /* a page of words and numbers for a report: T { heading, sub, sub2, foot, cols: [[{ title, rows: [[label, value]] }, …], …], notes: [text, …] } */
+  function drawSummary(ctx, PW, PH, T) {
+    const u = T.u || PW / 1400, FONT = '"Arial Narrow","Liberation Sans Narrow",Arial,Helvetica,sans-serif', font = (px, w) => { ctx.font = (w || 400) + ' ' + (px * u).toFixed(2) + 'px ' + FONT; }, M = 22 * u;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PW, PH); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#111'; font(23, 700); ctx.fillText(T.heading, M, M + 20 * u); font(13.5, 400); ctx.fillStyle = '#333'; ctx.fillText(T.sub || '', M, M + 40 * u); if (T.sub2) { ctx.textAlign = 'right'; ctx.fillText(T.sub2, PW - M, M + 20 * u); ctx.textAlign = 'left'; }
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5 * u; ctx.beginPath(); ctx.moveTo(M, M + 52 * u); ctx.lineTo(PW - M, M + 52 * u); ctx.stroke(); font(10.5, 400); ctx.fillStyle = '#555'; ctx.fillText(T.foot || '', M, PH - M + 4 * u);
+    const nc = T.cols.length, gap = 40 * u, cw = (PW - 2 * M - gap * (nc - 1)) / nc, wrap = (t, w) => { const out = []; let line = ''; for (const wd of String(t).split(' ')) { if (line && ctx.measureText(line + ' ' + wd).width > w) { out.push(line); line = wd; } else line = line ? line + ' ' + wd : wd; } out.push(line); return out; }; let yMax = 0;
+    T.cols.forEach((blocks, c) => { const x = M + c * (cw + gap); let y = M + 86 * u;
+      for (const B of blocks) { ctx.fillStyle = '#a4532c'; font(14.5, 700); ctx.fillText(B.title.toUpperCase(), x, y); ctx.strokeStyle = '#999'; ctx.lineWidth = 0.8 * u; ctx.beginPath(); ctx.moveTo(x, y + 6 * u); ctx.lineTo(x + cw, y + 6 * u); ctx.stroke(); y += 26 * u;
+        for (const r of B.rows) { font(14, 400); ctx.fillStyle = '#444'; ctx.fillText(r[0], x, y); font(14, 700); ctx.fillStyle = '#111'; const L = wrap(r[1], cw * 0.56); L.forEach((l, i) => ctx.fillText(l, x + cw * 0.44, y + i * 18 * u)); y += (18 * L.length + 5) * u; } y += 20 * u; } if (y > yMax) yMax = y; });
+    let y = Math.max(yMax + 4 * u, PH * 0.6); if (T.notes && T.notes.length) { ctx.fillStyle = '#a4532c'; font(14.5, 700); ctx.fillText('HOW TO READ THIS', M, y); y += 24 * u; font(13.5, 400); ctx.fillStyle = '#222'; for (const t of T.notes) { ctx.fillRect(M + 2 * u, y - 6.5 * u, 4 * u, 4 * u); for (const l of wrap(t, PW - 2 * M - 16 * u)) { ctx.fillText(l, M + 14 * u, y); y += 18 * u; } y += 7 * u; } }
+  }
+  // pages of pictures as one PDF: pages [{ data (the bytes of a JPEG), w, h }], each filling a page of wPt × hPt points
+  function pdfOfJpegs(pages, wPt, hPt, title) {
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0; const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; }, obj = (i, body) => { offs[i] = len; put(i + ' 0 obj\n'); body(); put('\nendobj\n'); }, n = pages.length, info = 3 + n * 3;
+    put('%PDF-1.4\n%Griddy\n'); obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>')); obj(2, () => put('<< /Type /Pages /Count ' + n + ' /Kids [' + pages.map((p, k) => (3 + k * 3) + ' 0 R').join(' ') + '] >>'));
+    pages.forEach((p, k) => { const a = 3 + k * 3, c = 'q ' + wPt + ' 0 0 ' + hPt + ' 0 0 cm /Im0 Do Q';
+      obj(a, () => put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + wPt + ' ' + hPt + '] /Resources << /XObject << /Im0 ' + (a + 1) + ' 0 R >> >> /Contents ' + (a + 2) + ' 0 R >>'));
+      obj(a + 1, () => { put('<< /Type /XObject /Subtype /Image /Width ' + p.w + ' /Height ' + p.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + p.data.length + ' >>\nstream\n'); put(p.data); put('\nendstream'); });
+      obj(a + 2, () => put('<< /Length ' + c.length + ' >>\nstream\n' + c + '\nendstream')); });
+    obj(info, () => put('<< /Title (' + String(title || 'Griddy').replace(/[^\x20-\x7e]/g, '-').replace(/[()\\]/g, '') + ') /Producer (Griddy) >>'));
+    const xref = len; put('xref\n0 ' + (info + 1) + '\n0000000000 65535 f \n'); for (let i = 1; i <= info; i++) put(String(offs[i]).padStart(10, '0') + ' 00000 n \n'); put('trailer\n<< /Size ' + (info + 1) + ' /Root 1 0 R /Info ' + info + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  return { CMP, DIV, drawSummary, pdfOfJpegs, PAL, QTY, MIN_D, bandCols, field, renderMap, critical, drawSheet, fT, fB };
 }
 
 /* Griddy site search: find a Queensland address the way Groundwork does (the State's address points and land parcels), then fetch what is needed to model it:
@@ -2008,7 +2098,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 12;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 13;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2029,6 +2119,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     src: null, srcName: '', surfaces: [], sg: null, cell: 'auto', exAuto: true, ex: 1, epsg: null, zone: 56, datum: '20',
     net: null, netName: '', netPrep: null, netUse: true, netInfo: null, netBusy: false, netMsg: '',
     bld: null, bldOn: true, bldH: 3, bldBusy: false, bldMsg: '', walls: [],
+    pads: [], padsOn: true, padBat: 2, padSeq: 1, dsurf: null,
     ifd: Core.BRIS_IFD, ifdName: '', arr: [], arrName: '', hub: null, hubSel: '', hubErr: null, loc: null, siteFrom: 'dem',
     events: [], cur: 0,
     site: null,
@@ -2040,7 +2131,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   const RUN = { ev: null, state: 'idle', queue: [], eng: null };
   const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
   const cur = () => S.events[S.cur] || null;
-  const HM = { on: false, q: 'depth', pal: 'spectrum', bands: { depth: Maps.QTY.depth.bands.slice(), vel: Maps.QTY.vel.bands.slice(), dv: Maps.QTY.dv.bands.slice() }, off: new Set(), custom: [], single: -1, shade: true, net: true, dirty: true, rects: [], data: null, np: 0 };   // the heat map sheet
+  const HM = { on: false, q: 'depth', pal: 'spectrum', bands: { depth: Maps.QTY.depth.bands.slice(), vel: Maps.QTY.vel.bands.slice(), dv: Maps.QTY.dv.bands.slice() }, off: new Set(), custom: [], single: -1, shade: true, net: true, dirty: true, rects: [], data: null, np: 0, cmp: false, cq: 'level' };   // the heat map sheet
   let evSeq = 0;
 
   /* ================================================================ storm events */
@@ -2073,20 +2164,24 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   function shimEngine(onmsg) { const E = { shim: true }, scope = { postMessage: m => setTimeout(() => { if (!E.dead) onmsg(m, E); }, 0), onmessage: null }; Core.workerMain(scope); E.post = m => setTimeout(() => scope.onmessage({ data: m }), 0); E.kill = () => { E.dead = true; scope.onmessage({ data: { type: 'stop' } }); }; return E; }
   const niceStep = v => niceUp(v, [5, 10, 15, 20, 30, 60, 90, 120, 180, 300, 600, 900, 1800, 3600]);
-  function startRun(e, fast) {
+  function startRun(e, fast, pre) {   // pre: the 'before' run of a before and after, on the existing ground without the earthworks
     if (!S.sg) return setStatus('Search for a site or import a surface first (or try the demonstration catchment).', 'warn'); if (!e || !e.storm) return;
     stopRun(true); const sg = S.sg, N = sg.W * sg.H, M = S.model, tEnd = (e.storm.durMin + M.runOn) * 60, maxF = clamp(Math.floor(72e6 / (6 * N)), 30, 240), outDt = niceStep(tEnd / maxF);
     let used = 0; for (const x of S.events) if (x !== e && x.res) used += x.res.frames.length * 6 * N; for (const x of S.events) { if (used < 330e6) break; if (x !== e && x.res && x.res.frames.length > 1) { used -= (x.res.frames.length - 1) * 6 * N; x.res.frames = x.res.frames.slice(-1); x.res.trimmed = true; } }
-    e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now() };
-    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: sg.zs || sg.zb, wx: sg.wx, wy: sg.wy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: S.netUse ? S.netPrep : null, blockage: M.blockage, ku: M.ku };
+    e.res = { status: 'running', frames: [], live: null, tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now(), pre: !!pre };
+    const sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
+    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: M.ilP, clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, blockage: M.blockage, ku: M.ku };
     RUN.ev = e; RUN.state = 'running'; RUN.eng = spawnEngine(onEngine); RUN.last = { type: 'init', cfg, outDt, budget: RUN.eng.shim ? 20 : 28, gap: RUN.eng.shim ? 1 : 0, rate: fast ? 0 : tEnd / S.playSecs };
     RUN.eng.post(RUN.last); RUN.eng.post({ type: 'run' });
-    if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus('Simulating ' + e.name + ', ' + e.sub + ' on ' + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…'); uiAll();
+    if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus((pre ? 'Before: simulating ' : RUN.impact ? 'After: simulating ' : 'Simulating ') + e.name + ', ' + e.sub + (pre ? ' on the existing ground, ' : RUN.impact ? ' with the earthworks, ' : ' on ') + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…'); uiAll();
   }
   function onEngine(m, E) {
     if (E !== RUN.eng) return; const e = RUN.ev; if (!e || !e.res) return; const r = e.res;
     if (m.type === 'frame') { const f = { t: m.t, h: m.h, u: m.u, v: m.v, stats: m.stats, net: m.net }; r.live = f; r.t = m.t; r.stats = m.stats; if (m.k >= 0) r.frames.push(f); if (m.maxH) { r.maxH = m.maxH; r.maxV = m.maxV; r.maxDV = m.maxDV; r.maxHz = m.maxHz; r.peaks = m.peaks; r.rng = null; } if (HM.on && e === cur() && m.k >= 0 && m.k % 12 === 0) HM.dirty = true; if (e === cur() && (DISP.live || O.max)) DISP.dirty = true; uiRun(); if (S.pane === 'results' && e === cur() && m.k >= 0 && performance.now() - lastRes > 1200 && $('wsPanelBd').scrollTop < 40) { lastRes = performance.now(); uiPane(); } }
     else if (m.type === 'done') { r.status = 'done'; r.live = null; r.wall = (performance.now() - r.wall) / 1000; RUN.eng.kill(); RUN.eng = null; RUN.ev = null; RUN.state = 'idle';
+      if (r.pre) { e.base = { maxH: r.maxH, maxV: r.maxV, maxDV: r.maxDV, maxHz: r.maxHz, stats: r.stats, bed: RUN.bed, wall: r.wall }; e.res = null; RUN.impact = true; startRun(e, true, false); uiAll(); return; }   // the 'before' is kept, and the 'after' starts
+      if (RUN.impact) { RUN.impact = false; const I = impactStats(e); if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; } HM.cmp = true; HM.single = -1; HM.dirty = true;
+        setStatus('Before and after are both done. ' + (I ? (I.maxUp >= 0.01 ? 'Off the earthworks the water level rises by up to ' + fN(I.maxUp, 2) + ' m (' + haNum(I.a10) + ' rises 10 mm or more)' : 'Off the earthworks the water level rises nowhere by 10 mm') + (I.maxDown <= -0.01 ? ' and falls by up to ' + fN(-I.maxDown, 2) + ' m' : '') + '. ' : '') + 'See the before and after maps, or save the report, under Earthworks.'); uiAll(); return; }
       const s = r.stats; setStatus(e.name + ', ' + e.sub + ': done in ' + fN(r.wall, 1) + ' s (' + fN(s.steps, 0) + ' steps). Peak depth ' + fN(peakOf(r.maxH), 2) + ' m; volume balance within ' + fN(Math.abs(s.err) / Math.max(1, s.rain) * 100, 3) + '%.');
       if (e === cur()) { DISP.live = false; DISP.pos = r.frames.length - 1; DISP.dirty = true; }
       const nx = RUN.queue.shift(); if (nx) startRun(nx, true); uiAll(); }
@@ -2097,7 +2192,8 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function stopRun(drop) { if (RUN.eng) { RUN.eng.kill(); RUN.eng = null; } if (RUN.ev && RUN.ev.res && RUN.ev.res.status !== 'done' && drop) RUN.ev.res = null; RUN.ev = null; RUN.state = 'idle'; }
   function pauseRun() { if (RUN.state === 'running' && RUN.eng) { RUN.eng.post({ type: 'pause' }); RUN.state = 'paused'; RUN.ev.res.status = 'paused'; uiAll(); } }
   function resumeRun() { if (RUN.state === 'paused' && RUN.eng) { RUN.eng.post({ type: 'run' }); RUN.state = 'running'; RUN.ev.res.status = 'running'; if (RUN.ev === cur()) DISP.live = true; uiAll(); } }
-  function clearResults(why) { RUN.queue = []; stopRun(true); let had = false; for (const e of S.events) { if (e.res) had = true; e.res = null; } DISP.live = true; DISP.pos = 0; DISP.playing = false; DISP.dirty = true; if (had && why) setStatus(why + ': the results were cleared. Run the storm again.', 'warn'); }
+  // (keepBase: only the earthworks changed, so a 'before' that was run still stands)
+  function clearResults(why, keepBase) { RUN.queue = []; RUN.impact = false; stopRun(true); let had = false; for (const e of S.events) { if (e.res) had = true; e.res = null; if (!keepBase) e.base = null; } DISP.live = true; DISP.pos = 0; DISP.playing = false; DISP.dirty = true; if (had && why) setStatus(why + ': the results were cleared. Run the storm again.', 'warn'); }
   function runClick() { const e = cur(); if (!e) return; if (RUN.ev === e && RUN.state === 'running') return pauseRun(); if (RUN.ev === e && RUN.state === 'paused') return resumeRun(); RUN.queue = []; startRun(e, false); }
   function runAll() { if (!S.sg) return setStatus('Import a surface first.', 'warn'); const todo = S.events.filter(e => !(e.res && e.res.status === 'done') && e !== RUN.ev); if (!todo.length) return setStatus('Every storm event already has results.'); if (RUN.ev) RUN.queue = todo; else { RUN.queue = todo.slice(1); S.cur = S.events.indexOf(todo[0]); startRun(todo[0], true); } uiAll(); }
 
@@ -2127,7 +2223,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function setSurface(g, name, keepNet) {
     if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && (S.netInfo || !netFits(S.net, g))) { S.net = null; S.netName = ''; S.netInfo = null; }
-    if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
+    if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
   const netFits = (net, g) => net.pits.some(p => p.x >= g.x0 - g.cx && p.x <= g.x0 + g.W * g.cx && p.y >= g.y0 - g.cy && p.y <= g.y0 + g.H * g.cy);
@@ -2156,9 +2252,15 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // the grid as the solver sees it: every cell under a building lifted by the building height (not where a pit sits), and the faces the walls cross shut.
   // The ground itself (sg.zb) is left alone, so levels, pits and the look of the ground do not change.
   function dressGrid() {
-    const sg = S.sg; if (!sg) return; sg.zs = null; sg.bld = null; sg.nBld = 0; sg.nBldCells = 0;
-    if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const skip = new Set(); if (S.net) for (const p of S.net.pits) { const k = cellOf(p.x, p.y); if (k >= 0) skip.add(k); }
-      const r = Core.raiseBuildings(sg, S.bld.list, S.bldH, skip); if (r.n) { sg.zs = r.zs; sg.bld = r.mask; sg.nBld = r.nb; sg.nBldCells = r.n; } }
+    const sg = S.sg; if (!sg) return; sg.zs = null; sg.bld = null; sg.nBld = 0; sg.nBldCells = 0; if (!sg.z0) sg.z0 = new Float32Array(sg.zb);   // z0: the existing ground, kept as it came
+    // the earthworks first: a design surface and the pads become the ground itself (sg.zb), so levels, pits, contours and the look of the model all follow
+    let ew = null; if (S.padsOn && (S.dsurf || S.pads.length)) { let z = sg.z0, mask = null, cut = 0, fill = 0, per = [];
+      if (S.dsurf) { const r = Core.applySurface(sg, z, S.dsurf.g); z = r.z; mask = r.mask; cut += r.cut; fill += r.fill; S.dsurf.n = r.n; S.dsurf.cut = r.cut; S.dsurf.fill = r.fill; }
+      if (S.pads.length) { const r = Core.applyPads(sg, z, S.pads); z = r.z; cut += r.cut; fill += r.fill; per = r.per; if (mask) for (let k = 0; k < mask.length; k++) { if (r.mask[k]) mask[k] = r.mask[k]; } else mask = r.mask; }
+      ew = { z, mask, cut, fill, per }; }
+    if (ew || sg.pad) { sg.zb.set(ew ? ew.z : sg.z0); sg.pad = ew ? ew.mask : null; sg.ew = ew ? { cut: ew.cut, fill: ew.fill, per: ew.per } : null; sg._shade = null; sg._pre = null; let lo = Infinity, hi = -Infinity; for (let k = 0; k < sg.zb.length; k++) if (sg.act[k]) { const v = sg.zb[k]; if (v < lo) lo = v; if (v > hi) hi = v; } sg.zmin = lo; sg.zmax = hi; View.setGrid(sg, S.ex, true); }
+    OV.pads = S.padsOn ? S.pads.map(p => { const P = [], step = Math.max(sg.dx, 1), n = p.pts.length; for (let i = 0; i < n; i++) { const a = p.pts[i], b = p.pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let j = 0; j < k; j++) P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k, j === 0 ? i + 1 : 0]); } return P; }) : [];
+    if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(sg, S.bld.list, S.bldH, pitCells()); if (r.n) { sg.zs = r.zs; sg.bld = r.mask; sg.nBld = r.nb; sg.nBldCells = r.n; } }
     const wf = Core.wallFaces(sg, S.walls); sg.wx = wf.wx; sg.wy = wf.wy; solids(); HM.dirty = true;
   }
   function solids() {   // the buildings and walls as blocks in the 3D view
@@ -2240,13 +2342,49 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const R = netRows(hit); tip.textContent = ''; tip.append(el('div', { class: 'ntH' }, [el('b', { text: R[0][0] }), el('span', { text: R[0][1] })]), el('table', null, R.slice(1).map(r => el('tr', null, r[0] ? [el('td', { text: r[0] }), el('td', { text: r[1] })] : [el('td', { colspan: 2, class: 'ntN', text: r[1] })])))); tip.hidden = false;
     const w = $('gl').getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight; let lx = x - w.left + 16, ly = y - w.top + 18; if (lx + tw > w.width - 6) lx = x - w.left - tw - 14; if (ly + th > w.height - 6) ly = y - w.top - th - 14; tip.style.left = clamp(lx, 4, Math.max(4, w.width - tw - 4)) + 'px'; tip.style.top = clamp(ly, 4, Math.max(4, w.height - th - 4)) + 'px'; return true;
   }
+  /* ---------- earthworks: pads drawn as in Sandpit (an outline, a level at each corner, a batter out to the ground) or brought in, and the storm run before and after them */
+  const pitCells = () => { const skip = new Set(); if (S.net) for (const p of S.net.pits) { const k = cellOf(p.x, p.y); if (k >= 0) skip.add(k); } return skip; };
+  // the bed of the 'before' run: the existing ground, with the buildings on it
+  function preBed() { const sg = S.sg, s0 = Object.assign({}, sg, { zb: sg.z0 }); if (S.bld && S.bldOn && S.bld.list.length && S.bldH > 0) { const r = Core.raiseBuildings(s0, S.bld.list, S.bldH, pitCells()); if (r.n) return r.zs; } return sg.z0; }
+  function earthChanged(why) { clearResults(why || 'The earthworks changed', true); dressGrid(); prepNetwork(); buildOverlay(); DISP.dirty = true; HM.dirty = true; uiAll(); }
+  function addPad(pts, o) { const sg = S.sg, P = pts.map(q => [+q[0], +q[1]]); let cx = 0, cy = 0; for (const q of P) { cx += q[0]; cy += q[1]; } cx /= P.length; cy /= P.length; const k = cellOf(cx, cy); let z0 = k >= 0 ? sg.z0[k] : NaN;
+    if (!(z0 === z0)) { const zs = P.map(q => cellOf(q[0], q[1])).filter(c => c >= 0).map(c => sg.z0[c]); z0 = zs.length ? zs.reduce((a, v) => a + v, 0) / zs.length : (sg.zmin + sg.zmax) / 2; }
+    const pad = { id: S.padSeq++, name: (o && o.name) || 'Pad ' + (S.pads.length + 1), pts: P, z: o && o.z ? o.z.slice() : P.map(() => Math.round(z0 * 100) / 100), bat: (o && o.bat) || S.padBat }; S.pads.push(pad); return pad; }
+  function padDrawn(pts) { const pad = addPad(pts); S.padsOn = true; S.pane = 'earth'; earthChanged('A pad was added'); const e = S.sg.ew && S.sg.ew.per[S.pads.length - 1]; setStatus(pad.name + ': ' + haNum(Core.polyArea(pad.pts)) + ', flat at ' + pad.z[0].toFixed(2) + ' m (the existing level in its middle), batters 1 in ' + pad.bat + (e ? '; ' + fN(e.cut, 0) + ' m³ of cut and ' + fN(e.fill, 0) + ' m³ of fill' : '') + '. Set its level under Earthworks.'); if (!phone.matches) document.body.classList.remove('wsNoPanel'); uiAll(); }
+  function setDesign(g, name) { const sg = S.sg; if (!sg) throw new Error('search for a site or import the existing surface first'); let n = 0; for (let j = 0; j < sg.H && n < 4; j += Math.max(1, Math.floor(sg.H / 60))) for (let i = 0; i < sg.W; i += Math.max(1, Math.floor(sg.W / 60))) { if (!sg.act[j * sg.W + i]) continue; const v = Core.gridAt(g, sg.x0 + i * sg.dx, sg.y0 + j * sg.dx); if (v === v) n++; }
+    if (!n) throw new Error('that design surface does not lie over the model: check that both use the same coordinates'); S.dsurf = { g, name }; S.padsOn = true; S.pane = 'earth'; earthChanged('A design surface was added'); setStatus(name + ' is laid over the ground as the design surface: ' + haNum(S.dsurf.n * sg.dx * sg.dx) + ', ' + fN(S.dsurf.cut, 0) + ' m³ of cut and ' + fN(S.dsurf.fill, 0) + ' m³ of fill.'); }
+  function setPadsFrom(p, name) {   // a Sandpit or Groundwork project: its earthworks pads, or failing them its design surface
+    if (!S.sg) throw new Error('search for a site or import the existing surface first'); const on = p.pads.filter(q => q.pts.some(c => cellOf(c[0], c[1]) >= 0));
+    if (on.length) { on.forEach((q, i) => addPad(q.pts, { z: q.z, bat: q.bat, name: q.name || 'Pad ' + (S.pads.length + 1) })); S.padsOn = true; S.pane = 'earth'; earthChanged('Pads were added'); const E = S.sg.ew; return setStatus(name + ': ' + on.length + ' earthworks pad' + (on.length > 1 ? 's' : '') + (p.pads.length > on.length ? ' (' + (p.pads.length - on.length) + ' more ' + (p.pads.length - on.length > 1 ? 'lie' : 'lies') + ' off the model)' : '') + ', ' + fN(E.cut, 0) + ' m³ of cut and ' + fN(E.fill, 0) + ' m³ of fill. Retaining walls and feature lines do not come with the pads: for those, export the design surface from Sandpit and import that.'); }
+    const d = p.surfaces.find(g => /^Design surface/.test(g.name)); if (d) return setDesign(d, name + ' – ' + d.name); throw new Error(p.pads.length ? 'the pads in that project lie off the model: check that both use the same coordinates' : 'no earthworks pads or design surface were found in that project');
+  }
+  function runImpact() { const e = cur(), sg = S.sg; if (!sg || !e) return; if (!sg.pad) return setStatus('Draw or import a pad first: with no earthworks there is no before and after.', 'warn'); RUN.queue = []; e.base = null; e.res = null; startRun(e, true, true); uiAll(); }
+  const impactReady = e => !!(e && e.base && e.res && e.res.status === 'done' && e.res.maxH && S.sg && S.sg.pad && e.base.maxH.length === S.sg.W * S.sg.H);
+  // the four things compared, each as the value before, the value after and the change, cell by cell (maxima over the storm)
+  function impactFields(e, q) {
+    const sg = S.sg, N = sg.W * sg.H, B = e.base, R = e.res, b0 = B.bed, b1 = sg.zs || sg.zb, pad = sg.pad, MD = Maps.MIN_D, pre = new Float32Array(N), post = new Float32Array(N), diff = new Float32Array(N), m0 = new Uint8Array(N), m1 = new Uint8Array(N); let lo = Infinity, hi = -Infinity, up = 0, dn = 0;
+    for (let k = 0; k < N; k++) { if (!sg.act[k]) continue; const h0 = B.maxH[k], h1 = R.maxH[k], w0 = h0 >= MD, w1 = h1 >= MD; let a, b, d;
+      if (q === 'level') { a = b0[k] + h0; b = b1[k] + h1; if (w0) { m0[k] = 1; if (a < lo) lo = a; if (a > hi) hi = a; } if (w1) { m1[k] = 1; if (b < lo) lo = b; if (b > hi) hi = b; } d = w0 || w1 ? b - a : 0; }
+      else if (q === 'depth') { a = h0; b = h1; d = w0 || w1 ? b - a : 0; }
+      else { const A0 = q === 'vel' ? B.maxV : B.maxDV, A1 = q === 'vel' ? R.maxV : R.maxDV; a = w0 && A0 ? A0[k] : 0; b = w1 && A1 ? A1[k] : 0; d = b - a; }
+      if (pad && pad[k] && !w1) d = 0;   // (on the earthworks themselves, where no water stands afterwards, there is nothing to compare)
+      pre[k] = a; post[k] = b; diff[k] = d; if (!(pad && pad[k])) { if (d > up) up = d; if (d < dn) dn = d; } }   // (the range of the change is quoted off the earthworks)
+    return { pre, post, diff, m0, m1, lo, hi, up, dn };
+  }
+  // what the earthworks do to the flood, in a few numbers: the change in water level off the earthworks, and the ground that gets wet or dry
+  function impactStats(e) {
+    if (!impactReady(e)) return null; const sg = S.sg, F = impactFields(e, 'level'), A = sg.dx * sg.dx, MD = Maps.MIN_D, pad = sg.pad; let maxUp = 0, maxDown = 0, at = -1, a10 = 0, a50 = 0, a100 = 0, d10 = 0, wetNew = 0, wetGone = 0, w0 = 0, w1 = 0;
+    for (let k = 0; k < F.diff.length; k++) { if (!sg.act[k]) continue; const b = e.base.maxH[k] >= MD, a = e.res.maxH[k] >= MD; if (b) w0 += A; if (a) w1 += A; if (pad[k]) continue; const d = F.diff[k]; if (d > maxUp) { maxUp = d; at = k; } if (d < maxDown) maxDown = d; if (d >= 0.01) a10 += A; if (d >= 0.05) a50 += A; if (d >= 0.1) a100 += A; if (d <= -0.01) d10 += A; if (a && !b) wetNew += A; if (b && !a) wetGone += A; }
+    return { maxUp, maxDown, at: at >= 0 ? [sg.x0 + (at % sg.W) * sg.dx, sg.y0 + Math.floor(at / sg.W) * sg.dx] : null, a10, a50, a100, d10, wetNew, wetGone, w0, w1, pk0: peakOf(e.base.maxH), pk1: peakOf(e.res.maxH) };
+  }
   /* ---------- walls: a line no water crosses, drawn on the model */
-  const WD = { on: false, pts: [], hover: null };
-  function wallUi() { const bar = $('wallBar'); bar.hidden = !WD.on; if (WD.on) { const n = WD.pts.length, L = n > 1 ? wallLen(WD) : 0; $('wallN').textContent = n ? 'Wall: ' + n + ' point' + (n > 1 ? 's, ' + fN(L, 1) + ' m' : '') : 'Wall: click along its line'; $('wallUndo').disabled = !n; $('wallDone').disabled = n < 2; } $('gl').classList.toggle('draw', WD.on); labelsDirty = true; }
-  function wallStart() { if (!S.sg) return; if (HM.on) hmSet(false); WD.on = true; WD.pts = []; WD.hover = null; if (phone.matches) document.body.classList.remove('drawer'); wallUi(); setStatus(phone.matches ? 'Tap along the line of the wall, then Finish.' : 'Click along the line of the wall. Double-click or Enter finishes it, Backspace takes the last point back, Esc cancels.'); }
+  const WD = { on: false, kind: 'wall', pts: [], hover: null };
+  function wallUi() { const bar = $('wallBar'); bar.hidden = !WD.on; if (WD.on) { const n = WD.pts.length, L = n > 1 ? wallLen(WD) : 0, pad = WD.kind === 'pad'; $('wallN').textContent = pad ? (n ? 'Pad: ' + n + ' corner' + (n > 1 ? 's' : '') + (n > 2 ? ', ' + haNum(Core.polyArea(WD.pts)) : '') : 'Pad: click each corner') : n ? 'Wall: ' + n + ' point' + (n > 1 ? 's, ' + fN(L, 1) + ' m' : '') : 'Wall: click along its line'; $('wallUndo').disabled = !n; $('wallDone').disabled = n < (pad ? 3 : 2); } $('gl').classList.toggle('draw', WD.on); labelsDirty = true; }
+  function padStart() { wallStart('pad'); }
+  function wallStart(kind) { if (!S.sg) return; if (HM.on) hmSet(false); WD.on = true; WD.kind = kind === 'pad' ? 'pad' : 'wall'; WD.pts = []; WD.hover = null; if (phone.matches) document.body.classList.remove('drawer'); wallUi(); setStatus(WD.kind === 'pad' ? (phone.matches ? 'Tap each corner of the pad, then Finish.' : 'Click each corner of the pad. Double-click or Enter finishes it, Backspace takes the last corner back, Esc cancels.') : phone.matches ? 'Tap along the line of the wall, then Finish.' : 'Click along the line of the wall. Double-click or Enter finishes it, Backspace takes the last point back, Esc cancels.'); }
   function wallClick(x, y) { const q = View.pickXY(x, y); if (!q) return; const m = View.sceneToMap(q[0], q[1]), l = WD.pts[WD.pts.length - 1]; if (l && Math.hypot(m[0] - l[0], m[1] - l[1]) < Math.max(0.3, S.sg.dx * 0.3)) return; WD.pts.push(m); wallUi(); }
-  function wallCancel(quiet) { if (!WD.on) return; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (!quiet) setStatus('No wall was added.'); }
-  function wallFinish() { if (!WD.on) return; if (WD.pts.length < 2) return wallCancel(); const w = { pts: WD.pts.slice() }; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); addWall(w); }
+  function wallCancel(quiet) { if (!WD.on) return; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (!quiet) setStatus(WD.kind === 'pad' ? 'No pad was added.' : 'No wall was added.'); }
+  function wallFinish() { if (!WD.on) return; const pad = WD.kind === 'pad'; if (WD.pts.length < (pad ? 3 : 2)) return wallCancel(); const w = { pts: WD.pts.slice() }; WD.on = false; WD.pts = []; WD.hover = null; wallUi(); if (pad) padDrawn(w.pts); else addWall(w); }
   function addWall(w) { S.walls.push(w); const n0 = S.sg.wx.length + S.sg.wy.length; clearResults('A wall was added'); dressGrid(); const n = S.sg.wx.length + S.sg.wy.length - n0; setStatus('Wall ' + S.walls.length + ': ' + fN(wallLen(w), 1) + ' m long. No water crosses it' + (n > 0 ? '' : ' (it is too short to come between two cells at this cell size)') + '.', n > 0 ? '' : 'warn'); uiAll(); }
   function removeWall(i) { if (i == null) S.walls = []; else S.walls.splice(i, 1); clearResults('A wall was removed'); dressGrid(); uiAll(); }
   function setIfd(ifd, name, fromHub) { if (ifd !== Core.BRIS_IFD) ifd = Object.assign({}, ifd, { builtIn: false }); if (!fromHub) { S.hub = null; S.hubSel = ''; } S.hubErr = null; S.ifd = ifd; S.ifdName = name; for (const e of S.events) if (e.kind === 'ifd') { refreshStorm(e); } clearResults('The rainfall changed'); setStatus(name + ': IFD table with ' + ifd.durs.length + ' durations and ' + ifd.aeps.length + ' AEPs' + (ifd.lat ? ' at ' + ifd.lat + ', ' + ifd.lon : '') + '. The storm events now use it.'); uiAll(); }
@@ -2294,6 +2432,10 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   async function handleFiles(list, hint) { for (const f of list) { busy('Reading ' + f.name + '…'); await tickUI(); try { await importFile(f, hint); } catch (e) { setStatus(f.name + ': ' + (e && e.message || e), 'err'); } } busy(''); }
   async function importFile(f, hint) {
     const name = f.name, ext = (name.split('.').pop() || '').toLowerCase();
+    if (hint === 'pad') {   // for the earthworks: a project's pads, or a design surface in any form a surface is read in
+      if (ext === 'tif' || ext === 'tiff') return setDesign(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name); const t = await f.text(), hd = t.slice(0, 6000);
+      if (hd.trim()[0] === '{') { let obj; try { obj = JSON.parse(t); } catch (e) { throw new Error('not a readable project file'); } return setPadsFrom(Core.parseProject(obj), name); }
+      if (ext === 'asc' || /^\s*ncols\s/i.test(hd)) return setDesign(Core.surfAsciiGrid(t), name); if (ext === 'dxf') return setDesign(Core.surfDxfFaces(t), name); if (ext === 'xml' || /<LandXML/i.test(hd)) return setDesign(Core.surfLandXml(t), name); return setDesign(Core.surfXYZ(t), name); }
     if (ext === 'tif' || ext === 'tiff') return setSurface(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name);
     if (/^(png|jpg|jpeg|pdf|dwg|nwd|zip|xlsx|docx)$/.test(ext)) throw new Error('that kind of file cannot be read here. Surfaces: GeoTIFF, .asc, .xyz, LandXML, DXF 3D faces. Networks: Sandpit or Groundwork project, LandXML. Rainfall: CSV.');
     const txt = await f.text(), head = txt.slice(0, 6000), h0 = head.trim();
@@ -2479,12 +2621,14 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     for (const l of site.lots) for (const r of l.rings) add(r, 'lot'); for (const r of site.subj.rings) add(r, 'subject'); if (site.poly && S.src.fromSite === 'area') add(site.poly, 'area');
   }
   function drawVec() {
-    const elv = $('vec'); if (!S.sg || HM.on || (!OV.lines.length && !WD.on)) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
+    const elv = $('vec'); if (!S.sg || HM.on || (!OV.lines.length && !WD.on && !(OV.pads && OV.pads.length))) { if (elv.firstChild) elv.textContent = ''; return; } const D = { lot: '', subject: '', area: '' };
     if (O.lots) for (const L of OV.lines) { let pen = false, d = ''; for (const q of L.pts) { if (q[2] == null) { pen = false; continue; } const r = View.projectRaw(q[0], q[1], View.wz(q[2] + 0.25)); if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; } D[L.kind] += d; }
     let h = ''; if (D.lot) h += '<path d="' + D.lot + '" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="2.6"/><path d="' + D.lot + '" fill="none" stroke="#fff" stroke-width="1"/>';
     if (D.subject) h += '<path d="' + D.subject + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4.4"/><path d="' + D.subject + '" fill="none" stroke="#ffd400" stroke-width="2.2"/>';
     if (D.area) h += '<path d="' + D.area + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="4"/><path d="' + D.area + '" fill="none" stroke="#f6ead2" stroke-width="1.8" stroke-dasharray="7 4"/>';
-    if (WD.on) { const P = WD.pts.concat(WD.hover && WD.pts.length ? [WD.hover] : []), R = P.map(m => { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]); return z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.3)); }); let d = '', pen = false;
+    for (const P of OV.pads || []) { let d = '', pen = false, nums = ''; for (const m of P) { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]), r = z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.15)); if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; if (m[2] && S.pane === 'earth') nums += '<circle cx="' + r[0].toFixed(1) + '" cy="' + r[1].toFixed(1) + '" r="8" fill="#111" stroke="#ffb066" stroke-width="1.5"/><text x="' + r[0].toFixed(1) + '" y="' + (r[1] + 3.6).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="700" font-family="Helvetica,Arial,sans-serif" fill="#fff">' + m[2] + '</text>'; }
+      if (d) h += '<path d="' + d + 'Z" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="4"/><path d="' + d + 'Z" fill="none" stroke="#ffb066" stroke-width="2" stroke-dasharray="9 5"/>' + nums; }
+    if (WD.on) { const P = WD.pts.concat(WD.hover && WD.pts.length ? [WD.hover] : []).concat(WD.kind === 'pad' && WD.pts.length > 1 ? [WD.pts[0]] : []), R = P.map(m => { const q = View.worldXY(m[0], m[1]), z = View.groundAt(q[0], q[1]); return z == null ? null : View.projectRaw(q[0], q[1], View.wz(z + 0.3)); }); let d = '', pen = false;
       for (const r of R) { if (!r) { pen = false; continue; } d += (pen ? 'L' : 'M') + r[0].toFixed(1) + ' ' + r[1].toFixed(1); pen = true; }
       if (d) h += '<path d="' + d + '" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="5.5" stroke-linejoin="round"/><path d="' + d + '" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-linejoin="round"/>';
       R.slice(0, WD.pts.length).forEach(r => { if (r) h += '<circle cx="' + r[0].toFixed(1) + '" cy="' + r[1].toFixed(1) + '" r="4.5" fill="#fff" stroke="#a4482b" stroke-width="2"/>'; }); }
@@ -2567,7 +2711,48 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   /* ================================================================ heat maps: banded plan maps at the critical times, on a sheet with the legend at the side */
   function hmSet(on) { if (on && !S.sg) return setStatus('Import a surface first (or try the demonstration catchment).', 'warn'); HM.on = !!on; $('mapSheet').hidden = !HM.on; document.body.classList.toggle('mapsOn', HM.on); $('mapTip').hidden = true; HM.dirty = true; View.V.dirty = true; if (HM.on) DISP.playing = false; uiTools(); uiRun(); }
+  // the before and after sheet of one quantity: the maximum before, the maximum after, and the change
+  function cmpData(q) {
+    const e = cur(), sg = S.sg, C = Maps.CMP[q], F = impactFields(e, q), f2 = v => (v >= 100 ? v.toFixed(1) : v.toFixed(2)), sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+    const D = { sg, q, Q: C, pal: HM.pal, edges: [], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, pads: S.pads.map(p => p.pts), single: false, cmp: F };
+    D.heading = C.title + ' (' + C.unit + ') BEFORE AND AFTER THE EARTHWORKS – MAXIMUM OVER THE STORM'; D.sub = 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : ''); D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
+    D.foot = STAMP + ' · rain on grid · a first look at how the site behaves, not a design model · ' + new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+    let edges; if (q === 'level') { const lo = isFinite(F.lo) ? F.lo : sg.zmin, hi = isFinite(F.hi) ? F.hi : sg.zmax, step = niceUp(Math.max(0.2, hi - lo) / 8, [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]), st = Math.floor(lo / step) * step; edges = []; for (let v = st; v < hi + 1e-9 && edges.length < 12; v += step) edges.push(+v.toFixed(2)); if (!edges.length) edges = [st]; } else edges = HM.bands[q];
+    const cols = Maps.bandCols(HM.pal, edges.length), sgPre = sg._pre || (sg._pre = Object.assign({}, sg, { zb: sg.z0, _shade: null })), css = c => 'rgb(' + c.join(',') + ')', mxOf = (A, M) => { let m = -Infinity; for (let k = 0; k < A.length; k++) if (sg.act[k] && (!M || M[k]) && A[k] > m) m = A[k]; return isFinite(m) ? m : 0; };
+    const lev = q === 'level', P = [{ title: 'BEFORE', labels: ['existing ground'], F: F.pre, sg: sgPre, mask: lev ? F.m0 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.pre, lev ? F.m0 : null)) + ' ' + C.unit },
+      { title: 'AFTER', labels: ['with the earthworks'], F: F.post, mask: lev ? F.m1 : null, edges, cols, maxText: 'max ' + f2(mxOf(F.post, lev ? F.m1 : null)) + ' ' + C.unit },
+      { title: 'CHANGE', labels: [lev ? 'afflux: after less before' : 'after less before'], F: F.diff, edges: C.d, cols: Maps.DIV, div: true, none: 4, maxText: sgn(F.dn) + ' to ' + sgn(F.up) + ' ' + C.unit + ' off the earthworks' }];
+    HM.np = P.length; if (HM.single >= P.length) HM.single = -1; D.panels = HM.single >= 0 ? [P[HM.single]] : P; D.single = HM.single >= 0; D.cint = HM.shade ? niceUp(O.cint * (D.single ? 1 : 2), [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]) : 0;
+    const R1 = [[css(cols[cols.length - 1]), 'over ' + f2(edges[edges.length - 1])]]; for (let i = edges.length - 2; i >= 0; i--) R1.push([css(cols[i]), f2(edges[i]) + ' – ' + f2(edges[i + 1])]); R1.push(['#e9e9e9', lev ? 'dry' : 'under ' + f2(edges[0])]);
+    const d = C.d, R2 = [[css(Maps.DIV[8]), 'over ' + sgn(d[7])]]; for (let i = 7; i >= 1; i--) R2.push([i === 4 ? '#e9e9e9' : css(Maps.DIV[i]), i === 4 ? 'within ' + Math.abs(d[4]).toFixed(2) + ': no change' : sgn(d[i - 1]) + ' to ' + sgn(d[i])]); R2.push([css(Maps.DIV[0]), 'under ' + sgn(d[0])]);
+    D.legends = [{ title: C.name.toUpperCase() + ' (' + C.unit + ')', rows: R1 }, { title: C.change + ' (' + C.unit + ')', rows: R2 }];
+    D.lnotes = ['Earthworks outlined with a dashed line.' + (D.bld ? ' Buildings in grey.' : '') + (D.net ? ' Pits and pipes in black.' : ''), lev ? 'Where the ground was dry before, the rise is measured from the ground.' : q === 'depth' ? 'On the earthworks the depth is over the new ground.' : 'Mapped where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more.'];
+    return D;
+  }
+  // the before and after report: a summary page, then a sheet for each of water level, depth, velocity and D × V, as one A3 PDF
+  async function impactReport() {
+    const e = cur(), sg = S.sg; if (!impactReady(e)) return setStatus('Run the before and after first: there is nothing to report yet.', 'warn'); const was = [HM.single, HM.np]; HM.single = -1; busy('Drawing the report: the summary…'); await tickUI();
+    try { const PW = 2480, PH = 1754, pages = [], cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; const ctx = cv.getContext('2d'), shot = () => new Promise((res, rej) => cv.toBlob(async b => { if (!b) return rej(new Error('the page could not be made into a picture')); pages.push({ data: new Uint8Array(await b.arrayBuffer()), w: PW, h: PH }); res(); }, 'image/jpeg', 0.9));
+      const I = impactStats(e), E = sg.ew || { cut: 0, fill: 0, per: [] }, M = S.model, D0 = cmpData('level'), b = e.base.stats, a = e.res.stats, vol = v => fN(v, 0) + ' m³';
+      const padRows = S.pads.map((p, i) => { const Z = Core.padLevels(p), lo = Math.min(...Z), hi = Math.max(...Z), pr = E.per[i] || { cut: 0, fill: 0 }; return [p.name, haNum(Core.polyArea(p.pts)) + ', ' + (hi - lo < 0.0005 ? 'level ' + lo.toFixed(2) + ' m' : 'levels ' + lo.toFixed(2) + ' to ' + hi.toFixed(2) + ' m') + ', batters 1 in ' + p.bat + ', ' + fN(pr.cut, 0) + ' m³ cut, ' + fN(pr.fill, 0) + ' m³ fill']; });
+      if (S.dsurf) padRows.unshift(['Design surface', S.dsurf.name + ': ' + haNum(S.dsurf.n * sg.dx * sg.dx) + ', ' + fN(S.dsurf.cut, 0) + ' m³ cut, ' + fN(S.dsurf.fill, 0) + ' m³ fill']); padRows.push(['All earthworks', fN(E.cut, 0) + ' m³ cut, ' + fN(E.fill, 0) + ' m³ fill (to the ground model, batters included)']);
+      Maps.drawSummary(ctx, PW, PH, { u: PW / 1400, heading: 'FLOOD IMPACT OF THE EARTHWORKS – BEFORE AND AFTER', sub: D0.sub, sub2: D0.sub2, foot: D0.foot, cols: [
+        [{ title: 'The site and the storm', rows: [['Site', S.srcName], ['Ground', S.site && S.src.fromSite ? groundName(S.site) : 'imported surface'], ['Model', fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m (' + haNum(sg.nAct * sg.dx * sg.dx) + ')'], ['Storm', e.name + ', ' + e.sub], ['Rain', fN(a.rainMm, 1) + ' mm; runoff ' + fN((a.rain - a.loss) / Math.max(1e-9, a.rain) * 100, 0) + '%'], ['Roughness and losses', 'n ' + M.n + '; ' + M.fi + '% impervious; pervious loss ' + M.ilP + ' mm then ' + M.clP + ' mm/h'], ['Buildings', sg.nBld ? fN(sg.nBld, 0) + ' as blocks ' + S.bldH + ' m high' : 'none'], ['Walls', S.walls.length ? String(S.walls.length) : 'none'], ['Pits and pipes', S.netPrep && S.netUse ? S.netName + ': ' + S.netPrep.pits.length + ' pits, ' + S.netPrep.pipes.length + ' pipes' : 'none in the run']] },
+          { title: 'The earthworks', rows: padRows }],
+        [{ title: 'Change in water level (afflux), off the earthworks', rows: [['Highest rise', I.maxUp >= 0.005 ? '+' + I.maxUp.toFixed(3) + ' m' + (I.at ? ' at E ' + I.at[0].toFixed(1) + ', N ' + I.at[1].toFixed(1) : '') : 'none'], ['Greatest fall', I.maxDown <= -0.005 ? I.maxDown.toFixed(3) + ' m' : 'none'], ['Rises 10 mm or more', haNum(I.a10)], ['Rises 50 mm or more', haNum(I.a50)], ['Rises 100 mm or more', haNum(I.a100)], ['Falls 10 mm or more', haNum(I.d10)], ['Ground newly wet', haNum(I.wetNew)], ['Ground no longer wet', haNum(I.wetGone)]] },
+          { title: 'Before and after', rows: [['Peak depth', I.pk0.toFixed(2) + ' m before, ' + I.pk1.toFixed(2) + ' m after'], ['Peak speed', peakOf(e.base.maxV).toFixed(2) + ' m/s before, ' + peakOf(e.res.maxV).toFixed(2) + ' m/s after'], ['Wet ground (' + Maps.MIN_D * 1000 + ' mm or more)', haNum(I.w0) + ' before, ' + haNum(I.w1) + ' after'], ['Left at the edges', vol(b.out) + ' before, ' + vol(a.out) + ' after'], ['On the surface at the end', vol(b.store) + ' before, ' + vol(a.store) + ' after'], S.netPrep && S.netUse ? ['Into pits', vol(b.cap) + ' before, ' + vol(a.cap) + ' after'] : null, ['Volume balance', fN(Math.abs(b.err), 2) + ' m³ before, ' + fN(Math.abs(a.err), 2) + ' m³ after']].filter(Boolean) }]],
+        notes: ['Each of the following pages shows one measure as its maximum over the storm: before (the existing ground), after (with the earthworks), and the change, after less before. Water level, depth, velocity and depth × velocity follow in turn.',
+          'The two runs differ only in the earthworks: the same storm, losses, roughness, buildings, walls and pits and pipes. A rise in water level is afflux; blue is a fall, yellow to red a rise, and grey is within 10 mm (no change).',
+          'Rises and falls are counted off the earthworks, on ground that has not changed, where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run. Where ground was dry before and is wet after, the rise is measured from the ground.',
+          'Griddy is a rain-on-grid model for a first look at how a site behaves. Water reaching the edge of the model leaves it and nothing runs on from outside, so afflux near the edge, and any impact up or downstream of the model, is not shown. Check anything that matters in TUFLOW or HEC-RAS.'] });
+      await shot();
+      for (const q of ['level', 'depth', 'vel', 'dv']) { busy('Drawing the report: ' + Maps.CMP[q].name.toLowerCase() + '…'); await tickUI(); const D = cmpData(q); D.u = PW / 1400; Maps.drawSheet(ctx, PW, PH, D); await shot(); }
+      download(Maps.pdfOfJpegs(pages, 1190.55, 841.89, 'Griddy before and after - ' + S.srcName), baseName() + '_' + evName(e) + '_before_and_after_' + TAG + '.pdf'); setStatus('The before and after report was saved: ' + pages.length + ' A3 pages (a summary, then water level, depth, velocity and D × V, each before, after and the change).');
+    } catch (err) { setStatus('The report could not be made: ' + (err && err.message || err), 'err'); }
+    HM.single = was[0]; HM.np = was[1]; HM.dirty = true; busy('');
+  }
   function hmData() {
+    if (HM.cmp && impactReady(cur())) return cmpData(HM.cq);
     const e = cur(), r = e && e.res, sg = S.sg, Q = Maps.QTY[HM.q], D = { sg, q: HM.q, pal: HM.pal, edges: HM.bands[HM.q], panels: [], shade: HM.shade, cint: 0, net: HM.net && S.netPrep ? S.netPrep : null, bld: S.bld && S.bldOn && sg.bld ? S.bld.list : null, walls: S.walls, single: false };
     D.heading = Q.title + ' (' + Q.unit + ') AT THE CRITICAL TIMES OF THE STORM'; D.sub = e ? 'Storm: ' + e.name + ', ' + e.sub + (e.kind === 'ifd' ? ' · ' + (/^arr/.test(e.pattern) ? 'ARR pattern ' + e.arrId : e.pattern === 'uniform' ? 'uniform' : 'nested burst') : '') : ''; D.sub2 = S.srcName + ' · ' + sg.dx + ' m cells';
     D.foot = STAMP + ' · rain on grid · a first look at how the site behaves, not a design model · ' + new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -2587,11 +2772,13 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   function hmSave() {
     if (!S.sg) return; const e = cur(), sg = S.sg, D = hmData(), port = D.single && sg.W / sg.H < 0.8, cv = document.createElement('canvas'); cv.width = port ? 2121 : 3000; cv.height = port ? 3000 : 2121; D.u = port ? 2121 / 1000 : 3000 / 1400; busy('Drawing the sheet…');
-    setTimeout(() => { try { Maps.drawSheet(cv.getContext('2d'), cv.width, cv.height, D); cv.toBlob(b => { busy(''); if (b) { download(b, baseName() + '_' + (e ? evName(e) : 'storm') + '_heat_map_' + HM.q + (D.single ? '_' + D.panels[0].title.replace(/[^0-9A-Za-z]+/g, '') : '') + '_' + TAG + '.png'); setStatus('Heat map sheet saved as a picture (A3 ' + (port ? 'portrait' : 'landscape') + ', ' + cv.width + ' × ' + cv.height + ' px).'); } }, 'image/png'); } catch (err) { busy(''); setStatus('The sheet could not be drawn: ' + (err && err.message || err), 'err'); } }, 40);
+    setTimeout(() => { try { Maps.drawSheet(cv.getContext('2d'), cv.width, cv.height, D); cv.toBlob(b => { busy(''); if (b) { download(b, baseName() + '_' + (e ? evName(e) : 'storm') + '_' + (D.cmp ? 'before_and_after_' + D.q : 'heat_map_' + HM.q) + (D.single ? '_' + D.panels[0].title.replace(/[^0-9A-Za-z]+/g, '') : '') + '_' + TAG + '.png'); setStatus('Heat map sheet saved as a picture (A3 ' + (port ? 'portrait' : 'landscape') + ', ' + cv.width + ' × ' + cv.height + ' px).'); } }, 'image/png'); } catch (err) { busy(''); setStatus('The sheet could not be drawn: ' + (err && err.message || err), 'err'); } }, 40);
   }
   function hmHover(ev) {
     const cv = $('mapCv'), tip = $('mapTip'), b = cv.getBoundingClientRect(), k = cv.width / Math.max(1, b.width), x = (ev.clientX - b.left) * k, y = (ev.clientY - b.top) * k, R = HM.rects.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h), D = HM.data; if (!R || !D) { tip.hidden = true; return null; }
     const sg = S.sg, i = clamp(Math.floor((x - R.x) / R.w * sg.W), 0, sg.W - 1), j = clamp(Math.floor((1 - (y - R.y) / R.h) * sg.H), 0, sg.H - 1), c = j * sg.W + i, p = D.panels[R.k], s = p.src; if (!sg.act[c]) { tip.hidden = true; return R; }
+    if (D.cmp) { const F = D.cmp, lev = D.q === 'level', u = ' ' + D.Q.unit, f = (v, ok) => ok ? v.toFixed(lev ? 2 : 3) + u : 'dry', dv = F.diff[c]; tip.textContent = ''; tip.append(el('b', { text: D.Q.name }), '   E ' + (sg.x0 + i * sg.dx).toFixed(0) + '  N ' + (sg.y0 + j * sg.dx).toFixed(0) + (sg.pad && sg.pad[c] ? '   on the earthworks' : ''), el('br'), 'before ' + f(F.pre[c], !lev || F.m0[c]) + '  ·  after ' + f(F.post[c], !lev || F.m1[c]), el('br'), el('b', { text: 'change ' + (dv > 0 ? '+' : '') + dv.toFixed(3) + u })); tip.hidden = false;
+      const wr = $('mapWrap').getBoundingClientRect(); tip.style.left = clamp(ev.clientX - wr.left + 14, 4, wr.width - tip.offsetWidth - 4) + 'px'; tip.style.top = clamp(ev.clientY - wr.top + 16, 4, wr.height - tip.offsetHeight - 4) + 'px'; return R; }
     let d, v, dv; if (s.max) { d = s.maxH[c]; v = s.maxV[c]; dv = s.maxDV ? s.maxDV[c] : 0; } else { d = s.h[c] / 1000; v = Math.hypot(s.u[c], s.v[c]) / 1000; dv = d * v; }
     tip.textContent = ''; tip.append(el('b', { text: p.title + (s.max ? ' over the storm' : '') }), '   ground ' + sg.zb[c].toFixed(2) + ' m', el('br'), 'depth ' + d.toFixed(3) + ' m  ·  ' + v.toFixed(2) + ' m/s  ·  D × V ' + dv.toFixed(3) + ' m²/s');
     if (D.net) { const np = D.net, mpp = sg.W * sg.dx / R.w, E = sg.x0 - sg.dx / 2 + (x - R.x) * mpp, Nn = sg.y0 - sg.dx / 2 + (1 - (y - R.y) / R.h) * sg.H * sg.dx; let hit = null, bd = 7 * k * mpp;   // a pit within 7 px of the pointer, or a pipe within 4
@@ -2605,8 +2792,8 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function parseBands(txt) { const v = [...new Set(String(txt).split(/[\s,;]+/).map(Number).filter(x => isFinite(x) && x > 0))].sort((a, b) => a - b); return v.length >= 2 && v.length <= 12 ? v : null; }
 
   /* ================================================================ interface: rail and panes */
-  const IC = { surface: '<path d="M2.5 17 9 8.5l4 5 3-3.5 5.5 7z"/><path d="M2.5 20.5h19"/>', network: '<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="15" y="14" width="6" height="6" rx="1"/><path d="M6 10v4a3 3 0 003 3h6"/>', rain: '<path d="M7 15a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 15"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>', model: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>', results: '<path d="M4 20V4M4 20h16"/><path d="M7.5 16l4-5 3 2.5 4.5-7"/>', maps: '<rect x="3" y="4" width="13" height="16" rx="1"/><path d="M3 10c3-2 5 2 8 0s3-1 5-1M3 15c3-2 5 2 8 0s3-1 5-1"/><path d="M19 5h2M19 9h2M19 13h2M19 17h2"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>', view: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>' };
-  const PANES = [['surface', 'Surface'], ['network', 'Network'], ['rain', 'Rainfall'], ['model', 'Model'], ['results', 'Results'], ['maps', 'Heat maps'], null, ['about', 'About']];
+  const IC = { earth: '<path d="M2.500 17.500h4.500l3-6h5l3 6h3.500"/><path d="M2.500 20.500h19"/><path d="M12.500 3.500v4M10.500 5.500l2 2 2-2"/>', surface: '<path d="M2.5 17 9 8.5l4 5 3-3.5 5.5 7z"/><path d="M2.5 20.5h19"/>', network: '<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="15" y="14" width="6" height="6" rx="1"/><path d="M6 10v4a3 3 0 003 3h6"/>', rain: '<path d="M7 15a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 15"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>', model: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>', results: '<path d="M4 20V4M4 20h16"/><path d="M7.5 16l4-5 3 2.5 4.5-7"/>', maps: '<rect x="3" y="4" width="13" height="16" rx="1"/><path d="M3 10c3-2 5 2 8 0s3-1 5-1M3 15c3-2 5 2 8 0s3-1 5-1"/><path d="M19 5h2M19 9h2M19 13h2M19 17h2"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>', view: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>' };
+  const PANES = [['surface', 'Surface'], ['earth', 'Earthworks'], ['network', 'Network'], ['rain', 'Rainfall'], ['model', 'Model'], ['results', 'Results'], ['maps', 'Heat maps'], null, ['about', 'About']];
   function buildRail() { const rail = $('wsRail'), tabs = $('wsTabs'); rail.textContent = ''; tabs.textContent = '';
     for (const p of PANES) { if (!p) { rail.append(el('span', { class: 'wsRsp' }), el('span', { class: 'wsRsep' })); continue; } rail.append(el('button', { type: 'button', class: 'ib', 'data-p': p[0], title: p[1], html: svg(IC[p[0]]) + '<span class="rl">' + p[1] + '</span>', onclick: () => openPane(p[0]) })); tabs.append(el('button', { type: 'button', 'data-p': p[0], text: p[1], onclick: () => openPane(p[0]) })); }
     tabs.append(el('button', { type: 'button', 'data-p': 'view', text: 'View', onclick: () => openPane('view') })); }
@@ -2653,6 +2840,31 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         b.append(el('p', { class: 'hint', text: 'Aerial lays the Queensland Government aerial photo on the surface. It needs an internet connection and a surface in MGA coordinates.' }));
       } else b.append(el('p', { class: 'hint', text: 'A surface is the only thing Griddy needs. Everything else has a starting value you can change.' }));
       b.append(sub('Demonstration'), big('<path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/>', 'Load the demonstration catchment', 'A hillside, a road embankment with a culvert, three inlet pits and a basin', loadDemo));
+    },
+    earth(b) {
+      const sg = S.sg, e = cur(); b.append(sub('Earthworks'));
+      if (!sg) { b.append(el('p', { class: 'hint', text: 'Search for a site or import a surface first. Then draw a pad on it, or bring one in, and see what it does to the flood.' })); return; }
+      b.append(big('<path d="M4 17l4-9h8l4 9z"/><path d="M8 8l1.500-3h5L16 8"/>', 'Draw a pad', 'Click each corner on the model, then double-click. As in Sandpit it starts flat at the existing level in its middle, with batters out to the ground: set its level, the level of any corner and the batter slope below', padStart),
+        big(IMP, 'Import pads or a design surface', 'A Sandpit or Groundwork project (its earthworks pads), or a design surface as LandXML, DXF 3D faces, GeoTIFF, .asc or XYZ', () => pickFiles('pad')));
+      const has = S.pads.length || S.dsurf, E = sg.ew;
+      b.append(el('div', { class: 'grid', style: 'margin-top:4px' }, [field('Batter for new pads, 1 in', num(S.padBat, { min: 0.2, max: 50, step: 0.5 }, v => { S.padBat = v; })), has ? el('label', { class: 'chk', style: 'align-self:end;padding-bottom:8px' }, [el('input', { type: 'checkbox', checked: S.padsOn, onchange: ev => { S.padsOn = ev.target.checked; earthChanged('The earthworks were switched ' + (S.padsOn ? 'in' : 'out')); } }), 'Built']) : null]));
+      if (!has) { b.append(el('p', { class: 'hint', text: 'A pad is new ground: water runs over it and round it as it would once it is built. Run the storm before and after to see what it does to the flood, and save the maps of both and of the change as a report.' })); return; }
+      if (S.dsurf) b.append(sub('Design surface'), kv([['File', S.dsurf.name], ['Over the model', S.padsOn ? haNum((S.dsurf.n || 0) * sg.dx * sg.dx) : 'switched out'], S.padsOn ? ['Cut and fill', fN(S.dsurf.cut, 0) + ' m³ cut, ' + fN(S.dsurf.fill, 0) + ' m³ fill'] : null]), el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', text: 'Remove the design surface', onclick: () => { S.dsurf = null; earthChanged('The design surface was removed'); } })));
+      S.pads.forEach((p, i) => { const Z = Core.padLevels(p), mean = Z.reduce((a, v) => a + v, 0) / Z.length, flat = Math.max(...Z) - Math.min(...Z) < 0.0005, per = E && E.per[i], set = fn => { p.z = fn(Core.padLevels(p)).map(v => Math.round(v * 1000) / 1000); earthChanged(); };
+        b.append(sub(p.name + '  ·  ' + haNum(Core.polyArea(p.pts))), el('div', { class: 'grid' }, [field(flat ? 'Level (m)' : 'Mean level (m): moves the whole pad', num(+mean.toFixed(3), { step: 0.05 }, v => set(zz => flat ? zz.map(() => v) : zz.map(z => z + (v - mean))))), field('Batters, 1 in', num(p.bat, { min: 0.2, max: 50, step: 0.5 }, v => { p.bat = v; earthChanged(); }))]),
+          el('div', { class: 'padCn' }, Z.map((z, c) => el('label', null, [el('i', { text: String(c + 1) }), num(+z.toFixed(3), { step: 0.05, title: 'Level at corner ' + (c + 1) }, v => set(zz => { zz[c] = v; return zz; }))]))),
+          per && S.padsOn ? el('p', { class: 'hint', style: 'margin:6px 0 0', text: fN(per.cut, 0) + ' m³ of cut and ' + fN(per.fill, 0) + ' m³ of fill, batters included (to the ground model, bank volumes).' }) : null,
+          el('div', { class: 'btns' }, [flat ? null : el('button', { type: 'button', class: 'btn small', text: 'One level for all of it', onclick: () => set(zz => zz.map(() => mean)) }), el('button', { type: 'button', class: 'btn small', text: 'Remove', onclick: () => { S.pads.splice(i, 1); earthChanged('A pad was removed'); } })])); });
+      if (E && S.padsOn && (S.pads.length > 1 || (S.pads.length && S.dsurf))) b.append(kv([['All the earthworks', fN(E.cut, 0) + ' m³ cut, ' + fN(E.fill, 0) + ' m³ fill, net ' + fN(Math.abs(E.fill - E.cut), 0) + ' m³ ' + (E.fill >= E.cut ? 'fill' : 'cut')]]));
+      b.append(el('p', { class: 'hint', text: 'The numbers on the model are the corners. Type a level at a corner to tilt the pad; the surface between corners is flat in triangles, as in Sandpit. Retaining walls and feature lines are not drawn here: bring those in as a design surface.' }));
+      // before and after
+      const ok = impactReady(e), I = ok ? impactStats(e) : null, busyNow = RUN.ev === e && (e.res && e.res.pre || RUN.impact);
+      b.append(sub('Before and after'), el('p', { class: 'stIntro', text: 'Runs the selected storm twice: on the existing ground, then with the earthworks. Everything else stays the same, so the difference is what the earthworks do.' }),
+        el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn' + (ok ? '' : ' primary'), text: busyNow ? 'Running…' : ok ? 'Run before and after again' : 'Run before and after', disabled: busyNow || !sg.pad, onclick: runImpact }), ok ? el('button', { type: 'button', class: 'btn primary', text: 'Show the maps', onclick: () => { HM.cmp = true; HM.single = -1; hmSet(true); S.pane = 'maps'; uiPane(); } }) : null, ok ? el('button', { type: 'button', class: 'btn', html: svg(DL) + '<span>Save the report (.pdf)</span>', title: 'Before, after and change maps of water level, depth, velocity and D × V, with a summary page', onclick: impactReport }) : null]));
+      if (!sg.pad) b.append(el('div', { class: 'note', text: 'The earthworks are switched out: tick Built to run a before and after.' }));
+      else if (I) b.append(kv([['Storm', e.name + ', ' + e.sub.split(' · ')[0]], ['Highest rise in water level', I.maxUp >= 0.005 ? '+' + fN(I.maxUp, 3) + ' m' + (I.at ? '  at E ' + I.at[0].toFixed(0) + ', N ' + I.at[1].toFixed(0) : '') : 'none'], ['Greatest fall', I.maxDown <= -0.005 ? fN(I.maxDown, 3) + ' m' : 'none'], ['Rises 10 mm or more', haNum(I.a10)], ['Rises 50 mm or more', haNum(I.a50)], ['Rises 100 mm or more', haNum(I.a100)], ['Falls 10 mm or more', haNum(I.d10)], ['Newly wet', haNum(I.wetNew)], ['No longer wet', haNum(I.wetGone)], ['Peak depth', fN(I.pk0, 2) + ' m before, ' + fN(I.pk1, 2) + ' m after']]),
+        el('p', { class: 'hint', text: 'Rises and falls are counted off the earthworks, on ground that has not changed, where the water is ' + Maps.MIN_D * 1000 + ' mm deep or more in either run.' }));
+      else if (e && e.base && !ok) b.append(el('div', { class: 'note', text: 'The earthworks changed since the last run. The before run still stands: press Run (or Run before and after again) for the new after.' }));
     },
     network(b) {
       const wk = S.sg ? surfWkid() : 0, np = S.netPrep, net = S.net, I = S.netInfo;
@@ -2753,6 +2965,11 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn' + (HM.on ? '' : ' primary'), text: HM.on ? 'Back to 3D' : 'Show the heat maps', onclick: () => { hmSet(!HM.on); uiPane(); } }), el('button', { type: 'button', class: 'btn', html: svg(DL) + '<span>Save picture (.png)</span>', title: 'The sheet as an A3 picture for a report', onclick: hmSave })]));
       const bi = el('input', { type: 'text', value: HM.bands[HM.q].join(', '), spellcheck: 'false' }); bi.addEventListener('change', () => { const v = parseBands(bi.value); if (!v) { setStatus('Give 2 to 12 band limits as numbers above zero, separated by commas.', 'warn'); bi.value = HM.bands[HM.q].join(', '); return; } HM.bands[HM.q] = v; redo(); });
       const cols = Maps.bandCols(HM.pal, HM.bands[HM.q].length), sw = el('span', { class: 'sw', title: 'Lowest band on the left' }, cols.map(c => el('i', { style: 'background:rgb(' + c.join(',') + ')' })));
+      if (impactReady(e)) { b.append(el('div', { class: 'seg', style: 'margin-top:10px' }, [[false, 'The storm'], [true, 'Before and after']].map(o => el('button', { type: 'button', class: HM.cmp === o[0] ? 'on' : '', text: o[1], onclick: () => { HM.cmp = o[0]; HM.single = -1; redo(); } }))));
+        if (HM.cmp) { b.append(sub('Before and after the earthworks'), el('div', { class: 'seg' }, Object.keys(Maps.CMP).map(k => el('button', { type: 'button', class: HM.cq === k ? 'on' : '', text: Maps.CMP[k].name, onclick: () => { HM.cq = k; redo(); } }))),
+            el('div', { class: 'grid', style: 'margin-top:9px' }, [field('Colours', select(Object.keys(Maps.PAL).map(k => [k, Maps.PAL[k].name]), HM.pal, v => { HM.pal = v; redo(); }), true)]),
+            el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn primary', html: svg(DL) + '<span>Save the report (.pdf)</span>', title: 'A summary page, then before, after and change for water level, depth, velocity and D × V', onclick: impactReport })),
+            el('p', { class: 'hint', text: 'Each sheet is the maximum over the storm: before (the existing ground), after (with the earthworks), and the change, after less before. The change in water level is the afflux. Depth, velocity and D × V use the band limits set for the storm maps; the change has its own. Click a map to enlarge it; hover for the values.' })); return; } }
       b.append(sub('What to map'), el('div', { class: 'seg' }, Object.keys(Maps.QTY).map(k => el('button', { type: 'button', class: HM.q === k ? 'on' : '', text: Maps.QTY[k].name, onclick: () => { HM.q = k; redo(); } }))),
         el('div', { class: 'grid', style: 'margin-top:9px' }, [field('Colours', select(Object.keys(Maps.PAL).map(k => [k, Maps.PAL[k].name]), HM.pal, v => { HM.pal = v; redo(); }), true), field('Band limits (' + Q.unit + ')', bi, true)]),
         el('div', { class: 'btns', style: 'align-items:center' }, [sw, el('button', { type: 'button', class: 'btn small', text: 'Standard bands', onclick: () => { HM.bands[HM.q] = Q.bands.slice(); redo(); } })]),
@@ -2778,6 +2995,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         + '<li><b>Pipes.</b> Each pipe carries what arrives, up to its full-bore Manning capacity under the head available (from the water level at its upstream pit to its outlet, with a pit loss). What will not fit stays on the surface, or comes back up at the pit. Travel time and storage in the pipes are ignored. Box culverts and pipes of several barrels carry what their whole section carries.</li>'
         + '<li><b>The council\'s network.</b> For a searched site, Griddy fetches the stormwater pits and pipes the council publishes as open data (the services Groundwork draws: Brisbane, Moreton Bay, Logan, Redland, Toowoomba, Noosa, Sunshine Coast and Gold Coast) and joins them into a network: pipes are joined at the pits they end on, recorded invert levels and pit types are used first, and what is not recorded is filled in (0.6 m of cover, 0.5% grade, a 2.4 m lintel, a 375 mm gully connection) and listed under Network. Pipes run from their higher invert to their lower; with no levels, the way the line was drawn or the fall of the ground decides. Switch the network out under Network to see the surface without it.</li>'
         + '<li><b>Buildings and walls.</b> The Queensland Government\'s building outlines (traced from LiDAR) stand on the model as blocks, 3 m high unless you change it: each cell under one is lifted, so the flow goes round and roof rain runs off the edges. A wall you draw shuts the faces between the cells it passes, so no water crosses it at any depth.</li>'
+        + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model as in Sandpit (click the corners; it starts flat at the existing level in its middle; set its level, the level of any corner and its batter slope), or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
         + '<li><b>Heat maps.</b> Plan maps of depth, velocity or depth × velocity at the critical times of the storm (peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, end of the rain, end of the run) and the maximum over the storm, in colour bands whose limits you can set.</li>'
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no kerbs or fences beyond what the surface shows and the walls you draw. A network built from council open data is only as good as that data, and is not a survey. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
@@ -2929,7 +3147,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { S, View, Core, Maps, Site, HM, SM, WD, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

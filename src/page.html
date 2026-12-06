@@ -212,6 +212,10 @@ canvas#gl.drag{cursor:grabbing}
 #wallBar[hidden]{display:none}
 #netTip{position:absolute;pointer-events:none;z-index:8;max-width:min(340px,calc(100% - 8px));background:rgba(17,17,17,.96);border:1px solid #5a5a5a;border-radius:6px;padding:7px 10px 8px;font-size:12.5px;line-height:1.35;color:#ddd;box-shadow:0 3px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
 #netTip[hidden]{display:none}
+.padCn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px;margin-top:9px}
+.padCn label{display:flex;align-items:center;gap:5px;min-width:0}
+.padCn i{flex:none;width:19px;height:19px;border-radius:50%;border:1px solid #ffb066;display:grid;place-items:center;font:700 10.5px/1 Helvetica,Arial,sans-serif;font-style:normal;color:#fff}
+.padCn input{min-width:0;width:100%}
 #netTip .ntH{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px;padding-bottom:4px;border-bottom:1px solid #444}
 #netTip .ntH b{color:#fff;font-size:13.5px}
 #netTip .ntH span{color:var(--acL)}
