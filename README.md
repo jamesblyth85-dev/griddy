@@ -36,7 +36,7 @@ brand mark style.
 - **A surface on a searched site:** its coordinates are settled as Groundwork does: what the file
   says, or the system that puts it on the site, converted exactly to the site's GDA2020 MGA (from
   GDA94 / MGA94, another zone, or latitude and longitude); or a local survey datum, placed by fitting
-  the lot boundary in it (or in a survey DXF you pick) to the property boundary and checked against
+  the lot boundary in it (or in a survey DXF or DWG you pick) to the property boundary and checked against
   the LiDAR levels. Then it can be merged over the LiDAR: its levels replace the ground where the file
   has them, and everything round them stays. The step where they meet is reported.
 - **Your own aerial:** under **Surface**, import a GeoTIFF (or a TIFF with its .tfw); it is laid over
@@ -228,7 +228,7 @@ The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembl
 
 ```
 cd src
-python3 build.py 27   # writes ../index.html, stamped with the iteration number given
+python3 build.py 28   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
