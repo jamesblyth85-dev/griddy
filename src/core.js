@@ -98,6 +98,66 @@ function GriddyCoreFactory() {
     const half = isPoint ? 0 : 0.5, x0 = ox + half * sx, yTop = oy - half * sy;
     return gridStats({ x0, y0: yTop - (H - 1) * sy, cx: sx, cy: sy, W, H, Z, epsg: gk[3072] || gk[2048] || null, noGeo: !(T[33550] || T[34264]) });
   }
+  // ---- a GeoTIFF picture (an aerial photo): 8-bit RGB, RGBA, grey or palette; uncompressed, LZW, Deflate, PackBits or JPEG; strips or tiles.
+  // Returns its size, georeference (an affine: x = a*col + b*row + c, y = d*col + e*row + f, at pixel corners), its EPSG, and read(c0, r0, c1, r1, k): the pixels of
+  // that window, every k-th one, as RGBA (alpha 0 where there is no picture), so a big photo is only decoded where it is needed
+  function tiffInfo(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), le = u8[0] === 0x49, g16 = o => dv.getUint16(o, le), g32 = o => dv.getUint32(o, le);
+    if (u8.length < 8 || !((u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4d && u8[1] === 0x4d))) throw new Error('not a TIFF file'); if (g16(2) === 43) throw new Error('BigTIFF files are not supported: save it as a standard GeoTIFF'); if (g16(2) !== 42) throw new Error('not a TIFF file');
+    const SZ = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 }, T = {}, ifd = g32(4), nt = g16(ifd);
+    for (let i = 0; i < nt; i++) { const e = ifd + 2 + i * 12, tag = g16(e), type = g16(e + 2), cnt = g32(e + 4), sz = (SZ[type] || 1) * cnt, off = sz <= 4 ? e + 8 : g32(e + 8);
+      if (type === 2) { let t = ''; for (let k = 0; k < cnt; k++) { const ch = u8[off + k]; if (!ch) break; t += String.fromCharCode(ch); } T[tag] = t; continue; }
+      if (type === 7 || type === 1 && cnt > 16) { T[tag] = u8.subarray(off, off + cnt); continue; }
+      const v = []; for (let k = 0; k < cnt && k < 4e6; k++) { const o = off + k * (SZ[type] || 1); v.push(type === 3 ? g16(o) : type === 4 ? g32(o) : type === 8 ? dv.getInt16(o, le) : type === 9 ? dv.getInt32(o, le) : type === 11 ? dv.getFloat32(o, le) : type === 12 ? dv.getFloat64(o, le) : type === 5 ? g32(o) / (g32(o + 4) || 1) : u8[o]); } T[tag] = v; }
+    if (!T[256] || !T[257]) throw new Error('not a readable TIFF (no image size)');
+    const W = T[256][0], H = T[257][0], bps = (T[258] || [1])[0], comp = (T[259] || [1])[0], ph = (T[262] || [2])[0], spp = (T[277] || [1])[0], planar = (T[284] || [1])[0], pred = (T[317] || [1])[0], fmt = (T[339] || [1])[0];
+    const keys = T[34735] || [], gk = {}; for (let i = 4; i + 3 < keys.length; i += 4) gk[keys[i]] = keys[i + 3];
+    let A = null; const half = gk[1025] === 2 ? 0.5 : 0;   // (a point-registered picture: its tie point is the middle of a pixel)
+    if (T[33550] && T[33922]) { const px = T[33550][0], py = T[33550][1], tp = T[33922]; A = { a: px, b: 0, c: tp[3] - (tp[0] + half) * px, d: 0, e: -py, f: tp[4] + (tp[1] + half) * py }; }
+    else if (T[34264]) { const m = T[34264]; A = { a: m[0], b: m[1], c: m[3] - half * (m[0] + m[1]), d: m[4], e: m[5], f: m[7] - half * (m[4] + m[5]) }; }
+    const image = comp === 7 || ph === 3 || ph === 6 || (bps === 8 || bps === 16) && fmt !== 3 && (spp >= 3 || (bps === 8 && spp <= 2));
+    const tiled = !!T[322], tw = tiled ? T[322][0] : W, th = tiled ? T[323][0] : (T[278] ? Math.min(T[278][0], H) : H), offs = tiled ? T[324] : T[273], cnts = tiled ? T[325] : T[279], across = Math.ceil(W / tw), down = Math.ceil(H / th), per = across * down;
+    const info = { W, H, bps, comp, ph, spp, epsg: gk[3072] || gk[2048] || null, A, image, tiled };
+    if (!image) return info;
+    if (![1, 5, 7, 8, 32946, 32773].includes(comp)) throw new Error('this TIFF uses a compression that cannot be read here (code ' + comp + '): save it uncompressed, LZW, Deflate or JPEG');
+    if (bps !== 8 && bps !== 16) throw new Error('only 8 and 16-bit pictures can be read (this one is ' + bps + '-bit)');
+    const inflate = async src => new Uint8Array(await new Response(new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const packbits = (src, size) => { const out = new Uint8Array(size); let i = 0, o = 0; while (i < src.length && o < size) { const n = src[i] << 24 >> 24; i++; if (n >= 0) { for (let k = 0; k <= n && o < size; k++) out[o++] = src[i++]; } else if (n !== -128) { const v = src[i++]; for (let k = 0; k < 1 - n && o < size; k++) out[o++] = v; } } return out; };
+    const lzw = (src, size) => { const out = new Uint8Array(size), pre = new Int32Array(4096), suf = new Uint8Array(4096), len = new Int32Array(4096), fst = new Uint8Array(4096); for (let i = 0; i < 256; i++) { pre[i] = -1; suf[i] = i; len[i] = 1; fst[i] = i; }
+      let op = 0, bp = 0, next = 258, w = 9, old = -1; const nb = src.length * 8, emit = c => { const L = len[c]; let p = op + L - 1, k = c; while (k >= 0) { if (p < size) out[p] = suf[k]; p--; k = pre[k]; } op += L; };
+      while (bp + w <= nb && op < size) { let cde = 0; for (let k = 0; k < w; k++) { cde = (cde << 1) | ((src[bp >> 3] >> (7 - (bp & 7))) & 1); bp++; } if (cde === 257) break; if (cde === 256) { next = 258; w = 9; old = -1; continue; } if (old < 0) { emit(cde); old = cde; continue; }
+        if (cde < next) { emit(cde); if (next < 4096) { pre[next] = old; suf[next] = fst[cde]; len[next] = len[old] + 1; fst[next] = fst[old]; next++; } } else { if (next < 4096) { pre[next] = old; suf[next] = fst[old]; len[next] = len[old] + 1; fst[next] = fst[old]; next++; } emit(cde); } old = cde; if (next + 1 >= (1 << w) && w < 12) w++; } return out; };
+    const cmap = T[320], B = bps / 8, extra = T[338] ? T[338][0] : 0, alphaAt = spp >= 4 || (spp === 2) ? spp - 1 : -1, nodata = T[42113] != null ? parseFloat(T[42113]) : null;
+    const tables = T[347] && T[347].length > 4 ? T[347] : null;
+    // one chunk (a strip or a tile) as RGBA, rows × cols
+    const chunk = async (t, rows, cols) => {
+      const n = rows * cols, rgba = new Uint8ClampedArray(n * 4);
+      if (comp === 7) { let src = u8.subarray(offs[t], offs[t] + cnts[t]); if (tables) { const tb = tables.subarray(2, tables.length - 2); const m = new Uint8Array(src.length + tb.length); m.set(src.subarray(0, 2)); m.set(tb, 2); m.set(src.subarray(2), 2 + tb.length); src = m; }
+        const bmp = await createImageBitmap(new Blob([src], { type: 'image/jpeg' })); const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(cols, rows) : Object.assign(document.createElement('canvas'), { width: cols, height: rows }), cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0); if (bmp.close) bmp.close(); const d = cx.getImageData(0, 0, cols, rows).data;
+        if (ph === 1 || spp === 1) for (let k = 0; k < n; k++) { const v = d[4 * k]; rgba[4 * k] = rgba[4 * k + 1] = rgba[4 * k + 2] = v; rgba[4 * k + 3] = 255; } else rgba.set(d.subarray(0, n * 4)); return rgba; }
+      const planes = planar === 2 ? Math.min(spp, 4) : 1, per1 = planar === 2 ? 1 : spp, bufs = [];
+      for (let pl = 0; pl < planes; pl++) { const ti = t + pl * per, need = n * per1 * B; let raw = u8.subarray(offs[ti], offs[ti] + cnts[ti]); raw = comp === 1 ? raw : comp === 5 ? lzw(raw, need) : comp === 32773 ? packbits(raw, need) : await inflate(raw); const buf = new Uint8Array(need); buf.set(raw.subarray(0, Math.min(need, raw.length)));
+        if (pred === 2 && B === 1) for (let r = 0; r < rows; r++) { const o = r * cols * per1; for (let c = per1; c < cols * per1; c++) buf[o + c] = (buf[o + c] + buf[o + c - per1]) & 255; } bufs.push(buf); }
+      const rd = (buf, i) => B === 1 ? buf[i] : (le ? buf[2 * i + 1] : buf[2 * i]);   // (16-bit: the high byte)
+      for (let k = 0; k < n; k++) { let r, g, b, a = 255;
+        if (planar === 2) { r = rd(bufs[0], k); g = bufs[1] ? rd(bufs[1], k) : r; b = bufs[2] ? rd(bufs[2], k) : r; if (bufs[3]) a = rd(bufs[3], k); }
+        else { const o = k * spp; if (ph === 3 && cmap) { const v = bufs[0][o], m = cmap.length / 3; r = cmap[v] >> 8; g = cmap[m + v] >> 8; b = cmap[2 * m + v] >> 8; } else if (spp >= 3) { r = rd(bufs[0], o); g = rd(bufs[0], o + 1); b = rd(bufs[0], o + 2); } else { r = g = b = rd(bufs[0], o); if (ph === 0) r = g = b = 255 - r; } if (alphaAt > 0 && (extra || spp === 4 || spp === 2)) a = rd(bufs[0], o + alphaAt); }
+        if (nodata != null && r === nodata && g === nodata && b === nodata) a = 0; rgba[4 * k] = r; rgba[4 * k + 1] = g; rgba[4 * k + 2] = b; rgba[4 * k + 3] = a; }
+      return rgba; };
+    info.read = async (c0, r0, c1, r1, k) => {   // columns c0..c1 and rows r0..r1 (inclusive), every k-th
+      c0 = Math.max(0, c0 | 0); r0 = Math.max(0, r0 | 0); c1 = Math.min(W - 1, c1 | 0); r1 = Math.min(H - 1, r1 | 0); k = Math.max(1, k | 0); const w = Math.floor((c1 - c0) / k) + 1, h = Math.floor((r1 - r0) / k) + 1, out = new Uint8ClampedArray(w * h * 4);
+      if (c1 < c0 || r1 < r0) return { w: 0, h: 0, data: out };
+      for (let ty = Math.floor(r0 / th); ty <= Math.floor(r1 / th) && ty < down; ty++) for (let tx = Math.floor(c0 / tw); tx <= Math.floor(c1 / tw) && tx < across; tx++) {
+        const t = ty * across + tx, rows = tiled ? th : Math.min(th, H - ty * th), cols = tw; let px = null;
+        for (let r = Math.max(r0, ty * th); r <= Math.min(r1, ty * th + rows - 1); r++) { if ((r - r0) % k) continue;
+          for (let c = Math.max(c0, tx * tw); c <= Math.min(c1, tx * tw + cols - 1); c++) { if ((c - c0) % k) continue; if (!px) { try { px = await chunk(t, rows, cols); } catch (e) { px = new Uint8ClampedArray(rows * cols * 4); } }
+            const s = ((r - ty * th) * cols + (c - tx * tw)) * 4, d = (((r - r0) / k) * w + (c - c0) / k) * 4; out[d] = px[s]; out[d + 1] = px[s + 1]; out[d + 2] = px[s + 2]; out[d + 3] = px[s + 3]; } } }
+      return { w, h, data: out };
+    };
+    return info;
+  }
+  // a world file (.tfw, .jgw …): six lines, the affine of the middle of the top-left pixel; returned at pixel corners, as tiffInfo gives it
+  function worldFile(txt) { const v = String(txt).trim().split(/\s+/).map(Number); if (v.length < 6 || !v.slice(0, 6).every(isFinite)) throw new Error('not a world file (six numbers)'); const [a, d, b, e, c, f] = v; return { a, b, c: c - (a + b) / 2, d, e, f: f - (d + e) / 2 }; }
   // ---- triangles (a TIN) laid onto a grid
   function tinToGrid(T, cell) {   // T: flat [x, y, z] × 3 per triangle
     const nt = T.length / 9; if (nt < 1) throw new Error('no triangles found');
@@ -536,11 +596,19 @@ function GriddyCoreFactory() {
     // the pieces joined up, layer by layer, where exactly two meet at a point
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const g of segs) for (const q of [g[0], g[1]]) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
     const tol = Math.max(1e-6, Math.hypot(x1 - x0, y1 - y0) * 2e-7), key = q => Math.round(q[0] / tol) + ',' + Math.round(q[1] / tol), byLay = new Map();
-    for (const g of segs) { if (!byLay.has(g[2])) byLay.set(g[2], []); byLay.get(g[2]).push(g); }
-    for (const [lay, S] of byLay) { if (S.length > 60000) continue; const at = new Map(), used = new Uint8Array(S.length); S.forEach((g, k) => { for (const e of [0, 1]) { const kk = key(g[e]); if (!at.has(kk)) at.set(kk, []); at.get(kk).push(k); } });
-      for (let s0 = 0; s0 < S.length && out.length < 5000; s0++) { if (used[s0]) continue; const P = [S[s0][0], S[s0][1]], idx = [s0]; let cur = S[s0][1], k = s0, ok = false;
-        for (let step = 0; step < 4000; step++) { const nb = at.get(key(cur)); if (!nb || nb.length !== 2) break; const nx = nb[0] === k ? nb[1] : nb[0]; if (nx === s0) { ok = true; break; } if (idx.includes(nx)) break; const g = S[nx], fwd = key(g[0]) === key(cur); cur = fwd ? g[1] : g[0]; P.push(cur); idx.push(nx); k = nx; }
-        if (ok) { for (const q of idx) used[q] = 1; P.pop(); const r = ovClean(P); if (r.length >= 3 && Math.abs(ovAreaS(r)) > 1e-9) out.push({ ring: r, lay, area: Math.abs(ovAreaS(r)), joined: true }); } } }
+    for (const g of segs) { if (key(g[0]) === key(g[1])) continue; if (!byLay.has(g[2])) byLay.set(g[2], []); byLay.get(g[2]).push(g); }   // (a line of no length would make a third piece at a corner)
+    // every face the lines of a layer close round (lines may meet three or more at a corner, as lot lines do): traced round, keeping to the left at every corner
+    for (const [lay, S] of byLay) { if (S.length > 60000) continue; const id = new Map(), X = [], ends = [];
+      const node = q => { const k = key(q); let n = id.get(k); if (n == null) { n = X.length; id.set(k, n); X.push(q); } return n; };
+      for (const g of S) { const a = node(g[0]), b = node(g[1]); if (a !== b) ends.push(a, b); }
+      const nE = ends.length / 2, outs = X.map(() => []); for (let e = 0; e < nE; e++) { outs[ends[2 * e]].push(2 * e); outs[ends[2 * e + 1]].push(2 * e + 1); }
+      const from = h => ends[h], to = h => ends[h ^ 1], ang = h => Math.atan2(X[to(h)][1] - X[from(h)][1], X[to(h)][0] - X[from(h)][0]), pos = new Int32Array(2 * nE);
+      for (const o of outs) { o.sort((p, q) => ang(p) - ang(q)); o.forEach((h, k) => { pos[h] = k; }); }
+      const used = new Uint8Array(2 * nE);
+      for (let h0 = 0; h0 < 2 * nE && out.length < 5000; h0++) { if (used[h0]) continue; const P = []; let h = h0, ok = false;
+        for (let step = 0; step < 4000; step++) { used[h] = 1; P.push(X[from(h)]); const o = outs[to(h)], tw = h ^ 1, nx = o[(pos[tw] - 1 + o.length) % o.length]; if (nx === h0) { ok = true; break; } if (used[nx]) break; h = nx; }
+        if (!ok || P.length < 3) continue; const r = ovClean(P), A = ovAreaS(r); if (r.length >= 3 && A > 1e-9) out.push({ ring: r, lay, area: A, joined: true }); }   // (the faces inside come round one way: the outside of a group of lines the other, and is left out)
+    }
     return out;
   }
   // the share of two outlines that overlaps (intersection over union), counted on a fine lattice over the two
@@ -1155,7 +1223,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

@@ -74,7 +74,7 @@ function GriddyView(canvas, Core) {
 
   /* ---------- scene state */
   const V = { sg: null, ex: 1, z0: 0, zBase: 0, ext: 100, cam: { tx: 0, ty: 0, tz: 0, dist: 300, az: -28, el: 34, plan: false, fit: 300 }, terr: null, skirt: null, net: null, aerial: null,
-    opt: { terrain: 'clay', contours: true, cint: 1, water: true, flow: true, rain: true, net: true, layer: 'depth', max: false, minD: 0.02, range: [0, 1] }, D: null, rainI: 0, mats: null, dirty: true };
+    opt: { terrain: 'tint', contours: true, cint: 1, water: true, flow: true, rain: true, net: true, layer: 'depth', max: false, minD: 0.02, range: [0, 1] }, D: null, rainI: 0, mats: null, dirty: true };
   const L = (() => { const l = [-0.45, 0.55, 0.7], n = Math.hypot(...l); return l.map(v => v / n); })();
   const buf = (data, usage) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW); return b; };
   const free = o => { if (!o) return; for (const k of ['vao', 'pos', 'grad', 'idx', 'hs', 'b', 'col']) { const x = o[k]; if (!x) continue; if (k === 'vao') gl.deleteVertexArray(x); else gl.deleteBuffer(x); } };

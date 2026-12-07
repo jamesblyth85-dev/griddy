@@ -30,8 +30,19 @@ brand mark style.
   start screen to build it from the State's contour lines instead, as Groundwork fetches them
   (1 m, otherwise 5 m or 10 m): a far bigger download, because the State sends each contour
   line whole.
-- **Surface:** a DEM as GeoTIFF, ESRI ASCII grid (.asc) or XYZ points; a TIN as LandXML or DXF
-  3D faces; or a Sandpit (.spt) or Groundwork project with its surface.
+- **Surface:** a DEM as GeoTIFF, ESRI ASCII grid (.asc) or XYZ points; a TIN as LandXML, or DXF or
+  DWG 3D faces (a DXF or DWG is asked whether it is the existing surface or a design surface); or a
+  Sandpit (.spt) or Groundwork project with its surface.
+- **A surface on a searched site:** its coordinates are settled as Groundwork does: what the file
+  says, or the system that puts it on the site, converted exactly to the site's GDA2020 MGA (from
+  GDA94 / MGA94, another zone, or latitude and longitude); or a local survey datum, placed by fitting
+  the lot boundary in it (or in a survey DXF you pick) to the property boundary and checked against
+  the LiDAR levels. Then it can be merged over the LiDAR: its levels replace the ground where the file
+  has them, and everything round them stays. The step where they meet is reported.
+- **Your own aerial:** under **Surface**, import a GeoTIFF (or a TIFF with its .tfw); it is laid over
+  the State's aerial, converted from GDA94 or another zone. With no aerial the ground is tinted.
+- **Right-click a pad** for its name, level, corner levels, batters, cut and fill, and its outline.
+- **Storms 1 EY to 0.05% AEP:** the **+** at the top offers each, at the duration chosen.
 - **Pits and pipes:** from a Sandpit or Groundwork project, or a LandXML pipe network. Inlet
   pits take water from the surface, pipes carry it on up to their capacity, and it comes back
   out at the outlets.
@@ -108,7 +119,7 @@ brand mark style.
   references, every setting, the IFD table and storms in use, the pits and pipes with what was
   assumed, and the results so far. **Save it (.html)** keeps the same report as a web page.
 - **Cell size:** any model can be stepped down to the finest cell its size allows, from 50 m to
-  0.1 m, up to 5 million cells on a desktop (450,000 on a phone); sizes that would go over are
+  0.1 m, up to 10 million cells on a desktop (450,000 on a phone); sizes that would go over are
   greyed out. Auto takes the size that brings the model nearest 80,000 cells (never finer than
   0.5 m). A fine run is slow, but it only has to be made once: the frames are kept, and
   **Replay** plays them back at normal speed.
@@ -213,11 +224,11 @@ TUFLOW or HEC-RAS.
 
 ## Rebuilding from source
 
-The sources are in `src/`. No libraries are used. With Python 3:
+The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembly, GPL-3.0), bundled from `src/vendor_dwg.html` to read DWG files, as Groundwork does; see `LICENSES.txt`. With Python 3:
 
 ```
 cd src
-python3 build.py 26   # writes ../index.html, stamped with the iteration number given
+python3 build.py 27   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

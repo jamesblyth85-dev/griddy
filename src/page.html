@@ -503,10 +503,9 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
           <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
           <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="37 Glenbrae St, The Gap  (or a lot on plan)" autocomplete="off" spellcheck="false" aria-label="Search for a Queensland address or lot on plan"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
           <div id="hSearchMsg">Opens a full-screen map of the place, with the aerial photo, the contours and the lot boundaries. Move about on it, then draw the area to simulate.</div>
-          <div id="srcRow"><span>Ground from</span><div class="seg" id="srcSeg"><button type="button" data-s="dem" title="The State's LiDAR ground model: the levels themselves, 1 m apart, bare earth. A small download. The 30 m SRTM model where there is no LiDAR.">LiDAR ground model</button><button type="button" data-s="contours" title="Built from the State's contour lines, as Groundwork fetches them. A much bigger download, and nothing smaller than the contour interval shows.">Contours</button></div></div>
           <div id="choices"></div>
           <div class="hOr">or</div>
-          <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML or DXF 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
+          <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML, or DXF or DWG 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
           <button type="button" class="stBig" id="heroOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7L10 5H4.5A1.5 1.5 0 003 6.5z"/></svg><span><b>Open a Griddy project</b><small>A .griddy file: the model as it was saved, with its runs ready to play back</small></span></button>
           <button type="button" class="stBig" id="heroDemo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/></svg><span><b>Try the demonstration catchment</b><small>A hillside with a road embankment, a culvert, three inlet pits and a basin, under a Brisbane 1% AEP storm</small></span></button>
           <p class="hDrop">or drop files anywhere on the page</p>
@@ -555,6 +554,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   </div>
 </div>
 <input type="file" id="fileIn" multiple hidden>
+<!--__DWG__-->
 <script>
 /*__CORE__*/
 </script>

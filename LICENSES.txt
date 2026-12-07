@@ -1,0 +1,8 @@
+Griddy v1.0 - developed by James Blyth using Claude.
+
+Third-party components bundled in index.html:
+- LibreDWG / libredwg-web (DWG reading) - GNU General Public License v3 (https://www.gnu.org/licenses/gpl-3.0.html)
+  Source: https://github.com/mlightcad/libredwg-web and https://www.gnu.org/software/libredwg/
+
+Map and GIS data are fetched live from their publishers (Queensland Government, councils, the ARR Data Hub)
+and remain under their own licences and attribution requirements.
