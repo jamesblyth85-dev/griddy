@@ -158,14 +158,19 @@ brand mark style.
 - **Walls:** **Draw a wall** under Surface, click along its line on the model and double-click
   to finish. No water crosses a wall, at any depth.
 - **Rainfall:** Brisbane design storms are built in (BoM 2016 IFD, Brisbane CBD). For another site,
-  **Get the IFD from the ARR Data Hub** fetches the IFD depth tables at the middle of the surface
+  **Get the rainfall from the ARR Data Hub** fetches the IFD depth tables, the temporal patterns for
+  the region, the storm losses and the median pre-burst depths at the middle of the surface
   (or a latitude and longitude you type): the Data Hub's default table for the place on the 2030 and
   1961-1990 baselines, and each dataset behind it (BoM 2016, and QRA SEQ 2025 in south-east
   Queensland). You choose which one the storms use. The request goes through a small relay (a
   Cloudflare Worker), because the Data Hub does not let web pages read its answers directly; only the
   latitude and longitude are sent. If neither can be reached from the page,
   open its results in a new tab, save them and import the file. You can also import a BoM IFD CSV,
-  the ARR Data Hub temporal patterns, or a recorded storm as CSV.
+  the ARR Data Hub temporal patterns (the Point_….zip as downloaded, or the CSV in it), or a recorded
+  storm as CSV. The Data Hub losses are used only when you press **Use these losses for the pervious
+  ground** (the Data Hub gives them for rural catchments); with the pre-burst depths, each design storm
+  then runs with the storm initial loss less its median pre-burst (Model pane). **Print the rainfall
+  report** sets out every rainfall input with a map of the place.
 - **Storm events:** keep several, each with its own results, and toggle between them.
 - **3D and plan views:** depth, velocity, water level and ARR flood hazard, at a time or as the
   maximum over the storm; flow tracers, falling rain, a time slider, and the depth over time at
@@ -231,7 +236,7 @@ The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembl
 
 ```
 cd src
-python3 build.py 29   # writes ../index.html, stamped with the iteration number given
+python3 build.py 30   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

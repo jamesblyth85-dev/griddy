@@ -403,15 +403,20 @@ function GriddyCoreFactory() {
   const ifdDepth = (ifd, dur, aep) => { const i = ifdI(ifd, dur, aep); return i == null ? null : i * dur / 60; };
   // ---- the ARR Data Hub (data.arr-software.org, version 2026v1 on) answers a plain GET request with the IFD depth tables for a point: BoMIFD=1 asks for its default table for the place
   // (on the 2030 and the 1961-1990 baselines), AllIFDDatasets=1 for every dataset it holds there (BoM 2016 everywhere; QRA SEQ 2025 in south-east Queensland)
-  const arrIfdUrl = (lat, lon, fmt, base) => (base || 'https://data.arr-software.org/') + '?lon_coord=' + (+lon).toFixed(5) + '&lat_coord=' + (+lat).toFixed(5) + '&type=' + (fmt || 'text') + '&BoMIFD=1&AllIFDDatasets=1';
+  const arrIfdUrl = (lat, lon, fmt, base, more) => (base || 'https://data.arr-software.org/') + '?lon_coord=' + (+lon).toFixed(5) + '&lat_coord=' + (+lat).toFixed(5) + '&type=' + (fmt || 'text') + '&BoMIFD=1&AllIFDDatasets=1' + (more || '');
   // asks for the tables, through the relay when there is one and then the Data Hub itself. The Data Hub does not send the header that lets a web page read its answer (Access-Control-Allow-Origin),
   // so a relay (a small Cloudflare Worker) passes the same request on and adds it. Resolves with the text of the first answer; rejects with the reasons, in order.
-  async function arrIfdFetch(lat, lon, relay, ms) {
-    const wait = ms || 45000, routes = (relay ? [['the relay', arrIfdUrl(lat, lon, 'text', relay)]] : []).concat([['the Data Hub', arrIfdUrl(lat, lon)]]), whys = [];
+  async function arrIfdFetch(lat, lon, relay, ms, more, info) {
+    return arrGet((relay ? [['the relay', arrIfdUrl(lat, lon, 'text', relay, more)]] : []).concat([['the Data Hub', arrIfdUrl(lat, lon, 'text', '', more)]]), false, ms, info);
+  }
+  // the first of the routes that answers: its text, or its bytes; info.via says which answered. Rejects with the reason for each, in order
+  async function arrGet(routes, bytes, ms, info) {
+    const wait = ms || 45000, whys = [];
     for (const [who, u] of routes) {
       const ac = new AbortController(), to = setTimeout(() => ac.abort(), wait);
-      try { const r = await fetch(u, { signal: ac.signal }); if (!r.ok) throw new Error('answered ' + r.status); const t = await r.text(); clearTimeout(to); return t; }
-      catch (e) { clearTimeout(to); whys.push(who + ' ' + (e && e.name === 'AbortError' ? 'gave no answer in ' + Math.round(wait / 1000) + ' seconds' : e && /^answered \d/.test(e.message) ? e.message : 'could not be reached by the browser')); }
+      try { const r = await fetch(u, { signal: ac.signal }); if (!r.ok) throw new Error('answered ' + r.status); const t = bytes ? await r.arrayBuffer() : await r.text(); clearTimeout(to);
+        if (bytes && !(t.byteLength > 4 && new Uint8Array(t, 0, 2)[0] === 0x50 && new Uint8Array(t, 0, 2)[1] === 0x4b)) throw new Error('sent something that is not a zip file'); if (info) { info.via = who; info.relay = r.headers.get('X-Relay') || ''; } return t; }
+      catch (e) { clearTimeout(to); whys.push(who + ' ' + (e && e.name === 'AbortError' ? 'gave no answer in ' + Math.round(wait / 1000) + ' seconds' : e && /^(answered \d|sent something)/.test(e.message) ? e.message : 'could not be reached by the browser')); }
     }
     const err = new Error(whys.join('; ')); err.whys = whys; throw err;
   }
@@ -652,6 +657,84 @@ function GriddyCoreFactory() {
     return out;
   }
   const arrBand = aep => aep > 14.4 ? 'frequent' : aep >= 3.2 ? 'intermediate' : 'rare';
+  // ---- the rest of a Data Hub answer that the rainfall needs: the temporal pattern region (TemporalPatterns=1), the storm losses (StormLosses=1) and the median pre-burst depths (Preburst=1)
+  // From its text output (or the .txt saved from its results page) or its JSON. Returns { tp: { code, label, url, version } | null, losses: { il, cl, version, note } | null, pre: { durs, aeps, depth[][], ratio[][], meta } | null }
+  const ARR_RAIN_LAYERS = '&TemporalPatterns=1&StormLosses=1&Preburst=1';
+  function arrRainExtras(payload) {
+    const out = { tp: null, losses: null, pre: null }, num = v => (v == null || v === '' || !isFinite(+v) ? null : +v), clean = s => String(s == null ? '' : s).replace(/<a [^>]*href="([^"]+)"[^>]*>.*?<\/a>/gi, '$1').replace(/(<br\s*\/?>|<\/br>)+/gi, '; ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    let obj = null; if (payload && typeof payload === 'object') obj = payload; else { const s = String(payload == null ? '' : payload).trim(); if (s[0] === '{') { try { obj = JSON.parse(s); } catch (e) { return out; } } }
+    if (obj) {
+      const L = obj.layers && typeof obj.layers === 'object' ? obj.layers : {};
+      for (const k of Object.keys(L)) { const v = L[k]; if (!v || typeof v !== 'object') continue;
+        if (/^PointTP$|temporal/i.test(k) && v.code && !out.tp) out.tp = { code: String(v.code), label: String(v.Label || v.label || v.code), url: String(v.url || ''), version: String(v.Version || v.version || '') };
+        else if (/loss/i.test(k)) { const il = Object.keys(v).find(q => /initial loss/i.test(q)), cl = Object.keys(v).find(q => /continuing loss/i.test(q)); if (il && cl && num(v[il]) != null && num(v[cl]) != null) out.losses = { il: num(v[il]), cl: num(v[cl]), version: String(v.Version || ''), note: clean(v.Note || '') }; } }
+      return out;
+    }
+    const lines = String(payload == null ? '' : payload).replace(/\r/g, '').split('\n'), isTag = l => /^\s*\[[^\]]+\]\s*$/.test(l), tagOf = l => l.trim().slice(1, -1);
+    const block = (tag) => { const i = lines.findIndex(l => isTag(l) && tagOf(l) === tag); if (i < 0) return null; const body = [], meta = {}; let j = i + 1, inMeta = false;
+      for (; j < lines.length; j++) { const l = lines[j]; if (isTag(l)) { const t = tagOf(l); if (t === tag + '_META') { inMeta = true; continue; } break; } if (!l.trim()) continue; if (inMeta) { const p = l.indexOf(','); if (p > 0 && !(l.slice(0, p).trim() in meta)) meta[l.slice(0, p).trim()] = clean(l.slice(p + 1)); } else body.push(l); }
+      return { body, meta }; };
+    const kv = (b, re) => { for (const l of b) { const p = l.indexOf(','); if (p > 0 && re.test(l.slice(0, p))) return l.slice(p + 1).trim(); } return null; };
+    const tp = block('TP');
+    if (tp) { const code = kv(tp.body, /^code$/i), label = kv(tp.body, /^label$/i), u = tp.body.map(l => /(https?:\/\/\S+\.zip)/i.exec(l)).find(Boolean);
+      if (code) out.tp = { code, label: label || code, url: u ? u[1] : '', version: tp.meta.Version || '' }; }
+    const lo = block('LOSSES');
+    if (lo) { const il = num(kv(lo.body, /initial loss/i)), cl = num(kv(lo.body, /continuing loss/i)); if (il != null && cl != null) out.losses = { il, cl, version: lo.meta.Version || '', note: lo.meta.Note || '' }; }
+    // the median pre-burst table: depth (ratio) in each cell, durations down the side from 30 minutes, AEPs across the top
+    const pi = lines.findIndex(l => isTag(l) && tagOf(l) === 'PREBURST');
+    if (pi >= 0) { const hdr = lines.slice(pi + 1, pi + 4).find(l => /^\s*min\s*\(h\)/i.test(l));
+      if (hdr) { const aeps = hdr.split(',').slice(1).map(parseFloat).filter(isFinite), durs = [], depth = [], ratio = []; let j = lines.indexOf(hdr) + 1;
+        for (; j < lines.length && !isTag(lines[j]); j++) { const c = lines[j].split(','), m = /^\s*(\d+(?:\.\d+)?)/.exec(c[0] || ''); if (!m || c.length < aeps.length + 1) continue;
+          const cells = c.slice(1, aeps.length + 1).map(x => /^\s*(-?\d+(?:\.\d+)?)\s*(?:\(\s*(-?\d+(?:\.\d+)?)\s*\))?/.exec(x)); if (!cells.every(Boolean)) continue;
+          durs.push(+m[1]); depth.push(cells.map(x => +x[1])); ratio.push(cells.map(x => (x[2] != null ? +x[2] : null))); }
+        const b = block('PREBURST'); if (durs.length >= 2 && aeps.length >= 2) out.pre = { durs, aeps, depth, ratio, meta: b ? b.meta : {} }; } }
+    return out;
+  }
+  // the pre-burst ratio (pre-burst depth over burst depth) for a storm: read between durations on a log scale, the 60 minute ratio below an hour (as the Data Hub does),
+  // the longest at longer durations; between AEPs on a log scale, 50% for more frequent storms and 1% for rarer ones (as ARR says for rarer than 1%)
+  function preburstRatio(pre, aep, dur) {
+    if (!pre || !pre.durs || !pre.durs.length) return null; const D = pre.durs, A = pre.aeps, R = pre.ratio;
+    const at = (i, a) => { const row = R[i]; if (a >= A[0]) return row[0]; if (a <= A[A.length - 1]) return row[A.length - 1]; for (let j = 1; j < A.length; j++) if (a >= A[j]) { const t = Math.log(A[j - 1] / a) / Math.log(A[j - 1] / A[j]); return row[j - 1] == null || row[j] == null ? null : row[j - 1] + t * (row[j] - row[j - 1]); } return null; };
+    let d = Math.max(dur, D.includes(60) ? 60 : D[0]); if (d >= D[D.length - 1]) return at(D.length - 1, aep); if (d <= D[0]) return at(0, aep);
+    for (let i = 1; i < D.length; i++) if (d <= D[i]) { const a = at(i - 1, aep), b = at(i, aep); if (a == null || b == null) return null; const t = Math.log(d / D[i - 1]) / Math.log(D[i] / D[i - 1]); return a + t * (b - a); }
+    return null;
+  }
+  // ---- zip files (the Data Hub hands temporal patterns out as a zip): the entries, unpacked with the browser's own deflate. Stored and deflated entries; no encryption, no zip64
+  async function unzip(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), dec = new TextDecoder('utf-8'); let e = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('not a zip file');
+    const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = [];
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('the zip file is damaged');
+      const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+      if (/\/$/.test(name)) continue;
+      if (dv.getUint32(off, true) !== 0x04034b50) throw new Error('the zip file is damaged');
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = u8.subarray(start, start + csize);
+      out.push({ name, size: usize, read: async () => {
+        if (flags & 1) throw new Error(name + ' is encrypted');
+        if (method === 0) return raw.slice();
+        if (method !== 8) throw new Error(name + ' is packed in a way that cannot be read here');
+        const data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); if (data.length !== usize) throw new Error(name + ' did not unpack whole'); return data; } });
+    }
+    return out;
+  }
+  // the point temporal patterns in a Data Hub zip (its …_Increments.csv), parsed
+  async function arrPatternsFromZip(buf) {
+    const E = await unzip(buf), csv = E.filter(x => /\.csv$/i.test(x.name)), pick = csv.find(x => /_Increments\.csv$/i.test(x.name)) || null, order = pick ? [pick].concat(csv.filter(x => x !== pick)) : csv;
+    for (const x of order) { if (/allstats/i.test(x.name)) continue; const t = new TextDecoder('utf-8').decode(await x.read()); if (!/EventID\s*,\s*Duration\s*,\s*TimeStep/i.test(t.slice(0, 4000))) continue; const P = parseArrPatterns(t); if (P.length) return { pats: P, file: x.name.split('/').pop() }; }
+    throw new Error('no temporal patterns file (…_Increments.csv) was found in that zip');
+  }
+  // latitude, longitude in degrees -> MGA easting, northing (Krüger series on GRS80), with the zone: for the report
+  function tmFwd(lat, lon, zone) {
+    const z = zone || Math.floor((lon + 180) / 6) + 1, a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n, A = a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64), al = [n / 2 - 2 * n2 / 3 + 5 * n3 / 16, 13 * n2 / 48 - 3 * n3 / 5, 61 * n3 / 240];
+    const e = Math.sqrt(f * (2 - f)), ph = lat * Math.PI / 180, lam = (lon - (z * 6 - 183)) * Math.PI / 180, t = Math.sinh(Math.atanh(Math.sin(ph)) - e * Math.atanh(e * Math.sin(ph))), xi0 = Math.atan2(t, Math.cos(lam)), eta0 = Math.atanh(Math.sin(lam) / Math.sqrt(1 + t * t));
+    let xi = xi0, eta = eta0; for (let j = 1; j <= 3; j++) { xi += al[j - 1] * Math.sin(2 * j * xi0) * Math.cosh(2 * j * eta0); eta += al[j - 1] * Math.cos(2 * j * xi0) * Math.sinh(2 * j * eta0); }
+    return [500000 + 0.9996 * A * eta, 10000000 + 0.9996 * A * xi, z];
+  }
+  // Australia's coast (mainland, Tasmania and the larger islands): Natural Earth 1:50 000 000 (public domain), simplified; lon,lat pairs, one ring to each | part. For the report's map
+  const AUS_OUTLINE = '143.18,-11.96 143.11,-12.30 143.40,-12.64 143.59,-13.44 143.55,-13.74 143.75,-14.35 143.96,-14.46 144.47,-14.23 144.65,-14.49 145.29,-14.94 145.27,-15.48 145.46,-16.06 145.43,-16.41 145.76,-16.88 145.91,-16.91 145.90,-17.07 146.13,-17.64 146.03,-18.27 146.33,-18.55 146.30,-18.84 146.38,-18.98 146.69,-19.19 147.00,-19.26 147.14,-19.39 147.42,-19.38 147.74,-19.77 148.60,-20.15 148.76,-20.29 148.88,-20.48 148.73,-20.47 148.68,-20.58 149.21,-21.12 149.33,-21.48 149.45,-21.58 149.59,-22.26 149.71,-22.44 149.82,-22.39 149.98,-22.55 149.94,-22.31 149.98,-22.18 150.08,-22.16 150.23,-22.37 150.54,-22.56 150.57,-22.38 150.67,-22.42 150.76,-22.58 150.84,-23.46 151.15,-23.78 151.83,-24.12 152.13,-24.60 152.46,-24.80 152.65,-25.20 152.91,-25.43 152.92,-25.69 153.17,-25.96 153.08,-26.30 153.16,-26.98 153.12,-27.19 153.58,-28.24 153.62,-28.67 153.60,-28.86 153.35,-29.29 153.27,-29.89 153.03,-30.56 152.95,-31.43 152.79,-31.79 152.56,-32.05 152.47,-32.44 152.14,-32.68 152.16,-32.76 151.81,-32.90 151.43,-33.52 151.29,-33.58 151.28,-33.93 151.12,-34.01 151.23,-34.03 150.96,-34.30 150.87,-34.50 150.80,-35.01 150.70,-35.04 150.69,-35.18 150.57,-35.21 150.20,-35.83 149.96,-36.85 149.93,-37.53 149.48,-37.77 148.26,-37.83 147.88,-37.93 146.86,-38.66 146.22,-38.73 146.34,-38.89 146.47,-38.84 146.48,-39.06 146.40,-39.15 146.16,-38.87 145.94,-38.90 145.79,-38.67 145.40,-38.54 145.54,-38.39 145.48,-38.24 145.29,-38.24 145.19,-38.38 144.96,-38.50 144.72,-38.34 144.91,-38.34 145.12,-38.09 144.89,-37.90 144.40,-38.14 144.67,-38.21 143.54,-38.82 142.46,-38.39 142.19,-38.40 141.72,-38.27 141.59,-38.39 141.43,-38.36 141.01,-38.08 140.63,-38.03 140.39,-37.90 139.78,-37.25 139.74,-37.06 139.86,-36.66 139.73,-36.37 139.55,-36.10 138.97,-35.58 139.18,-35.52 139.29,-35.61 139.28,-35.38 139.19,-35.35 138.52,-35.64 138.19,-35.61 138.40,-35.33 138.51,-35.02 138.49,-34.76 138.09,-34.17 137.69,-35.14 136.88,-35.24 137.02,-34.92 137.39,-34.91 137.49,-34.60 137.49,-34.16 137.65,-33.86 137.93,-33.58 137.85,-33.20 137.99,-33.09 137.78,-32.58 137.79,-32.82 137.44,-33.19 137.24,-33.63 136.43,-34.03 135.89,-34.66 135.97,-34.98 135.79,-34.86 135.65,-34.94 135.32,-34.64 135.12,-34.59 135.22,-34.49 135.45,-34.58 135.22,-33.96 134.89,-33.63 134.72,-33.26 134.30,-33.17 134.10,-32.75 134.23,-32.73 134.23,-32.55 133.66,-32.21 133.21,-32.18 132.76,-31.96 132.21,-32.01 131.72,-31.70 131.14,-31.50 130.78,-31.60 130.13,-31.58 128.95,-31.70 128.07,-32.07 127.32,-32.26 125.92,-32.30 124.76,-32.88 124.24,-33.01 123.87,-33.60 123.51,-33.92 123.21,-33.99 123.07,-33.90 122.78,-33.89 122.15,-33.99 122.06,-33.87 121.41,-33.83 119.85,-33.97 119.63,-34.10 119.45,-34.37 118.90,-34.48 118.14,-34.99 117.86,-35.05 117.58,-35.10 116.52,-34.99 115.99,-34.80 115.57,-34.43 115.01,-34.26 114.99,-33.51 115.18,-33.64 115.36,-33.64 115.52,-33.53 115.68,-33.19 115.62,-32.67 115.72,-32.40 115.70,-31.70 115.08,-30.56 114.97,-30.04 114.96,-29.43 114.86,-29.14 114.63,-28.87 114.54,-28.54 114.17,-28.08 114.03,-27.35 113.18,-26.18 113.32,-26.24 113.36,-26.08 113.58,-26.56 113.73,-26.59 113.83,-26.50 113.85,-26.33 113.59,-26.10 113.40,-25.71 113.45,-25.60 113.71,-25.83 113.72,-26.13 113.77,-26.16 113.85,-26.02 113.99,-26.32 114.09,-26.39 114.22,-26.29 114.21,-25.85 113.42,-24.44 113.49,-23.87 113.76,-23.42 113.80,-22.91 113.68,-22.64 114.02,-21.88 114.12,-21.83 114.14,-21.91 114.14,-22.48 114.38,-22.34 114.71,-21.82 115.45,-21.49 116.01,-21.03 116.71,-20.65 117.14,-20.64 117.41,-20.72 118.20,-20.37 118.75,-20.26 119.11,-19.99 119.58,-20.04 120.43,-19.84 121.00,-19.60 121.34,-19.32 121.83,-18.48 122.35,-18.11 122.36,-18.04 122.24,-17.97 122.14,-17.43 122.33,-17.06 122.72,-16.79 122.97,-16.44 123.14,-16.86 123.56,-17.52 123.59,-17.03 123.83,-17.12 123.88,-16.92 123.49,-16.49 123.63,-16.42 123.61,-16.22 123.73,-16.19 123.86,-16.38 124.04,-16.27 124.30,-16.39 124.77,-16.40 124.40,-16.30 124.42,-16.13 124.58,-16.11 124.65,-15.87 124.61,-15.82 124.51,-15.97 124.38,-15.76 124.44,-15.49 124.56,-15.50 124.69,-15.27 125.06,-15.44 125.07,-15.31 124.91,-15.31 124.84,-15.16 125.04,-15.00 125.36,-15.12 125.38,-15.02 125.24,-14.94 125.18,-14.72 125.28,-14.58 125.58,-14.48 125.63,-14.26 125.70,-14.29 125.66,-14.53 125.74,-14.44 125.82,-14.47 125.89,-14.62 126.02,-14.50 126.11,-14.11 126.05,-13.98 126.18,-14.00 126.26,-14.16 126.40,-14.02 126.57,-14.16 126.78,-13.96 126.78,-13.79 126.90,-13.74 127.46,-14.03 128.18,-14.71 128.07,-15.33 128.16,-15.23 128.25,-15.30 128.17,-15.10 128.22,-14.99 128.58,-14.77 129.06,-14.88 129.21,-15.16 129.27,-14.87 129.46,-14.93 129.64,-15.14 129.64,-14.85 129.85,-14.83 129.60,-14.65 129.70,-14.56 129.38,-14.39 129.46,-14.21 129.71,-13.98 129.84,-13.57 130.14,-13.45 130.26,-13.30 130.14,-13.15 130.17,-12.96 130.32,-12.88 130.40,-12.69 130.62,-12.65 130.62,-12.43 130.74,-12.43 130.87,-12.56 130.87,-12.37 131.03,-12.34 131.02,-12.21 131.22,-12.18 131.29,-12.07 131.44,-12.28 132.07,-12.28 132.25,-12.19 132.41,-12.30 132.51,-12.13 132.71,-12.12 132.63,-12.04 132.67,-11.65 132.48,-11.49 132.07,-11.47 131.82,-11.30 131.96,-11.18 132.16,-11.31 132.26,-11.20 132.34,-11.22 132.68,-11.51 132.96,-11.41 133.19,-11.71 133.91,-11.83 134.42,-12.05 134.73,-11.98 135.03,-12.19 135.22,-12.22 135.92,-11.83 135.84,-11.90 135.89,-11.99 135.71,-12.21 135.94,-12.15 136.08,-12.42 136.26,-12.43 136.33,-12.31 136.27,-12.13 136.44,-11.95 136.54,-11.96 136.61,-12.13 136.90,-12.24 136.95,-12.35 136.54,-12.79 136.59,-13.00 136.46,-13.23 136.30,-13.14 135.93,-13.30 135.95,-13.93 135.89,-14.15 135.41,-14.76 135.45,-14.92 136.21,-15.40 136.29,-15.57 136.58,-15.71 136.71,-15.69 136.70,-15.84 136.79,-15.89 137.00,-15.88 137.70,-16.23 138.25,-16.72 139.01,-16.90 139.25,-17.33 140.04,-17.70 140.51,-17.63 140.83,-17.41 140.96,-17.01 141.22,-16.65 141.41,-16.07 141.45,-15.61 141.63,-15.06 141.52,-14.47 141.59,-14.15 141.47,-13.80 141.65,-13.26 141.61,-12.94 141.78,-12.78 141.92,-12.80 141.88,-12.61 141.68,-12.49 141.69,-12.35 141.87,-11.98 141.96,-12.05 142.17,-10.95 142.33,-10.88 142.46,-10.71 142.61,-10.75 142.55,-10.87 142.72,-11.01 142.84,-11.31 142.87,-11.82|145.04,-40.79 145.28,-40.77 146.32,-41.16 146.72,-41.08 146.85,-41.17 146.86,-41.06 146.99,-40.99 147.46,-41.00 147.62,-40.84 147.87,-40.87 147.97,-40.78 148.22,-40.85 148.29,-40.95 148.34,-42.22 148.29,-42.26 148.18,-42.06 148.22,-41.97 148.02,-42.26 147.91,-42.66 147.98,-43.16 147.79,-43.22 147.65,-43.02 147.77,-43.00 147.80,-42.93 147.57,-42.85 147.54,-43.00 147.45,-43.03 147.30,-42.79 147.34,-42.96 147.24,-43.22 147.17,-43.26 147.00,-43.16 147.08,-43.28 146.87,-43.61 146.55,-43.51 146.04,-43.55 145.99,-43.38 146.21,-43.32 145.87,-43.29 145.49,-42.93 145.27,-42.54 145.20,-42.23 145.47,-42.49 145.52,-42.35 145.33,-42.15 145.23,-42.20 145.24,-42.02 144.77,-41.39 144.65,-40.98 144.72,-40.67|130.62,-11.38 131.02,-11.33 131.27,-11.19 131.54,-11.44 131.46,-11.59 130.95,-11.93 130.51,-11.62 130.37,-11.22 130.43,-11.18|137.60,-35.74 137.93,-35.73 138.12,-35.85 137.67,-35.90 137.59,-36.03 137.45,-36.08 137.21,-35.98 136.76,-36.03 136.54,-35.89 136.64,-35.75 137.33,-35.59 137.58,-35.62|136.71,-13.80 136.89,-13.79 136.75,-14.07 136.79,-14.16 136.95,-14.18 136.89,-14.29 136.34,-14.21 136.43,-14.13 136.43,-13.86 136.66,-13.68';
   // a recorded or custom storm: time, then depth (mm) in the step or intensity (mm/h)
   function parseHyetograph(text) {
     const rows = [], lines = String(text || '').split(/\r?\n/); let head = '';
@@ -1223,7 +1306,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
