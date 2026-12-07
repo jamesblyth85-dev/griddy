@@ -704,6 +704,9 @@
       try { txt = await Core.arrIfdFetch(L.lat, L.lon, ARR_RELAY, 0, more, info); }
       catch (e) { busy(''); S.hubErr = { url, lat: L.lat, lon: L.lon, why: navigator.onLine === false ? 'there is no internet connection' : e.message };
         setStatus('The ARR Data Hub could not be reached from this page (' + S.hubErr.why + '). Open its results in a new tab instead, save them and import the file: see under Rainfall.', 'warn'); S.pane = 'rain'; uiAll(); return; }
+      // relay version 1 told browsers to keep its answers for a day, and those have the IFD only: if that is what came, ask once more past the browser's copy
+      if (info.via === 'the relay' && !/\/([2-9]|\d\d+)$/.test(info.relay || '') && !/\[(TP|LOSSES|PREBURST)\]/.test(txt)) {
+        const again = { reload: true }; try { const t2 = await Core.arrIfdFetch(L.lat, L.lon, ARR_RELAY, 0, more, again); if (again.via === 'the relay') { txt = t2; Object.assign(info, again); } } catch (e) { /* keep the first answer */ } }
       busy('');
     }
     const T = Core.arrIfdTables(txt);

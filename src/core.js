@@ -414,7 +414,7 @@ function GriddyCoreFactory() {
     const wait = ms || 45000, whys = [];
     for (const [who, u] of routes) {
       const ac = new AbortController(), to = setTimeout(() => ac.abort(), wait);
-      try { const r = await fetch(u, { signal: ac.signal }); if (!r.ok) throw new Error('answered ' + r.status); const t = bytes ? await r.arrayBuffer() : await r.text(); clearTimeout(to);
+      try { const r = await fetch(u, { signal: ac.signal, cache: info && info.reload ? 'reload' : 'default' }); if (!r.ok) throw new Error('answered ' + r.status); const t = bytes ? await r.arrayBuffer() : await r.text(); clearTimeout(to);
         if (bytes && !(t.byteLength > 4 && new Uint8Array(t, 0, 2)[0] === 0x50 && new Uint8Array(t, 0, 2)[1] === 0x4b)) throw new Error('sent something that is not a zip file'); if (info) { info.via = who; info.relay = r.headers.get('X-Relay') || ''; } return t; }
       catch (e) { clearTimeout(to); whys.push(who + ' ' + (e && e.name === 'AbortError' ? 'gave no answer in ' + Math.round(wait / 1000) + ' seconds' : e && /^(answered \d|sent something)/.test(e.message) ? e.message : 'could not be reached by the browser')); }
     }
