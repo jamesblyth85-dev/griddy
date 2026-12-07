@@ -236,7 +236,7 @@ The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembl
 
 ```
 cd src
-python3 build.py 30   # writes ../index.html, stamped with the iteration number given
+python3 build.py 31   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

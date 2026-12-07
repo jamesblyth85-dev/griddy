@@ -124,7 +124,11 @@ svg{display:block}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
-#wsRun{margin-left:auto}
+#wsGrid{margin-left:auto}
+#wsGrid select{height:34px;max-width:250px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px}
+#wsGrid select:disabled{opacity:.5}
+#wsGrid #cellN{font-size:11.5px;color:var(--t2);white-space:nowrap;max-width:110px;line-height:1.2}
+#wsGrid.none #cellN{opacity:.6}
 #wsRun .btn{height:34px}
 #wsRun .btn svg{width:16px;height:16px}
 
@@ -421,8 +425,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
 #wsXY{font-variant-numeric:tabular-nums}
 
 /* ---------- smaller screens */
-@media (max-width:1450px){ #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
-@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #wsRun .wsl,#runAllBtn{display:none} }
+@media (max-width:1450px){ #wsGrid #cellN{display:none} #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
+@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #wsRun .wsl,#runAllBtn{display:none} #wsGrid .wsl,#wsGrid #cellN{display:none} #wsGrid select{max-width:170px} }
 @media (max-width:1100px){ #wsPanel{width:320px} #wsTools{width:230px} #timeBar{width:calc(100% - 20px);bottom:8px} #legendBox{bottom:58px} #timeBar select{display:none} }
 /* ---------- phone: the model on its own, everything else in a drawer */
 @media (max-width:760px){
@@ -436,6 +440,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #wsMode .wsModeB{padding:6px 9px 6px 7px;gap:6px}
   #wsMode .mN{width:20px;height:20px;font-size:11px}
   #wsMode .mT b{font-size:13px}
+  #wsGrid{display:none}
   #wsRun{border-left:0;padding:0;margin-left:0}
   #wsRun #resetBtn{display:none}
   #wsRun .btn.primary{width:44px;height:40px;padding:0}
@@ -476,6 +481,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
     <div id="wsBrand"><span class="gwMark">/*__MARK__*/</span><b>GRID<i>DY</i></b></div>
     <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div><div id="evMenu" hidden></div>
+    <div class="wsg" id="wsGrid"><span class="wsl">Grid</span><select id="cellSel" aria-label="Cell size of the simulation grid"></select><span id="cellN"></span></div>
     <div class="wsg" id="wsRun"><span class="wsl">Simulate</span>
       <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">Run</span></button>
       <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>

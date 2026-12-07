@@ -124,7 +124,11 @@ svg{display:block}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
-#wsRun{margin-left:auto}
+#wsGrid{margin-left:auto}
+#wsGrid select{height:34px;max-width:250px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px}
+#wsGrid select:disabled{opacity:.5}
+#wsGrid #cellN{font-size:11.5px;color:var(--t2);white-space:nowrap;max-width:110px;line-height:1.2}
+#wsGrid.none #cellN{opacity:.6}
 #wsRun .btn{height:34px}
 #wsRun .btn svg{width:16px;height:16px}
 
@@ -421,8 +425,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
 #wsXY{font-variant-numeric:tabular-nums}
 
 /* ---------- smaller screens */
-@media (max-width:1450px){ #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
-@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #wsRun .wsl,#runAllBtn{display:none} }
+@media (max-width:1450px){ #wsGrid #cellN{display:none} #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
+@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #wsRun .wsl,#runAllBtn{display:none} #wsGrid .wsl,#wsGrid #cellN{display:none} #wsGrid select{max-width:170px} }
 @media (max-width:1100px){ #wsPanel{width:320px} #wsTools{width:230px} #timeBar{width:calc(100% - 20px);bottom:8px} #legendBox{bottom:58px} #timeBar select{display:none} }
 /* ---------- phone: the model on its own, everything else in a drawer */
 @media (max-width:760px){
@@ -436,6 +440,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #wsMode .wsModeB{padding:6px 9px 6px 7px;gap:6px}
   #wsMode .mN{width:20px;height:20px;font-size:11px}
   #wsMode .mT b{font-size:13px}
+  #wsGrid{display:none}
   #wsRun{border-left:0;padding:0;margin-left:0}
   #wsRun #resetBtn{display:none}
   #wsRun .btn.primary{width:44px;height:40px;padding:0}
@@ -476,6 +481,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
     <div id="wsBrand"><span class="gwMark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#a4532c"/><g fill="#f6ead2"><rect x="17" y="17" width="7" height="7" rx="1.2"/><rect x="28.5" y="28.5" width="7" height="7" rx="1.2"/><rect x="40" y="40" width="7" height="7" rx="1.2"/></g><g fill="none" stroke="#f6ead2" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36" rx="3.5"/><path d="M26 14v36M38 14v36M14 26h36M14 38h36"/></g></svg></span><b>GRID<i>DY</i></b></div>
     <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div><div id="evMenu" hidden></div>
+    <div class="wsg" id="wsGrid"><span class="wsl">Grid</span><select id="cellSel" aria-label="Cell size of the simulation grid"></select><span id="cellN"></span></div>
     <div class="wsg" id="wsRun"><span class="wsl">Simulate</span>
       <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">Run</span></button>
       <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>
@@ -537,7 +543,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 30 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 31 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -2849,7 +2855,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 30;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 31;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -4611,11 +4617,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
       else if (g && g.merge) { const M = g.merge; b.append(sub('Merged surface'), kv([['File', M.name], ['Pasted over the ground', haNum(M.area)], ['Step at its edge', fN(M.edgeMed, 2) + ' m typically, ' + fN(M.edgeMax, 2) + ' m at most']]), el('p', { class: 'hint', text: 'Merged in an earlier version of Griddy: its order cannot be changed. Import it again to have it in the list of surfaces.' })); }
       if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
         if (S.surfaces.length > 1) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, field('Surface in the project', select(S.surfaces.map((s, i) => [i, s.name]), S.surfaces.indexOf(g), v => setSurface(S.surfaces[+v], S.srcName.split(' – ')[0] + ' – ' + S.surfaces[+v].name, true)), true)));
-        const src0 = Math.min(g.cx, g.cy), nOf = c => (g.W * g.cx / c) * (g.H * g.cy / c), tOf = c => { const e0 = cur(); if (!S.perf || !e0 || !e0.storm) return ''; const t = estSecs(c, nOf(c), (e0.storm.durMin + S.model.runOn) * 60); return !(t === t) || t < 45 ? '' : t < 5400 ? ', about ' + Math.max(1, Math.round(t / 60)) + ' min' : ', about ' + (t / 3600).toFixed(1) + ' h'; };
-        const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m, ' + fN(nOf(auto), 0) + ' cells)']].concat(CELLS.filter(c => (g.W * g.cx / c) >= 3 && (g.H * g.cy / c) >= 3).map(c => nOf(c) > maxCells() ? [c, c + ' m  (' + fN(nOf(c), 0) + ' cells: over the limit)', true] : [c, c + ' m  (' + fN(nOf(c), 0) + ' cells' + tOf(c) + ')']));
-        const fine = CELLS.find(c => nOf(c) <= maxCells());
-        b.append(sub('Simulation grid'), el('div', { class: 'grid' }, [field('Cell size', select(opts, S.cell, v => { S.cell = v; rebuildGrid(); })), field('Cells in use', el('input', { type: 'text', value: fN(sg.nAct, 0) + ' at ' + sg.dx + ' m', disabled: true }))]),
-          el('p', { class: 'hint', text: 'Smaller cells show more detail and take longer: with each halving there are four times the cells and twice the steps. A model can have up to ' + fN(maxCells(), 0) + ' cells' + (phone.matches ? ' on a phone' : '') + ', counted over the rectangle round it; sizes that would take it over that are greyed out' + (CELLS.some(c => nOf(c) > maxCells()) ? ' (the finest this one can run at is ' + fine + ' m)' : '') + '. Auto takes the size that brings the model nearest ' + fN(AUTO_CELLS(), 0) + ' cells, and never finer than 0.5 m.' + (sg.dx < src0 * 0.999 ? ' The cells are finer than the ' + +src0.toFixed(2) + ' m levels, which are read between: the water moves in finer steps, but the ground has no more detail than the levels hold.' : '') + ' A slow run only has to be made once: it is kept, and Replay plays it back at normal speed.' }));
+        if (phone.matches) { const C = cellChoice(); b.append(sub('Simulation grid'), el('div', { class: 'grid' }, [field('Cell size', select(C.opts, S.cell, v => { S.cell = v; rebuildGrid(); })), field('Cells in use', el('input', { type: 'text', value: C.now, disabled: true }))]), el('p', { class: 'hint', text: C.hint })); }
         { const wk = surfWkid(), has = S.bld && S.bld.list.length, nOwn = has ? S.bld.list.filter(q => q.own).length : 0, nSet = has ? S.bld.list.filter(q => q.h > 0).length : 0, nUc = has ? S.bld.list.filter(q => q.ucr > 0).length : 0; b.append(sub('Buildings'));
           if (has) b.append(el('div', { class: 'grid' }, [el('label', { class: 'chk wide' }, [el('input', { type: 'checkbox', checked: S.bldOn, onchange: ev => { S.bldOn = ev.target.checked; clearResults('The buildings were switched ' + (S.bldOn ? 'in' : 'out')); dressGrid(); uiAll(); } }), 'Buildings stand in the way of the flow']),
             field(nSet ? 'Height of the rest (m)' : 'Building height (m)', num(S.bldH, { min: 0.5, max: 30, step: 0.5 }, v => { S.bldH = v; clearResults('The building height changed'); dressGrid(); uiAll(); })), field('On the model', el('input', { type: 'text', disabled: true, value: S.bldOn ? fN(sg.nBld, 0) + ' buildings, ' + haNum((sg.nBldCells + sg.nUc) * sg.dx * sg.dx) : 'switched out' }))]));
@@ -4882,7 +4884,20 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     if (r.status !== 'done' && DISP.live) return mine && RUN.state === 'running' ? pauseRun() : resumeRun();
     if (DISP.playing) { DISP.playing = false; return uiRun(); } if (r.frames.length < 2) return; if (DISP.pos >= r.frames.length - 1.001) DISP.pos = 0; DISP.live = false; DISP.playing = true; if (O.max) { O.max = false; uiTools(); } uiRun();
   }
-  function uiAll() { HM.dirty = true; renderEvents(); uiPane(); uiTools(); uiRun(); uiHud(true); renderProbe(); document.querySelector('#wsRail [data-p=results]').classList.toggle('ping', false); }
+  // the simulation grid: its cell size, in the top bar (in the Surface pane on a phone, where the bar has no room)
+  function cellChoice() {
+    const g = S.src, sg = S.sg; if (!g || !sg) return null; const src0 = Math.min(g.cx, g.cy), nOf = c => (g.W * g.cx / c) * (g.H * g.cy / c), tOf = c => { const e0 = cur(); if (!S.perf || !e0 || !e0.storm) return ''; const t = estSecs(c, nOf(c), (e0.storm.durMin + S.model.runOn) * 60); return !(t === t) || t < 45 ? '' : t < 5400 ? ', about ' + Math.max(1, Math.round(t / 60)) + ' min' : ', about ' + (t / 3600).toFixed(1) + ' h'; };
+    const auto = autoDx(g), opts = [['auto', 'Auto (' + auto + ' m, ' + fN(nOf(auto), 0) + ' cells)']].concat(CELLS.filter(c => (g.W * g.cx / c) >= 3 && (g.H * g.cy / c) >= 3).map(c => nOf(c) > maxCells() ? [c, c + ' m  (' + fN(nOf(c), 0) + ' cells: over the limit)', true] : [c, c + ' m  (' + fN(nOf(c), 0) + ' cells' + tOf(c) + ')']));
+    const fine = CELLS.find(c => nOf(c) <= maxCells());
+    return { opts, now: fN(sg.nAct, 0) + ' at ' + sg.dx + ' m', hint: 'Smaller cells show more detail and take longer: with each halving there are four times the cells and twice the steps. A model can have up to ' + fN(maxCells(), 0) + ' cells' + (phone.matches ? ' on a phone' : '') + ', counted over the rectangle round it; sizes that would take it over that are greyed out' + (CELLS.some(c => nOf(c) > maxCells()) ? ' (the finest this one can run at is ' + fine + ' m)' : '') + '. Auto takes the size that brings the model nearest ' + fN(AUTO_CELLS(), 0) + ' cells, and never finer than 0.5 m.' + (sg.dx < src0 * 0.999 ? ' The cells are finer than the ' + +src0.toFixed(2) + ' m levels, which are read between: the water moves in finer steps, but the ground has no more detail than the levels hold.' : '') + ' A slow run only has to be made once: it is kept, and Replay plays it back at normal speed.' };
+  }
+  let gridKey = null;
+  function uiGrid() {
+    const box = $('wsGrid'); if (!box) return; const C = cellChoice(), key = C ? JSON.stringify([C.opts, S.cell, C.now]) : ''; if (key === gridKey) return; gridKey = key; const sel = $('cellSel'), n = $('cellN');
+    box.classList.toggle('none', !C); sel.textContent = ''; if (!C) { sel.append(el('option', { text: 'Cell size' })); sel.disabled = true; n.textContent = 'no model yet'; box.title = 'Load a site or a surface first'; return; }
+    sel.disabled = false; for (const o of C.opts) sel.append(el('option', { value: o[0], text: o[1], selected: String(o[0]) === String(S.cell), disabled: !!o[2] })); n.textContent = C.now.replace(' at ', ' cells in use at '); box.title = C.hint;
+  }
+  function uiAll() { HM.dirty = true; renderEvents(); uiPane(); uiTools(); uiRun(); uiGrid(); uiHud(true); renderProbe(); document.querySelector('#wsRail [data-p=results]').classList.toggle('ping', false); }
 
   /* ================================================================ layers: what is drawn, switched on and off (the model is the same either way) */
   const LAYERS = [
@@ -5008,7 +5023,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   function init() {
     buildRail(); buildTools(); uiLayers(); { const b = $('layersBox'); if (PREF.get('layersShut', false)) b.classList.add('shut'); b.querySelector('.wsTt').addEventListener('click', () => { b.classList.toggle('shut'); PREF.set('layersShut', b.classList.contains('shut')); }); } bindCanvas(); bindKeys(); bindMenus(); bindSearch(); bindSiteMap();
     addEvent({ aep: 10, dur: 30 }); addEvent({ aep: 1, dur: 30 }); addEvent({ aep: 1, dur: 60 }); S.cur = 1;
-    $('runBtn').addEventListener('click', runClick); $('resetBtn').addEventListener('click', resetClick); $('runAllBtn').addEventListener('click', runAll); $('evAdd').addEventListener('click', e => { e.stopPropagation(); if ($('evMenu').hidden) evMenu(); else evMenuClose(); }); $('evMenu').addEventListener('pointerdown', e => e.stopPropagation()); document.addEventListener('pointerdown', () => { if (!$('evMenu').hidden) evMenuClose(); }); window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('evMenu').hidden) { evMenuClose(); e.stopPropagation(); } }, true);
+    $('runBtn').addEventListener('click', runClick); $('resetBtn').addEventListener('click', resetClick); $('runAllBtn').addEventListener('click', runAll); $('cellSel').addEventListener('change', ev => { S.cell = ev.target.value; gridKey = null; rebuildGrid(); }); $('evAdd').addEventListener('click', e => { e.stopPropagation(); if ($('evMenu').hidden) evMenu(); else evMenuClose(); }); $('evMenu').addEventListener('pointerdown', e => e.stopPropagation()); document.addEventListener('pointerdown', () => { if (!$('evMenu').hidden) evMenuClose(); }); window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('evMenu').hidden) { evMenuClose(); e.stopPropagation(); } }, true);
     $('tbPlay').addEventListener('click', playClick); $('tbLive').addEventListener('click', () => { DISP.live = true; DISP.playing = false; DISP.dirty = true; });
     $('tbSlider').addEventListener('input', ev => { const r = cur() && cur().res; if (!r || r.frames.length < 2) return; DISP.live = false; DISP.playing = false; const t = +ev.target.value / 1000 * r.tEnd; let p = r.frames.length - 1; for (let i = 0; i < r.frames.length - 1; i++) if (t <= r.frames[i + 1].t) { p = i + (t - r.frames[i].t) / Math.max(1e-6, r.frames[i + 1].t - r.frames[i].t); break; } DISP.pos = clamp(p, 0, r.frames.length - 1); if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; });
     $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
@@ -5025,7 +5040,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();
