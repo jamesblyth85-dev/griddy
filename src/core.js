@@ -273,8 +273,13 @@ function GriddyCoreFactory() {
     [25, 25.3, 28.6, 38.9, 45.9, 52.6, 61.4, 68.1], [30, 27.3, 30.9, 42.1, 49.7, 57.0, 66.6, 74.0], [45, 31.8, 36.0, 49.3, 58.2, 67.0, 78.7, 87.6], [60, 35.0, 39.7, 54.4, 64.4, 74.4, 87.6, 97.8],
     [90, 39.7, 45.0, 61.8, 73.5, 85.1, 101, 113], [120, 43.2, 49.0, 67.4, 80.4, 93.3, 111, 125], [180, 48.6, 55.1, 76.2, 91.1, 106, 127, 143], [270, 54.9, 62.3, 86.5, 104, 121, 146, 165],
     [360, 60.1, 68.3, 95.1, 114, 134, 161, 183], [540, 68.7, 78.2, 110, 132, 156, 188, 215], [720, 75.7, 86.5, 122, 148, 174, 212, 242], [1080, 87.3, 100, 143, 174, 206, 251, 288], [1440, 96.5, 111, 160, 196, 233, 285, 328]];
-  const BRIS_IFD = { src: 'BoM 2016 IFD', place: 'Brisbane CBD (27.47°S, 153.03°E)', builtIn: true, aeps: [63.2, 50, 20, 10, 5, 2, 1], durs: BRIS_D.map(r => r[0]), I: BRIS_D.map(r => r.slice(1).map(d => +(d / (r[0] / 60)).toFixed(3))) };
-  const aepLabel = a => { const v = +a; if (Math.abs(v - 63.2) < 0.05) return '63.2% AEP'; return (v >= 1 ? +v.toFixed(2) : v) + '% AEP'; };
+  // and the columns the BoM table on the ARR Data Hub adds: 0.5 EY (39.35%) and 0.2 EY (18.13%), and the rare 0.5%, 0.2%, 0.1% and 0.05% AEP (from 5 min; none is published for 1 to 4 min)
+  const BRIS_X = { 5: [11.8, 14.8, 28.9, 33.8, 37.8, 42.1], 10: [19.4, 24.2, 46.4, 54.1, 60.4, 67.1], 15: [24.7, 30.8, 59, 68.8, 76.8, 85.3], 20: [28.6, 35.8, 68.8, 80.3, 89.7, 99.7], 25: [31.7, 39.7, 76.8, 89.7, 100, 111], 30: [34.3, 43, 83.5, 97.7, 109, 121], 45: [40, 50.2, 99.1, 116, 130, 145], 60: [44.1, 55.5, 111, 130, 145, 162], 90: [49.9, 63.1, 128, 150, 168, 187], 120: [54.3, 68.8, 141, 165, 185, 206], 180: [61.2, 77.7, 161, 189, 211, 234], 270: [69.2, 88.2, 186, 216, 241, 268], 360: [75.8, 97, 206, 240, 267, 296], 540: [86.8, 112, 241, 280, 312, 345], 720: [96, 125, 271, 315, 351, 389], 1080: [111, 146, 324, 378, 421, 467], 1440: [123, 163, 370, 432, 483, 537] };
+  const BRIS_IFD = { src: 'BoM 2016 IFD', place: 'Brisbane CBD (27.47°S, 153.03°E)', builtIn: true, aeps: [63.2, 50, 39.35, 20, 18.13, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05], durs: BRIS_D.map(r => r[0]),
+    I: BRIS_D.map(r => { const x = BRIS_X[r[0]] || [null, null, null, null, null, null], d = [r[1], r[2], x[0], r[3], x[1], r[4], r[5], r[6], r[7], x[2], x[3], x[4], x[5]]; return d.map(v => v == null ? null : +(v / (r[0] / 60)).toFixed(3)); }) };
+  const EY = [[63.2, '1 EY'], [39.35, '0.5 EY'], [18.13, '0.2 EY']], aepLabel = a => { const v = +a, e = EY.find(q => Math.abs(v - q[0]) < 0.05); if (e) return e[1]; return (v >= 1 ? +v.toFixed(2) : v) + '% AEP'; };
+  // the storms offered at the top, frequent to rare (as many as the IFD table in use has)
+  const STD_AEPS = [63.2, 39.35, 18.13, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05];
   const durLabel = d => d < 60 ? d + ' min' : (d % 60 === 0 ? d / 60 + ' h' : +(d / 60).toFixed(2) + ' h');
 
   // an IFD table from the BoM or the ARR Data Hub (CSV or pasted text): durations down the side, AEPs across the top, depths (mm) or intensities (mm/h)
@@ -961,7 +966,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

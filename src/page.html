@@ -72,6 +72,31 @@ svg{display:block}
 #wsMode .mT small{font-size:11px;opacity:.75;white-space:nowrap}
 #wsMode .mT b .sh{display:none;font-weight:400}
 #wsMode #evAdd{padding:0 12px;border-left:1px solid #333;font-size:22px;font-weight:300;color:#bbb;flex:none}
+#wsMode #evAdd.on{background:#2c2c2c;color:#fff}
+#evMenu{position:fixed;z-index:60;width:356px;max-width:calc(100vw - 12px);background:rgba(17,17,17,.98);border:1px solid #5a5a5a;border-radius:8px;padding:9px 11px 11px;font-size:12.5px;color:#ddd;box-shadow:0 6px 22px rgba(0,0,0,.55)}
+#evMenu[hidden]{display:none}
+#evMenu .emH{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid #444}
+#evMenu .emH b{color:#fff;font-size:13.5px}
+#evMenu .bbX{background:none;border:0;color:#bbb;font-size:20px;line-height:1;cursor:pointer;padding:0 2px}
+#evMenu .emD{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+#evMenu .emD span{flex:1}
+#evMenu select{height:30px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px}
+#evMenu .emG{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#evMenu .emB{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:6px 7px;background:#242424;border:1px solid #3d3d3d;border-radius:5px;color:#eee;cursor:pointer;text-align:left;min-width:0}
+#evMenu .emB b{font-size:13px;font-weight:800;white-space:nowrap}
+#evMenu .emB small{font-size:10.5px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#evMenu .emB:hover:not(:disabled){border-color:#fff;background:#2e2e2e}
+#evMenu .emB.on{border-color:var(--ac);background:rgba(164,83,44,.22)}
+#evMenu .emB.on small{color:#ffb38a}
+#evMenu .emB:disabled{opacity:.38;cursor:default}
+#evMenu .emB2{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.gpuHow{margin:8px 0 4px;border:1px solid var(--c4);border-radius:6px;padding:6px 10px}
+.gpuHow summary{cursor:pointer;font-weight:600;color:var(--t0);font-size:12.5px}
+.gpuHow p{margin:7px 0 4px;font-size:12px;color:var(--t1,#ccc)}
+.gpuHow ol{margin:4px 0 6px;padding-left:18px;font-size:12px;line-height:1.45}
+.gpuHow li{margin-bottom:5px}
+.gpuHow code{font-size:11px;background:#222;border:1px solid #333;padding:0 4px;border-radius:3px;word-break:break-all}
+#evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
 #wsRun{margin-left:auto}
@@ -425,7 +450,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   <div id="wsTop">
     <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
     <div id="wsBrand"><span class="gwMark">/*__MARK__*/</span><b>GRID<i>DY</i></b></div>
-    <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm event">+</button></div>
+    <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div><div id="evMenu" hidden></div>
     <div class="wsg" id="wsRun"><span class="wsl">Simulate</span>
       <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">Run</span></button>
       <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>
