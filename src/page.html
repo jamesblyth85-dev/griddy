@@ -96,6 +96,20 @@ svg{display:block}
 .gpuHow ol{margin:4px 0 6px;padding-left:18px;font-size:12px;line-height:1.45}
 .gpuHow li{margin-bottom:5px}
 .gpuHow code{font-size:11px;background:#222;border:1px solid #333;padding:0 4px;border-radius:3px;word-break:break-all}
+.askBg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:12px}
+.askBox{width:520px;max-width:100%;max-height:calc(100vh - 24px);overflow:auto;background:#161616;border:1px solid #5a5a5a;border-radius:10px;padding:14px 16px 16px;color:#ddd;font-size:13px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.askBox .askH{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid #444}
+.askBox .askH b{font-size:16px;color:#fff}
+.askBox .bbX{background:none;border:0;color:#bbb;font-size:22px;line-height:1;cursor:pointer;padding:0 2px}
+.askBox .askP{margin:6px 0 8px;line-height:1.45}
+.askBox .note{margin:8px 0}
+.askBox .askC{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.askBox .askB{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 12px;background:#242424;border:1px solid #444;border-radius:6px;color:#eee;cursor:pointer}
+.askBox .askB b{font-size:13.5px}
+.askBox .askB small{font-size:11.5px;color:var(--t2);line-height:1.35}
+.askBox .askB:hover,.askBox .askB:focus-visible{border-color:#fff;outline:none}
+.askBox .askB.pri{background:#fff;border-color:#fff;color:#111}
+.askBox .askB.pri small{color:#444}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}

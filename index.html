@@ -96,6 +96,20 @@ svg{display:block}
 .gpuHow ol{margin:4px 0 6px;padding-left:18px;font-size:12px;line-height:1.45}
 .gpuHow li{margin-bottom:5px}
 .gpuHow code{font-size:11px;background:#222;border:1px solid #333;padding:0 4px;border-radius:3px;word-break:break-all}
+.askBg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:12px}
+.askBox{width:520px;max-width:100%;max-height:calc(100vh - 24px);overflow:auto;background:#161616;border:1px solid #5a5a5a;border-radius:10px;padding:14px 16px 16px;color:#ddd;font-size:13px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.askBox .askH{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid #444}
+.askBox .askH b{font-size:16px;color:#fff}
+.askBox .bbX{background:none;border:0;color:#bbb;font-size:22px;line-height:1;cursor:pointer;padding:0 2px}
+.askBox .askP{margin:6px 0 8px;line-height:1.45}
+.askBox .note{margin:8px 0}
+.askBox .askC{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.askBox .askB{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 12px;background:#242424;border:1px solid #444;border-radius:6px;color:#eee;cursor:pointer}
+.askBox .askB b{font-size:13.5px}
+.askBox .askB small{font-size:11.5px;color:var(--t2);line-height:1.35}
+.askBox .askB:hover,.askBox .askB:focus-visible{border-color:#fff;outline:none}
+.askBox .askB.pri{background:#fff;border-color:#fff;color:#111}
+.askBox .askB.pri small{color:#444}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
@@ -513,7 +527,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 24 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 25 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -686,6 +700,24 @@ function GriddyCoreFactory() {
 
   // ---- the simulation grid: square cells of size dx over the surface's extent
   function autoCell(g, target) { const wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy); for (const c of NICE) if (c >= src * 0.999 && (wid / c) * (hei / c) <= target) return c; return niceCell(Math.sqrt(wid * hei / target)); }
+  // an imported surface pasted over another (the LiDAR of a site): the levels of the top one wherever it has them, the base one everywhere else.
+  // The result covers the base's extent and keeps its gaps (the simulation area stays as drawn), at the finer of the two cell sizes (within maxN levels).
+  function mergeSurfaces(base, top, maxN) {
+    maxN = maxN || 16e6; let c = Math.max(0.1, Math.min(base.cx, base.cy, top.cx, top.cy)); const ex = base.W * base.cx, ey = base.H * base.cy;
+    while ((ex / c) * (ey / c) > maxN) c *= 2; const W = Math.max(2, Math.round(ex / c)), H = Math.max(2, Math.round(ey / c)), cx = ex / W, cy = ey / H, X0 = base.x0 - base.cx / 2, Y0 = base.y0 - base.cy / 2;
+    const Z = new Float32Array(W * H), mask = new Uint8Array(W * H), same = Math.abs(cx - base.cx) < 1e-9 && Math.abs(cy - base.cy) < 1e-9; let nTop = 0, sum = 0, sum2 = 0, nB = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, x = X0 + (i + 0.5) * cx, y = Y0 + (j + 0.5) * cy, b = same ? base.Z[k] : gridAt(base, x, y); if (!(b === b)) { Z[k] = NaN; continue; }
+      const it = Math.round((x - top.x0) / top.cx), jt = Math.round((y - top.y0) / top.cy), t = it >= 0 && jt >= 0 && it < top.W && jt < top.H && top.Z[jt * top.W + it] === top.Z[jt * top.W + it] ? gridAt(top, x, y) : NaN;
+      if (t === t) { Z[k] = t; mask[k] = 1; nTop++; const d = t - b; sum += d; sum2 += d * d; } else Z[k] = b; }
+    // the step at the edge of the pasted levels: the top against the base just inside its edge (where the two meet)
+    const steps = []; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!mask[k]) continue; const edge = (i > 0 && !mask[k - 1] && Z[k - 1] === Z[k - 1]) || (i < W - 1 && !mask[k + 1] && Z[k + 1] === Z[k + 1]) || (j > 0 && !mask[k - W] && Z[k - W] === Z[k - W]) || (j < H - 1 && !mask[k + W] && Z[k + W] === Z[k + W]); if (!edge) continue;
+      const x = X0 + (i + 0.5) * cx, y = Y0 + (j + 0.5) * cy, b = same ? base.Z[k] : gridAt(base, x, y); if (b === b) { steps.push(Math.abs(Z[k] - b)); nB++; } }
+    steps.sort((a, b) => a - b); let nIn = 0; for (let k = 0; k < top.Z.length; k++) if (top.Z[k] === top.Z[k]) nIn++;
+    const g = gridStats({ W, H, cx, cy, x0: X0 + cx / 2, y0: Y0 + cy / 2, Z, epsg: base.epsg || null, fromSite: base.fromSite || null });
+    g.merge = { cell: +cx.toFixed(4), topCell: +Math.min(top.cx, top.cy).toFixed(4), baseCell: +Math.min(base.cx, base.cy).toFixed(4), area: nTop * cx * cy, topArea: nIn * top.cx * top.cy, mean: nTop ? sum / nTop : 0, rms: nTop ? Math.sqrt(sum2 / nTop) : 0,
+      edgeMed: steps.length ? steps[steps.length >> 1] : 0, edgeMax: steps.length ? steps[steps.length - 1] : 0, edgeN: nB };
+    g.mergeMask = mask; return g;
+  }
   function makeSimGrid(g, dx) {
     const xmin = g.x0 - g.cx / 2, ymin = g.y0 - g.cy / 2, wid = g.W * g.cx, hei = g.H * g.cy;
     const W = Math.max(3, Math.floor(wid / dx + 1e-6)), H = Math.max(3, Math.floor(hei / dx + 1e-6)), N = W * H, zb = new Float32Array(N).fill(NaN), x0 = xmin + dx / 2, y0 = ymin + dx / 2;
@@ -923,12 +955,172 @@ function GriddyCoreFactory() {
       hub: { table: t.name, about: arrIfdAbout(t), datasets: m.Datasets || '', baseline: m.Baseline || m['Native Baseline'] || '', version: t.version || '', at: m['Time Accessed'] || '' } };
   }
   // MGA easting, northing -> latitude, longitude in degrees (Krüger series on GRS80, as Groundwork's): the point to ask the Data Hub about
-  const TM = (() => { const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n; return { A: a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64), k0: 0.9996, be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96, n2 / 48 + n3 / 15, 17 * n3 / 480], de: [2 * n - 2 * n2 / 3 - 2 * n3, 7 * n2 / 3 - 8 * n3 / 5, 56 * n3 / 15] }; })();
+  const TM = (() => { const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n, A = a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64);
+  return { a, f, e2: f * (2 - f), n, A, k0: 0.9996, al: [n / 2 - 2 * n2 / 3 + 5 * n3 / 16, 13 * n2 / 48 - 3 * n3 / 5, 61 * n3 / 240], be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96, n2 / 48 + n3 / 15, 17 * n3 / 480], de: [2 * n - 2 * n2 / 3 - 2 * n3, 7 * n2 / 3 - 8 * n3 / 5, 56 * n3 / 15] }; })();
+  function tmFwd(lat, lon, zone) {   // degrees -> MGA easting, northing
+    const p = lat * Math.PI / 180, dl = (lon - (zone * 6 - 183)) * Math.PI / 180, c = 2 * Math.sqrt(TM.n) / (1 + TM.n);
+    const t = Math.sinh(Math.atanh(Math.sin(p)) - c * Math.atanh(c * Math.sin(p))), xi = Math.atan(t / Math.cos(dl)), eta = Math.atanh(Math.sin(dl) / Math.sqrt(1 + t * t));
+    let E = eta, N = xi; for (let j = 1; j <= 3; j++) { E += TM.al[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); N += TM.al[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); }
+    return [500000 + TM.k0 * TM.A * E, 10000000 + TM.k0 * TM.A * N];
+  }
   function tmInv(E, N, zone) {
     const xi = (N - 10000000) / (TM.k0 * TM.A), eta = (E - 500000) / (TM.k0 * TM.A); let xp = xi, ep = eta;
     for (let j = 1; j <= 3; j++) { xp -= TM.be[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); ep -= TM.be[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); }
     const chi = Math.asin(Math.sin(xp) / Math.cosh(ep)); let q = chi; for (let j = 1; j <= 3; j++) q += TM.de[j - 1] * Math.sin(2 * j * chi);
     return [q * 180 / Math.PI, zone * 6 - 183 + Math.atan(Math.sinh(ep) / Math.cos(xp)) * 180 / Math.PI];
+  }
+
+  // ---- coordinate systems and local survey datums, as Groundwork does them (its own code: exact MGA zone and GDA94 / GDA2020 conversion; a survey placed by fitting its lot boundary to the property boundary)
+  function gda94to20(lat, lon, back) {   // the GDA94 -> GDA2020 transformation (ICSM, 7 parameters, coordinate frame rotations); back: the other way
+    const p = lat * Math.PI / 180, l = lon * Math.PI / 180, a = TM.a, e2 = TM.e2, Nn = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+    const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p), sg = back ? -1 : 1, as = Math.PI / 648000;
+    const tx = 0.06155 * sg, ty = -0.01087 * sg, tz = -0.04019 * sg, s = -0.009994e-6 * sg, rx = -0.0394924 * as * sg, ry = -0.0327221 * as * sg, rz = -0.0328979 * as * sg;
+    const X2 = tx + (1 + s) * (X + rz * Y - ry * Z), Y2 = ty + (1 + s) * (-rz * X + Y + rx * Z), Z2 = tz + (1 + s) * (ry * X - rx * Y + Z);
+    const pr = Math.hypot(X2, Y2); let p2 = Math.atan2(Z2, pr * (1 - e2)); for (let i = 0; i < 6; i++) { const N2 = a / Math.sqrt(1 - e2 * Math.sin(p2) ** 2); p2 = Math.atan2(Z2 + e2 * N2 * Math.sin(p2), pr); }
+    return [p2 * 180 / Math.PI, Math.atan2(Y2, X2) * 180 / Math.PI];
+  }
+  function crsConv(x, y, from, to) {   // a point from one coordinate system to another
+    if (from.d === to.d && !!from.geo === !!to.geo && (from.geo || from.z === to.z)) return [x, y];
+    let ll = from.geo ? [y, x] : tmInv(x, y, from.z);
+    if (from.d !== to.d) ll = gda94to20(ll[0], ll[1], from.d === '20');
+    return to.geo ? [ll[1], ll[0]] : tmFwd(ll[0], ll[1], to.z);
+  }
+  const crsOfEpsg = e => { e = +e; if (e >= 28348 && e <= 28358) return { d: '94', z: e - 28300 }; if (e >= 7846 && e <= 7859) return { d: '20', z: e - 7800 }; if (e === 4283) return { d: '94', geo: true }; if (e === 7844 || e === 4326) return { d: '20', geo: true }; return null; };
+  const crsName = c => c ? (c.d === '94' ? 'GDA94' : 'GDA2020') + (c.geo ? ' latitude / longitude' : ' / MGA zone ' + c.z) : '';
+  const crsSame = (a, b) => !!a && !!b && a.d === b.d && !!a.geo === !!b.geo && (a.geo || a.z === b.z);
+  // a grid from its own coordinate system onto the project's: every cell of a new grid (square to the project's axes) looks up its level in the old one.
+  // The conversion is worked exactly on a coarse lattice and interpolated between (it is smooth), so a big DEM is quick.
+  function gridReproject(g, from, to) {
+    const xs = [g.x0, g.x0 + (g.W - 1) * g.cx], ys = [g.y0, g.y0 + (g.H - 1) * g.cy], cs = []; for (const x of xs) for (const y of ys) cs.push(crsConv(x, y, from, to));
+    const mx = g.x0 + (g.W - 1) * g.cx / 2, my = g.y0 + (g.H - 1) * g.cy / 2, p0 = crsConv(mx, my, from, to), p1 = crsConv(mx + g.cx, my, from, to), p2 = crsConv(mx, my + g.cy, from, to);
+    let c = Math.max(0.1, Math.min(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), Math.hypot(p2[0] - p0[0], p2[1] - p0[1])));   // the source cell size, in the new system
+    const x0 = Math.min(...cs.map(q => q[0])), y0 = Math.min(...cs.map(q => q[1])), x1 = Math.max(...cs.map(q => q[0])), y1 = Math.max(...cs.map(q => q[1])), n0 = ((x1 - x0) / c + 1) * ((y1 - y0) / c + 1); if (n0 > 16e6) c *= Math.sqrt(n0 / 16e6);
+    const W = Math.floor((x1 - x0) / c) + 1, H = Math.floor((y1 - y0) / c) + 1, Z = new Float32Array(W * H), S = 16, LW = Math.ceil((W - 1) / S) + 1, LH = Math.ceil((H - 1) / S) + 1, LX = new Float64Array(LW * LH), LY = new Float64Array(LW * LH);
+    for (let j = 0; j < LH; j++) for (let i = 0; i < LW; i++) { const q = crsConv(x0 + Math.min(W - 1, i * S) * c, y0 + Math.min(H - 1, j * S) * c, to, from); LX[j * LW + i] = q[0]; LY[j * LW + i] = q[1]; }
+    for (let j = 0; j < H; j++) { const lj = Math.min(LH - 2, Math.floor(j / S)), j0 = lj * S, j1 = Math.min(H - 1, (lj + 1) * S), ty = j1 > j0 ? (j - j0) / (j1 - j0) : 0;
+      for (let i = 0; i < W; i++) { const li = Math.min(LW - 2, Math.floor(i / S)), i0 = li * S, i1 = Math.min(W - 1, (li + 1) * S), tx = i1 > i0 ? (i - i0) / (i1 - i0) : 0, k00 = lj * LW + li, k10 = k00 + 1, k01 = k00 + LW, k11 = k01 + 1;
+        const sx = (LX[k00] * (1 - tx) + LX[k10] * tx) * (1 - ty) + (LX[k01] * (1 - tx) + LX[k11] * tx) * ty, sy = (LY[k00] * (1 - tx) + LY[k10] * tx) * (1 - ty) + (LY[k01] * (1 - tx) + LY[k11] * tx) * ty;
+        Z[j * W + i] = gridAt(g, sx, sy); } }
+    return gridStats({ x0, y0, cx: c, cy: c, W, H, Z, epsg: null });
+  }
+  // a grid in a local survey datum, laid onto MGA through an overlay's transform T (rotation, scale, shift): resampled onto a grid square to MGA
+  function gridToGround(g, T) {
+    const cs = [[g.x0, g.y0], [g.x0 + (g.W - 1) * g.cx, g.y0], [g.x0, g.y0 + (g.H - 1) * g.cy], [g.x0 + (g.W - 1) * g.cx, g.y0 + (g.H - 1) * g.cy]].map(q => ovToGround(T, q[0], q[1]));
+    const x0 = Math.min(...cs.map(q => q[0])), y0 = Math.min(...cs.map(q => q[1])), x1 = Math.max(...cs.map(q => q[0])), y1 = Math.max(...cs.map(q => q[1]));
+    let c = Math.min(g.cx, g.cy) * T.s; const n0 = ((x1 - x0) / c + 1) * ((y1 - y0) / c + 1); if (n0 > 16e6) c *= Math.sqrt(n0 / 16e6);
+    const W = Math.floor((x1 - x0) / c) + 1, H = Math.floor((y1 - y0) / c) + 1, Z = new Float32Array(W * H), kz = T.s < 0.01 && g.zmax > 1700 ? 0.001 : 1;   // (a survey in millimetres has its levels in millimetres too)
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const l = ovToLocal(T, x0 + i * c, y0 + j * c); Z[j * W + i] = gridAt(g, l[0], l[1]) * kz; }
+    return gridStats({ x0, y0, cx: c, cy: c, W, H, Z, epsg: null, mm: kz !== 1 });
+  }
+  const ovAreaS = r => { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  function ovCentroid(r) { let A = 0, X = 0, Y = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n], c = p[0] * q[1] - q[0] * p[1]; A += c; X += (p[0] + q[0]) * c; Y += (p[1] + q[1]) * c; } if (Math.abs(A) < 1e-12) { let sx = 0, sy = 0; for (const p of r) { sx += p[0]; sy += p[1]; } return [sx / r.length, sy / r.length]; } return [X / (3 * A), Y / (3 * A)]; }
+  function ovClean(ring) {   // drop the repeated last point, duplicates and points on a straight run
+    let r = ring.slice(); if (r.length > 1 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-9) r.pop();
+    const sz = Math.sqrt(Math.abs(ovAreaS(r))) || 1, tol = 0.002 * sz;
+    for (let pass = 0; pass < 3; pass++) {
+      const out = []; for (let i = 0; i < r.length; i++) {
+        const a = out.length ? out[out.length - 1] : r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < tol) continue;
+        const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1, d = Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / L; if (d < tol * 0.5) continue; out.push(b);
+      }
+      if (out.length === r.length || out.length < 3) { r = out.length >= 3 ? out : r; break; } r = out;
+    }
+    return r;
+  }
+  const ovToGround = (T, x, y) => { const c = Math.cos(T.r) * T.s, sn = Math.sin(T.r) * T.s; return [T.tx + c * x - sn * y, T.ty + sn * x + c * y]; };
+  const ovToLocal = (T, X, Y) => { const c = Math.cos(T.r) / T.s, sn = Math.sin(T.r) / T.s, dx = X - T.tx, dy = Y - T.ty; return [c * dx + sn * dy, -sn * dx + c * dy]; };
+  function ovSolve(locals, grounds, fixS) {   // least-squares similarity (scale, rotation, move) for 2 or more point pairs; returns the transform and the residuals in metres
+    const n = locals.length; if (n < 2) return null;
+    let lx = 0, ly = 0, gx = 0, gy = 0; for (let i = 0; i < n; i++) { lx += locals[i][0]; ly += locals[i][1]; gx += grounds[i][0]; gy += grounds[i][1]; } lx /= n; ly /= n; gx /= n; gy /= n;
+    let re = 0, im = 0, den = 0;   // a = sum conj(p) q / sum |p|^2  (complex)
+    for (let i = 0; i < n; i++) { const px = locals[i][0] - lx, py = locals[i][1] - ly, qx = grounds[i][0] - gx, qy = grounds[i][1] - gy; re += px * qx + py * qy; im += px * qy - py * qx; den += px * px + py * py; }
+    if (den < 1e-18) return null; re /= den; im /= den; const r = Math.atan2(im, re), s = fixS || Math.hypot(re, im); if (s < 1e-12) return null; if (fixS) { re = s * Math.cos(r); im = s * Math.sin(r); }
+    const T = { s, r, tx: gx - (re * lx - im * ly), ty: gy - (im * lx + re * ly) };
+    const res = locals.map((p, i) => { const g = ovToGround(T, p[0], p[1]); return Math.hypot(g[0] - grounds[i][0], g[1] - grounds[i][1]); });
+    return { T, res };
+  }
+  const ovAng = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
+  function ovDense(r, n) {   // about n points round a closed ring, vertices included
+    const per = r.reduce((s, p, i) => s + Math.hypot(p[0] - r[(i + 1) % r.length][0], p[1] - r[(i + 1) % r.length][1]), 0), st = per / n, out = [];
+    for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(L / st)); for (let j = 0; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); }
+    return out;
+  }
+  function ovNearRing(p, R) {   // the nearest point on a closed ring
+    let best = null;
+    for (let i = 0; i < R.length; i++) {
+      const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0, q = [a[0] + t * dx, a[1] + t * dy], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!best || d < best.d) best = { d, q };
+    }
+    return best;
+  }
+  function ovIcp(P, Q, T0, iters, fixS) {   // slide the proposed outline onto the site outline: pair each point with the nearest point on the other outline, solve, repeat
+    const dP = ovDense(P, 160), dQ = ovDense(Q, 160); let T = Object.assign({}, T0);
+    for (let it = 0; it < iters; it++) {
+      const loc = [], gro = [], dd = [];
+      for (const p of dP) { const g = ovToGround(T, p[0], p[1]), n = ovNearRing(g, Q); loc.push(p); gro.push(n.q); dd.push(n.d); }
+      for (const q of dQ) { const l = ovToLocal(T, q[0], q[1]), n = ovNearRing(l, P); loc.push(n.q); gro.push(q); const g = ovToGround(T, n.q[0], n.q[1]); dd.push(Math.hypot(g[0] - q[0], g[1] - q[1])); }
+      const med = dd.slice().sort((a, b) => a - b)[dd.length >> 1], cut = Math.max(2.5 * med, 1e-6), L2 = [], G2 = [];
+      for (let i = 0; i < dd.length; i++) if (dd[i] <= cut) { L2.push(loc[i]); G2.push(gro[i]); }
+      if (L2.length < 6) break; const sol = ovSolve(L2, G2, fixS); if (!sol) break;
+      const moved = Math.hypot(sol.T.tx - T.tx, sol.T.ty - T.ty) + Math.abs(sol.T.r - T.r) * 10 + Math.abs(Math.log(sol.T.s / T.s)) * 10; T = sol.T; if (moved < 1e-7) break;
+    }
+    return T;
+  }
+
+  // every closed outline in a DXF, with its layer: closed polylines, and lines and open polylines that join up end to end (a lot boundary is often drawn in pieces)
+  function dxfRings(txt) {
+    const L = String(txt).split(/\r?\n/), out = [], segs = []; let i = 0; const n = L.length;
+    const ent = () => { const t = L[i + 1].trim(), v = { t, lay: '', f: 0, P: [], x: [], y: [] }; i += 2; for (; i + 1 < n; i += 2) { const c = L[i].trim(); if (c === '0') break; const val = L[i + 1].trim(); if (c === '8') v.lay = val; else if (c === '70') v.f = +val | 0; else if (c === '10') v.x.push(+val); else if (c === '20') v.y.push(+val); else if (c === '11') v.x2 = +val; else if (c === '21') v.y2 = +val; } return v; };
+    const add = (P, lay, closed) => { if (P.length > 1 && Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) < 1e-9) { P = P.slice(0, -1); closed = true; } if (closed && P.length >= 3) { const r = ovClean(P); if (r.length >= 3 && Math.abs(ovAreaS(r)) > 1e-9) out.push({ ring: r, lay, area: Math.abs(ovAreaS(r)) }); } else for (let k = 1; k < P.length; k++) segs.push([P[k - 1], P[k], lay]); };
+    while (i + 1 < n && out.length < 5000) {
+      if (L[i].trim() !== '0') { i += 2; continue; } const t = L[i + 1].trim();
+      if (t === 'LWPOLYLINE') { const v = ent(); add(v.x.map((x, k) => [x, v.y[k]]).filter(q => isFinite(q[0]) && isFinite(q[1])), v.lay, !!(v.f & 1)); continue; }
+      if (t === 'LINE') { const v = ent(); if (isFinite(v.x[0]) && isFinite(v.y[0]) && isFinite(v.x2) && isFinite(v.y2)) segs.push([[v.x[0], v.y[0]], [v.x2, v.y2], v.lay]); continue; }
+      if (t === 'POLYLINE') { const v = ent(), P = []; if (v.f & (16 | 64)) continue;   // (a polygon or polyface mesh is not an outline)
+        while (i + 1 < n && L[i].trim() === '0' && L[i + 1].trim() === 'VERTEX') { const w = ent(); if (!(w.f & 128) && isFinite(w.x[0]) && isFinite(w.y[0])) P.push([w.x[0], w.y[0]]); } add(P, v.lay, !!(v.f & 1)); continue; }
+      i += 2;
+    }
+    // the pieces joined up, layer by layer, where exactly two meet at a point
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const g of segs) for (const q of [g[0], g[1]]) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    const tol = Math.max(1e-6, Math.hypot(x1 - x0, y1 - y0) * 2e-7), key = q => Math.round(q[0] / tol) + ',' + Math.round(q[1] / tol), byLay = new Map();
+    for (const g of segs) { if (!byLay.has(g[2])) byLay.set(g[2], []); byLay.get(g[2]).push(g); }
+    for (const [lay, S] of byLay) { if (S.length > 60000) continue; const at = new Map(), used = new Uint8Array(S.length); S.forEach((g, k) => { for (const e of [0, 1]) { const kk = key(g[e]); if (!at.has(kk)) at.set(kk, []); at.get(kk).push(k); } });
+      for (let s0 = 0; s0 < S.length && out.length < 5000; s0++) { if (used[s0]) continue; const P = [S[s0][0], S[s0][1]], idx = [s0]; let cur = S[s0][1], k = s0, ok = false;
+        for (let step = 0; step < 4000; step++) { const nb = at.get(key(cur)); if (!nb || nb.length !== 2) break; const nx = nb[0] === k ? nb[1] : nb[0]; if (nx === s0) { ok = true; break; } if (idx.includes(nx)) break; const g = S[nx], fwd = key(g[0]) === key(cur); cur = fwd ? g[1] : g[0]; P.push(cur); idx.push(nx); k = nx; }
+        if (ok) { for (const q of idx) used[q] = 1; P.pop(); const r = ovClean(P); if (r.length >= 3 && Math.abs(ovAreaS(r)) > 1e-9) out.push({ ring: r, lay, area: Math.abs(ovAreaS(r)), joined: true }); } } }
+    return out;
+  }
+  // the share of two outlines that overlaps (intersection over union), counted on a fine lattice over the two
+  function ringIoU(A, B) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of A.concat(B)) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    const N = 72, dx = (x1 - x0) / N, dy = (y1 - y0) / N; if (!(dx > 0 && dy > 0)) return 0; let a = 0, b = 0, ab = 0;
+    const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const p = P[i], q = P[j]; if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) c = !c; } return c; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = x0 + (i + 0.5) * dx, y = y0 + (j + 0.5) * dy, ia = inside(A, x, y), ib = inside(B, x, y); if (ia) a++; if (ib) b++; if (ia && ib) ab++; } return ab / Math.max(1, a + b - ab); }
+  // Groundwork's outline fit, for survey data: which closed outline in the survey is the lot, and how it turns and moves onto the property boundary Q
+  // (at its own scale: metres, or millimetres). extra(T): a further score (higher is better), to choose between near-equal answers (the half-turned lot).
+  // Returns { T, iou, c, alts, ambig } or null
+  function fitBoundary(cands, Q, extra) {
+    Q = ovClean(Q); const aQ = Math.abs(ovAreaS(Q)), cQ = ovCentroid(Q), sz = Math.sqrt(aQ), pQ = Q.reduce((s, p, i) => s + Math.hypot(p[0] - Q[(i + 1) % Q.length][0], p[1] - Q[(i + 1) % Q.length][1]), 0), compQ = 4 * Math.PI * aQ / (pQ * pQ);
+    const BDY_RE = /lot|bound|bdy|bndy|\bbnd|cadas|parcel|title|propert|\bsite\b|site[_ -]?(line|bdy|bound)|bdry|(^|[^a-z])rp([^a-z]|$)/i, bdyLay = c => !!c.lay && BDY_RE.test(c.lay) && !/text|txt|label|anno|dim|hatch|no\.?$|num/i.test(c.lay);
+    const U = [1, 0.001], pre = []; for (const c of cands) { const u = U.find(v => { const a = c.area * v * v; return a > aQ * 0.6 && a < aQ * 1.6; }); if (!u) continue; const r = c.ring, p = r.reduce((s, q, i) => s + Math.hypot(q[0] - r[(i + 1) % r.length][0], q[1] - r[(i + 1) % r.length][1]), 0), comp = 4 * Math.PI * c.area / (p * p);
+      pre.push({ c, u, score: Math.abs(Math.log(comp / compQ)) + 0.25 * Math.abs(r.length - Q.length) / Math.max(r.length, Q.length) + Math.abs(Math.log(c.area * u * u / aQ)) - (bdyLay(c) ? 0.6 : 0) }); }
+    pre.sort((a, b) => a.score - b.score); if (!pre.length) return null;
+    const withT = (ring, T) => ring.map(p => ovToGround(T, p[0], p[1])), evalT = (ring, T) => ringIoU(withT(ring, T), Q);
+    const edges = r => r.map((p, i) => { const q = r[(i + 1) % r.length]; return { a: Math.atan2(q[1] - p[1], q[0] - p[0]), l: Math.hypot(q[0] - p[0], q[1] - p[1]) }; }).sort((u, v) => v.l - u.l).slice(0, 5), eQ = edges(Q);
+    const fromRot = (c, s0, rot) => { const cP = ovCentroid(c.ring), cr = Math.cos(rot) * s0, sr = Math.sin(rot) * s0; return { s: s0, r: rot, tx: cQ[0] - (cr * cP[0] - sr * cP[1]), ty: cQ[1] - (sr * cP[0] + cr * cP[1]) }; };
+    const hyps = []; for (const { c, u } of pre.slice(0, 20)) { const rots = new Set(), found = []; for (const a of edges(c.ring)) for (const b of eQ) { rots.add(Math.round(ovAng(b.a - a.a) * 573) / 573); rots.add(Math.round(ovAng(b.a - a.a + Math.PI) * 573) / 573); }
+      for (const rot of rots) { const T = fromRot(c, u, rot); found.push({ c, u, T, iou: evalT(c.ring, T) }); } found.sort((a, b) => b.iou - a.iou); const keep = [];
+      for (const h of found) { if (keep.length >= 4) break; if (keep.every(k => Math.abs(ovAng(k.T.r - h.T.r)) > 0.05)) keep.push(h); } hyps.push(...keep); }
+    if (!hyps.length) return null; hyps.forEach(h => { h.e0 = h.iou + (bdyLay(h.c) ? 0.3 : 0) + 0.02 * Math.cos(h.T.r); }); hyps.sort((a, b) => b.e0 - a.e0);
+    const polish = h => { const P = h.c.ring; let T = Object.assign({}, h.T), cur = h.iou, st = [0.02 * sz, 0.02 * sz, 0.01];
+      for (let it = 0; it < 50 && st[0] > 1e-4 * sz; it++) { let moved = false; for (let k = 0; k < 3; k++) for (const sg of [1, -1]) { const V = Object.assign({}, T); if (k === 0) V.tx += sg * st[0]; else if (k === 1) V.ty += sg * st[1]; else { const cr = Math.cos(sg * st[2]), sr = Math.sin(sg * st[2]), dx = V.tx - cQ[0], dy = V.ty - cQ[1]; V.r += sg * st[2]; V.tx = cQ[0] + cr * dx - sr * dy; V.ty = cQ[1] + sr * dx + cr * dy; } const v = evalT(P, V); if (v > cur + 1e-5) { cur = v; T = V; moved = true; } } if (!moved) st = st.map(v => v / 2); }
+      if (cur > 0.35) { const V = ovIcp(P, Q, T, 14, h.u), v = evalT(P, V); if (v >= cur - 0.004) { T = V; cur = Math.max(cur, v); } }
+      if (P.length === Q.length && cur > 0.6) { let best = null; for (const dir of [1, -1]) for (let sh = 0; sh < Q.length; sh++) { const lp = P.map((_, i) => P[(dir * i + sh + Q.length * 2) % Q.length]), sol = ovSolve(lp, Q, h.u); if (!sol || Math.abs(ovAng(sol.T.r - T.r)) > 0.45) continue; const rms = Math.sqrt(sol.res.reduce((s, v) => s + v * v, 0) / Q.length); if (!best || rms < best.rms) best = { rms, T: sol.T }; }
+        if (best) { const v = evalT(P, best.T); if (v >= cur - 0.01) { T = best.T; cur = Math.max(cur, v); } } }
+      const res = ovDense(P, 120).map(p => ovNearRing(ovToGround(T, p[0], p[1]), Q).d).sort((a, b) => a - b);
+      return { c: h.c, u: h.u, T, iou: cur, med: res[res.length >> 1], e1: cur + (bdyLay(h.c) ? 0.3 : 0) + 0.02 * Math.cos(T.r) }; };
+    const fin = hyps.slice(0, 10).map(polish).sort((a, b) => b.e1 - a.e1), top = fin.filter(h => h.e1 >= fin[0].e1 - 0.12).slice(0, 5);
+    for (const h of top) { h.x = extra ? extra(h.T) : 0; h.e2 = h.e1 + h.x; } top.sort((a, b) => b.e2 - a.e2); const best = top[0];
+    return { T: best.T, iou: best.iou, med: best.med, c: best.c, lay: best.c.lay, bdy: bdyLay(best.c), alts: top.length, x: best.x, ambig: top.some(h => h !== best && Math.abs(ovAng(h.T.r - best.T.r)) > 2.4 && best.e2 - h.e2 < 0.04) };
   }
 
   // ARR Data Hub temporal patterns (the …_Increments.csv file): EventID, Duration, TimeStep, Region, AEP band, then the percentage in each time step
@@ -1510,7 +1702,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
@@ -2482,7 +2674,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 24;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 25;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -2661,6 +2853,69 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; S.dams = []; S.gauges = []; bldMenuClose(); beStop(); bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
+  // a choice put to the user in a box over the page: resolves with the id of the button pressed (null for Esc or the ×)
+  function askChoice(o) { return new Promise(res => { const bg = el('div', { class: 'askBg', id: 'askBg' }), done = v => { window.removeEventListener('keydown', key, true); bg.remove(); res(v); }, key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } };
+    bg.append(el('div', { class: 'askBox', role: 'dialog', 'aria-modal': 'true' }, [el('div', { class: 'askH' }, [el('b', { text: o.title }), el('button', { type: 'button', class: 'bbX', text: '×', title: 'Cancel', onclick: () => done(null) })]),
+      ...(o.text || []).map(t => el('p', { class: 'askP', text: t })), o.rows ? kv(o.rows) : null, o.warn ? el('div', { class: 'note', text: o.warn }) : null,
+      el('div', { class: 'askC' }, o.choices.map(c => el('button', { type: 'button', class: 'askB' + (c.primary ? ' pri' : ''), id: 'ask_' + c.id, onclick: () => done(c.id) }, [el('b', { text: c.label }), c.desc ? el('small', { text: c.desc }) : null])))]));
+    document.body.append(bg); window.addEventListener('keydown', key, true); const f = bg.querySelector('.askB.pri') || bg.querySelector('.askB'); if (f) f.focus(); }); }
+  // a surface brought in while the model is a searched site: offered to be pasted over the site's ground (the LiDAR) rather than to replace it
+  // where an imported surface lies, as Groundwork works it out: the coordinate system it says it is in (or the one that puts it on the site), converted exactly to the
+  // site's (GDA94 to GDA2020, another zone, latitude / longitude), or a local survey datum, placed by fitting the survey's lot boundary to the property boundary
+  const fDist = d => d == null ? '' : d < 300 ? 'lands on the site' : 'lands about ' + (d >= 1000 ? (d / 1000).toFixed(d < 10000 ? 1 : 0) + ' km' : Math.round(d) + ' m') + ' from the site';
+  function pickOne(accept) { return new Promise(res => { const f = el('input', { type: 'file', accept, hidden: true }); let done = false; const fin = v => { if (done) return; done = true; f.remove(); res(v); }; f.addEventListener('change', () => fin(f.files && f.files[0] || null)); f.addEventListener('cancel', () => fin(null)); document.body.append(f); f.click(); }); }
+  async function placeSurface(g, name, site, o) {
+    const wk = site.subj.wkid, P = Core.crsOfEpsg(wk) || { d: '20', z: wk % 100 }, det = Core.crsOfEpsg(g.epsg); g.placed = null;
+    if (det && Core.crsSame(det, P)) return { g, how: Core.crsName(P) + ', as the site' };
+    const Rg = site.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0], cS = Core.ovCentroid(Rg), mid = [g.x0 + (g.W - 1) * g.cx / 2, g.y0 + (g.H - 1) * g.cy / 2], geoLike = Math.abs(mid[0]) <= 180 && Math.abs(mid[1]) <= 90;
+    const away = c => { try { const q = Core.crsConv(mid[0], mid[1], c, P); return Math.hypot(q[0] - cS[0], q[1] - cS[1]); } catch (e) { return null; } }, list = [];
+    const addC = (c, tag, always) => { if (!c || list.some(x => x.crs && Core.crsSame(x.crs, c))) return; const d = geoLike === !!c.geo ? away(c) : null; if (!always && !(d != null && d < 3000)) return; list.push({ id: 'c' + list.length, crs: c, d, label: Core.crsName(c) + (tag || ''), desc: (fDist(d) || 'does not fit these coordinates') + (Core.crsSame(c, P) ? '' : '; converted exactly to ' + Core.crsName(P)) }); };
+    addC(det, ' – what the file says', true); addC(P, ' – the site\'s', !geoLike); addC({ d: P.d === '20' ? '94' : '20', z: P.z }, '', !geoLike); if (geoLike) { addC({ d: '20', geo: true }, '', true); addC({ d: '94', geo: true }, '', true); } for (const z of [56, 55, 54]) for (const d of ['20', '94']) addC({ d, z });
+    const rings = o.dxf ? Core.dxfRings(o.dxf) : [], aQ = Site.ringArea(Rg), lotLike = rings.filter(c => [1, 0.001].some(u => c.area * u * u > aQ * 0.6 && c.area * u * u < aQ * 1.6)).length;
+    const near = list.filter(x => x.d != null && x.d < 300), choices = list.map(x => ({ id: x.id, label: x.label, desc: x.desc }));
+    if (lotLike) choices.push({ id: 'fit', label: 'Local survey datum: fit its lot boundary to the property boundary', desc: 'Its own coordinates. The outline in it that matches the lot (' + lotLike + ' found) is turned and moved onto the property boundary, as Groundwork places a survey.' });
+    choices.push({ id: 'survey', label: 'Local survey datum: from the survey DXF…', desc: 'Its own coordinates, the same as a survey drawing with the lot boundary on it: pick that DXF and its boundary is fitted to the property boundary.' }, { id: 'asis', label: 'Use its coordinates as they are', desc: fDist(away(P)) || 'as in the file' }, { id: 'cancel', label: 'Cancel' });
+    const best = det ? choices[0] : near.length ? choices.find(c => c.id === (near.find(q => Core.crsSame(q.crs, P)) || near.sort((a, b) => a.d - b.d)[0]).id)   // (the site's own, when it lands on the site: GDA94 and GDA2020 cannot be told apart by where they land)
+      : lotLike ? choices.find(c => c.id === 'fit') : choices.find(c => c.id === 'survey'); best.primary = true; choices.sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
+    busy(''); const r = await askChoice({ title: 'Coordinates of ' + name, text: ['What coordinate system is ' + name + ' in? ' + (det ? 'The file says ' + Core.crsName(det) + '.' : 'The file does not say.') + ' The site is in ' + Core.crsName(P) + (P.d === '20' ? ' (GDA94 and GDA2020 are about 1.5 m apart here)' : '') + '.'], choices });
+    if (!r || r === 'cancel') return null; if (r === 'asis') return { g, how: 'its own coordinates, used as they are' };
+    const x = list.find(q => q.id === r); if (x) { if (Core.crsSame(x.crs, P)) return { g, how: Core.crsName(P) };
+      busy('Converting ' + name + ' from ' + Core.crsName(x.crs) + ' to ' + Core.crsName(P) + '…'); await tickUI(); const g2 = Core.gridReproject(g, x.crs, P); g2.epsg = wk; busy(''); return { g: g2, how: Core.crsName(x.crs) + ', converted exactly to ' + Core.crsName(P) + ' (Krüger series; GDA94 to GDA2020 by the ICSM 7-parameter transformation)' }; }
+    let cands = rings, from = name; if (r === 'survey') { const f = await pickOne('.dxf'); if (!f) return null; from = f.name; if (!/\.dxf$/i.test(f.name)) { setStatus(f.name + ': the survey has to be a DXF (save a DWG as DXF first).', 'warn'); return null; } cands = Core.dxfRings(await f.text()); }
+    busy('Fitting the lot boundary in ' + from + ' to the property boundary…'); await tickUI();
+    const base = S.src, pts = []; for (let k = 0, st = Math.max(1, Math.floor(g.W * g.H / 2500)); k < g.Z.length && pts.length < 600; k += st) { const z = g.Z[k]; if (z === z) pts.push([g.x0 + (k % g.W) * g.cx, g.y0 + Math.floor(k / g.W) * g.cy, z]); }
+    const lev = T => { const kz = T.s < 0.01 && g.zmax > 1700 ? 0.001 : 1, d = []; for (const q of pts) { const w = Core.ovToGround(T, q[0], q[1]), b = Core.gridAt(base, w[0], w[1]); if (b === b) d.push(q[2] * kz - b); } if (d.length < 20) return { n: d.length }; d.sort((a, b) => a - b); const m = d[d.length >> 1]; let s2 = 0; for (const v of d) s2 += (v - m) * (v - m); return { n: d.length, off: m, rms: Math.sqrt(s2 / d.length) }; };
+    const fit = Core.fitBoundary(cands, Rg, T => { const L = lev(T); return L.rms == null ? 0 : -0.1 * Math.min(3, L.rms); }); busy('');
+    if (!fit || fit.iou < 0.5) { setStatus('No outline in ' + from + ' matches the property boundary' + (fit ? ' (the best overlaps it ' + Math.round(fit.iou * 100) + '%)' : '') + ', so ' + name + ' could not be placed. Check the survey has the lot boundary on it, as closed polylines or lines that join up.', 'warn'); return null; }
+    const L = lev(fit.T), deg = Core.ovToGround ? ((fit.T.r * 180 / Math.PI) % 360 + 360) % 360 : 0;
+    const ok = await askChoice({ title: 'Placed on the property boundary', text: ['The outline ' + (fit.lay ? 'on layer ' + fit.lay + ' ' : '') + 'in ' + from + ' matches the property boundary: ' + Math.round(fit.iou * 100) + '% overlap, within ' + fN(fit.med, 2) + ' m along its sides (median). The survey is turned ' + fN(deg > 180 ? deg - 360 : deg, 2) + '° and moved onto the site' + (fit.T.s < 0.01 ? ', from millimetres' : '') + '.'],
+      rows: L.rms != null ? [['Levels against the ' + (S.site ? groundName(S.site) : 'ground'), fN(Math.abs(L.off), 2) + ' m ' + (L.off >= 0 ? 'above' : 'below') + ' it typically, varying by ' + fN(L.rms, 2) + ' m (rms), at ' + L.n + ' points']] : null,
+      warn: fit.ambig ? 'The lot looks much the same turned half round: the way round was taken from where the levels agree with the ground. Check it.' : fit.med > 0.5 ? 'The fit is loose: check the outline is the lot boundary.' : '',
+      choices: [{ id: 'yes', primary: true, label: 'Use this placement' }, { id: 'no', label: 'Cancel' }] });
+    if (ok !== 'yes') return null; busy('Placing ' + name + '…'); await tickUI(); const g2 = Core.gridToGround(g, fit.T); g2.epsg = wk; busy('');
+    return { g: g2, how: 'local survey datum, placed by fitting the lot boundary' + (fit.lay ? ' (layer ' + fit.lay + ')' : '') + ' in ' + from + ' to the property boundary: ' + Math.round(fit.iou * 100) + '% overlap, ' + fN(fit.med, 2) + ' m median, turned ' + fN(deg > 180 ? deg - 360 : deg, 2) + '°' + (fit.T.s < 0.01 ? ', millimetres to metres' : '') };
+  }
+  async function takeSurface(g, name, keepNet, o) {
+    const site0 = S.src && S.src.fromSite ? S.site : null; if (!site0 || !S.sg || !(g.n > 8)) return setSurface(g, name, keepNet);
+    const pl = await placeSurface(g, name, site0, o || {}); if (!pl) { setStatus(name + ' was not used: the model is as it was.'); return; } g = pl.g; g.placed = pl.how;
+    const base = S.src, site = site0;
+    const bx0 = base.x0 - base.cx / 2, by0 = base.y0 - base.cy / 2, bx1 = bx0 + base.W * base.cx, by1 = by0 + base.H * base.cy; let nIn = 0, nAll = 0;
+    for (let j = 0; j < g.H; j++) for (let i = 0; i < g.W; i++) { const z = g.Z[j * g.W + i]; if (!(z === z)) continue; nAll++; const x = g.x0 + i * g.cx, y = g.y0 + j * g.cy; if (x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && Core.gridAt(base, x, y) === Core.gridAt(base, x, y)) nIn++; }
+    if (!nIn) return setSurface(g, name, keepNet);   // (nowhere over the site: nothing to merge with, so it is taken on its own, as before)
+    const A = c => c * g.cx * g.cy, wk = site.subj.wkid, gEp = g.epsg || 0, odd = gEp && wk && gEp !== wk && !(Math.abs(gEp - wk) === 0), gnd = groundName(site);
+    busy(''); const pick = await askChoice({ title: 'Keep the ' + (site.dem && site.dem.lidar ? 'LiDAR' : 'surveyed') + ' ground around it?', id: 'merge',
+      text: [name + ' lies over the site. The model\'s ground is the Queensland Government ' + gnd + ': the imported levels can be pasted over it, replacing it only where the file has levels, with the ' + (site.dem && site.dem.lidar ? 'LiDAR' : 'State\'s ground') + ' kept all round.'],
+      rows: [['Imported surface', haNum(A(nAll)) + ' of levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Over the simulation area', haNum(A(nIn)) + (nAll - nIn > 0 ? ' (' + haNum(A(nAll - nIn)) + ' lies outside it and would be left out of a merge)' : '')], ['The model now', S.srcName + ', ' + gnd]],
+      warn: odd ? 'The file says EPSG:' + gEp + ' and the site is in EPSG:' + wk + '. They must be the same datum and zone to line up: check before merging.' : !gEp ? 'The file does not say what coordinates it is in: it is taken to be in the site\'s (EPSG:' + wk + ').' : '',
+      choices: [{ id: 'merge', primary: true, label: 'Merge it over the ' + (site.dem && site.dem.lidar ? 'LiDAR' : 'site ground'), desc: 'The imported levels replace the ground where the file has them. The ground around them, the aerial, the lots, the buildings and the council pits and pipes all stay.' },
+        { id: 'only', label: 'Use the imported surface on its own', desc: 'Starts again from the file: the site, its ground, the aerial and the council data go.' }, { id: 'cancel', label: 'Cancel', desc: 'Leave the model as it is.' }] });
+    if (pick === 'only') return setSurface(g, name, keepNet); if (pick !== 'merge') { setStatus(name + ' was not used: the model is as it was.'); return; }
+    busy('Merging ' + name + ' over the ' + gnd + '…'); await tickUI(); try { mergeSurface(g, name); } finally { busy(''); }
+  }
+  function mergeSurface(g, name) { const base0 = S.src.base0 || S.src, m = Core.mergeSurfaces(S.src, g, Math.max(maxCells() * 1.6, 4e6)); if (!m.merge.area) throw new Error('none of its levels lies over the model');
+    m.base0 = base0; m.merge.name = name; m.merge.placed = g.placed || ''; m.merge.over = S.src.merge ? (S.src.merge.over || [S.src.merge.name]).concat(S.src.merge.name) : []; m.mergeMask = null; S.src = m; S.surfaces = []; clearResults('The ground changed'); rebuildGrid(); uiAll(); const M = m.merge;
+    setStatus(name + ' merged over the ' + (S.site ? groundName(S.site) : 'ground') + ': ' + haNum(M.area) + ' of imported levels, the rest as it was. Levels now at ' + M.cell + ' m. On average the imported levels are ' + fN(Math.abs(M.mean), 2) + ' m ' + (M.mean >= 0 ? 'above' : 'below') + ' the LiDAR they replace; at their edge the step is ' + fN(M.edgeMed, 2) + ' m typically, ' + fN(M.edgeMax, 2) + ' m at most.' + (M.edgeMed > 0.3 ? ' A step that big may be a different datum or a surface of a different kind: check it.' : ''), M.edgeMed > 0.3 ? 'warn' : ''); }
+  function unmergeSurface() { const b = S.src && S.src.base0; if (!b) return; S.src = b; clearResults('The ground changed'); rebuildGrid(); uiAll(); setStatus('Back to the ' + (S.site ? groundName(S.site) : 'ground') + ' on its own: the merged surface was taken out.'); }
   const netFits = (net, g) => net.pits.some(p => p.x >= g.x0 - g.cx && p.x <= g.x0 + g.W * g.cx && p.y >= g.y0 - g.cy && p.y <= g.y0 + g.H * g.cy);
   // the cell size Griddy picks: the finest that keeps a storm to a watchable run time (smaller cells also need shorter time steps)
   // the most cells a model may have: what the solver, the 3D view and the saved frames of a run can hold (less on a phone, or a computer short of memory)
@@ -3107,26 +3362,26 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       if (ext === 'tif' || ext === 'tiff') return setDesign(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name); const t = await f.text(), hd = t.slice(0, 6000);
       if (hd.trim()[0] === '{') { let obj; try { obj = JSON.parse(t); } catch (e) { throw new Error('not a readable project file'); } return setPadsFrom(Core.parseProject(obj), name); }
       if (ext === 'asc' || /^\s*ncols\s/i.test(hd)) return setDesign(Core.surfAsciiGrid(t), name); if (ext === 'dxf') return setDesign(Core.surfDxfFaces(t), name); if (ext === 'xml' || /<LandXML/i.test(hd)) return setDesign(Core.surfLandXml(t), name); return setDesign(Core.surfXYZ(t), name); }
-    if (ext === 'tif' || ext === 'tiff') return setSurface(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name);
+    if (ext === 'tif' || ext === 'tiff') return takeSurface(await Core.surfGeoTiff(new Uint8Array(await f.arrayBuffer())), name);
     if (/^(png|jpg|jpeg|pdf|dwg|nwd|zip|xlsx|docx)$/.test(ext)) throw new Error('that kind of file cannot be read here. Surfaces: GeoTIFF, .asc, .xyz, LandXML, DXF 3D faces. Networks: Sandpit or Groundwork project, LandXML. Rainfall: CSV.');
     const txt = await f.text(), head = txt.slice(0, 6000), h0 = head.trim();
-    if (ext === 'asc' || /^\s*ncols\s/i.test(head)) return setSurface(Core.surfAsciiGrid(txt), name);
-    if (ext === 'dxf') return setSurface(Core.surfDxfFaces(txt), name);
-    if (ext === 'xml' || /<LandXML/i.test(head)) { let did = false; if (/<Surface\b/.test(txt) && hint !== 'net') { setSurface(Core.surfLandXml(txt), name, true); did = true; } if (/<PipeNetwork/.test(txt)) { setNetwork(Core.parseLandXmlPipes(txt), name); did = true; } if (!did) throw new Error('no surface or pipe network was found in that LandXML'); return; }
+    if (ext === 'asc' || /^\s*ncols\s/i.test(head)) return takeSurface(Core.surfAsciiGrid(txt), name);
+    if (ext === 'dxf') return takeSurface(Core.surfDxfFaces(txt), name, false, { dxf: txt });
+    if (ext === 'xml' || /<LandXML/i.test(head)) { let did = false; if (/<Surface\b/.test(txt) && hint !== 'net') { await takeSurface(Core.surfLandXml(txt), name, true); did = true; } if (/<PipeNetwork/.test(txt)) { setNetwork(Core.parseLandXmlPipes(txt), name); did = true; } if (!did) throw new Error('no surface or pipe network was found in that LandXML'); return; }
     if (h0[0] === '{') { let obj; try { obj = JSON.parse(txt); } catch (e) { throw new Error('not a readable project file'); } const T = hint !== 'surface' && hint !== 'net' && obj && obj.layers ? Core.arrIfdTables(obj) : []; if (T.length) return setHub(T, name);
       if (obj && obj.layers && obj.datahub_version) throw new Error('that ARR Data Hub file has no IFD tables in it: tick “Default IFD Depths” on the Data Hub'); return setProject(Core.parseProject(obj), name, hint); }
     if (hint !== 'surface' && hint !== 'net') { const T = Core.arrIfdTables(txt); if (T.length) return setHub(T, name); }
     if (/EventID\s*,\s*Duration\s*,\s*TimeStep/i.test(head)) { const P = Core.parseArrPatterns(txt); if (!P.length) throw new Error('no temporal patterns were found'); S.arr = P; S.arrName = name; setStatus(name + ': ' + P.length + ' ARR temporal patterns (' + (P[0].region || 'region not named') + '). Pick one under Pattern for a storm event.'); S.pane = 'rain'; return uiAll(); }
     if (hint !== 'surface' && /\d\s*%|AEP|\bEY\b/i.test(head)) { const r = Core.ifdParse(txt); if (!r.err) return setIfd(r, name); if (hint === 'ifd') throw new Error(r.err); }
     const rows = h0.split(/\r?\n/).filter(l => /^\s*[-+]?\d/.test(l)).slice(0, 5), nc = rows.length ? Math.min(...rows.map(l => l.trim().split(/[\s,;]+/).length)) : 0;
-    if (nc >= 3 && hint !== 'rain') return setSurface(Core.surfXYZ(txt), name);
+    if (nc >= 3 && hint !== 'rain') return takeSurface(Core.surfXYZ(txt), name);
     const hy = Core.parseHyetograph(txt); if (hy.err) throw new Error(nc ? hy.err : 'the file was not recognised as a surface, a network or rainfall');
     const e = addEvent({ kind: 'file', fileName: name.replace(/\.[^.]+$/, ''), storm: { stepMin: hy.stepMin, mm: hy.mm, total: hy.total, durMin: hy.stepMin * hy.mm.length, peakI: Math.max(...hy.mm) / hy.stepMin * 60 } });
     S.cur = S.events.indexOf(e); S.pane = 'rain'; setStatus(name + ': a storm of ' + fN(hy.total, 1) + ' mm over ' + Core.durLabel(Math.round(e.storm.durMin)) + ' in ' + hy.stepMin + ' min steps (read as ' + hy.kind + '). Added as a storm event.'); DISP.dirty = true; uiAll();
   }
-  function setProject(p, name, hint) {
-    const what = []; S.surfaces = p.surfaces; if (p.epsg) S.zone = p.epsg >= 7846 && p.epsg <= 7859 ? p.epsg - 7800 : S.zone;
-    if (p.surfaces.length && hint !== 'net') { const g = p.surfaces[0]; if (!g.epsg && p.epsg) g.epsg = p.epsg; setSurface(g, name + ' – ' + g.name, true); what.push(p.surfaces.length > 1 ? p.surfaces.length + ' surfaces (using ' + g.name + ')' : 'the surface'); }
+  async function setProject(p, name, hint) {
+    const what = []; const keepS = S.surfaces; S.surfaces = p.surfaces; if (p.epsg) S.zone = p.epsg >= 7846 && p.epsg <= 7859 ? p.epsg - 7800 : S.zone;
+    if (p.surfaces.length && hint !== 'net') { const g = p.surfaces[0]; if (!g.epsg && p.epsg) g.epsg = p.epsg; const was = S.src; await takeSurface(g, name + ' – ' + g.name, true); if (S.src === was) S.surfaces = keepS; what.push(p.surfaces.length > 1 ? p.surfaces.length + ' surfaces (using ' + g.name + ')' : 'the surface'); }
     if (p.net) { setNetwork(p.net, name); what.push(p.net.pits.length + ' pits and ' + p.net.pipes.length + ' pipes'); }
     if (p.ifd && hint !== 'net') { setIfd(p.ifd, (p.ifd.hub && p.ifd.hub.table ? 'ARR Data Hub – ' + p.ifd.hub.table + ', from ' : '') + name + (p.address ? ' (' + p.address + ')' : '')); what.push('the site IFD table'); }
     if (!what.length) throw new Error('no surface, pit and pipe network or IFD table was found in that project' + (p.app ? ' (' + p.app + ')' : ''));
@@ -3675,7 +3930,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   async function projectBlob() {
     const sg = S.sg, src = S.src, c = View.V.cam, bins = []; let off = 0, skipped = 0;
     const P = { app: 'Griddy', format: 1, version: VERSION, iter: ITER, saved: new Date().toISOString(), name: PJ.name || baseName(),
-      src: { W: src.W, H: src.H, cx: src.cx, cy: src.cy, x0: src.x0, y0: src.y0, Z: src.Z, epsg: src.epsg || null, fromSite: src.fromSite || null }, srcName: S.srcName, site: S.site, epsg: S.epsg, zone: S.zone, datum: S.datum,
+      src: { W: src.W, H: src.H, cx: src.cx, cy: src.cy, x0: src.x0, y0: src.y0, Z: src.Z, epsg: src.epsg || null, fromSite: src.fromSite || null, merge: src.merge || null, placed: src.placed || null }, srcName: S.srcName, site: S.site, epsg: S.epsg, zone: S.zone, datum: S.datum,
       cell: S.cell, exAuto: S.exAuto, ex: S.ex, cintSet: S.cintSet || 0, model: S.model, playSecs: S.playSecs,
       ifd: S.ifd.builtIn ? { builtIn: true } : S.ifd, ifdName: S.ifdName, hub: S.hub, hubSel: S.hubSel, loc: S.loc, arr: S.arr, arrName: S.arrName,
       events: S.events.map(e => ({ id: e.id, kind: e.kind, aep: e.aep, dur: e.dur, pattern: e.pattern, arrId: e.arrId, uplift: e.uplift, fileName: e.fileName, storm: e.kind === 'file' ? e.storm : null })), cur: S.cur,
@@ -3759,10 +4014,12 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         how: 'A grid of bare-earth levels at ' + dem.cell + ' m centres was requested for the rectangle round the simulation area (exportImage: 32-bit GeoTIFF, resampled by the service with bilinear interpolation, in the MGA zone of the site), then trimmed to the area drawn: ground outside it is left out of the model. The service answers with its own mosaic of the surveys it holds; the survey named is the finest one it lists over the area.' });
       else add({ what: 'Ground levels', name: 'Queensland contours (' + site.cont.interval + ' m)', by: QLD, lic: QLIC, links: [['Contours map service', Site.SVC.cont]], facts: [['Contour interval', site.cont.interval + ' m'], ['Lines used', fN(site.cont.lines, 0)], ['Levels', fN(sg.zmin, 2) + ' to ' + fN(sg.zmax, 2) + ' m'], ['Simulation area', haNum(sg.nAct * sg.dx * sg.dx)], site.demWhy ? ['Why not the LiDAR ground model', site.demWhy] : null],
         how: 'The contour lines crossing the area were fetched whole, and a grid of levels worked from them: from each grid point, lines are cast in several directions to the nearest contour each way, the level is taken in proportion along each line, and the steepest lines count the most. Past the last contour the fall is carried on by no more than one interval. Ground between contours is therefore smoother than the real ground.' });
+      if (S.src.merge) { const M = S.src.merge; add({ what: 'Ground levels: merged over the site\'s ground', name: (M.over && M.over.length ? M.over.join(', ') + ', then ' : '') + M.name, by: 'A file you imported', lic: 'Yours to account for', facts: [M.placed ? ['Coordinates', M.placed] : null, ['Pasted over', haNum(M.area) + (M.topArea > M.area * 1.02 ? ' (of ' + haNum(M.topArea) + ' in the file)' : '')], ['Cell sizes', 'imported ' + M.topCell + ' m, ground ' + M.baseCell + ' m, merged at ' + M.cell + ' m'], ['Against the ground it replaced', (M.mean >= 0 ? '+' : '−') + fN(Math.abs(M.mean), 3) + ' m mean, ' + fN(M.rms, 3) + ' m rms'], ['Step at its edge', fN(M.edgeMed, 3) + ' m median, ' + fN(M.edgeMax, 3) + ' m largest']],
+        how: 'The imported surface was pasted over the State\'s ground: on a grid covering the simulation area at the finer of the two cell sizes, each point takes the imported level (bilinear between its four nearest levels) wherever the file has a level at the nearest of its points, and the State\'s level (bilinear) everywhere else. Nothing is blended at the edge: the step there is reported above. Points the State\'s ground does not cover are left out, so the simulation area is as drawn.' }); }
       if (site.aerialOk) add({ what: 'Aerial photograph', name: 'Queensland aerial imagery (time series image service)', by: QLD, lic: QLIC, links: [['Aerial imagery image service', Site.SVC.img]], facts: [ep ? ['Capture', String(ep.name || '').replace(/_/g, ' ') + (ep.year ? ', ' + ep.year : '') + (fDay(ep.when) ? ', flown from ' + fDay(ep.when) : '') + (ep.res ? ', ' + (ep.res < 1 ? Math.round(ep.res * 100) + ' cm' : ep.res + ' m') + ' pixels' : '')] : null],
         how: 'One picture of the simulation area, up to 2,048 pixels on its longer side, was requested and laid over the ground in the 3D view and on the roofs of the State’s buildings. It is a picture only and takes no part in the simulation.' });
     } else if (S.srcName === 'Demonstration catchment') add({ what: 'Ground levels', name: 'Demonstration catchment', by: 'Built into Griddy', lic: 'Made up for demonstration: not a real place', facts: [['Levels', fN(sg.zmin, 2) + ' to ' + fN(sg.zmax, 2) + ' m'], ['Extent', haNum(sg.nAct * sg.dx * sg.dx)]], how: 'A hillside, a road embankment with a culvert and a basin, written as a formula and sampled at 1 m centres.' });
-    else add({ what: 'Ground levels', name: S.srcName || 'Imported surface', by: 'A file you imported', lic: 'Yours to account for', facts: [['Levels in the file', S.src.W + ' × ' + S.src.H + ' at ' + +(+S.src.cx).toFixed(3) + ' m'], ['Coordinates', crsName(S.epsg)], ['Levels', fN(sg.zmin, 2) + ' to ' + fN(sg.zmax, 2) + ' m']],
+    else add({ what: 'Ground levels', name: S.srcName || 'Imported surface', by: 'A file you imported', lic: 'Yours to account for', facts: [S.src.placed ? ['Placed', S.src.placed] : null, ['Levels in the file', S.src.W + ' × ' + S.src.H + ' at ' + +(+S.src.cx).toFixed(3) + ' m'], ['Coordinates', crsName(S.epsg)], ['Levels', fN(sg.zmin, 2) + ' to ' + fN(sg.zmax, 2) + ' m']],
       how: 'The file was read in the browser; nothing was uploaded. A grid (GeoTIFF, ASCII grid, XYZ) is used as it is. A triangulated surface (LandXML, DXF 3D faces) is sampled onto a grid of levels.' });
     if (S.dsurf) add({ what: 'Design surface', name: S.dsurf.name, by: 'A file you imported', lic: 'Yours to account for', facts: [['Cut and fill against the ground', fN(S.dsurf.cut, 0) + ' m³ cut, ' + fN(S.dsurf.fill, 0) + ' m³ fill']], how: 'Where the design surface lies over the model its levels replace the ground, cell by cell.' });
     if (S.bld && S.bld.list.length) { const own = S.bld.list.filter(q => q.own).length, st = S.bld.list.length - own;
@@ -3904,6 +4161,11 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
           el('div', { class: 'btns' }, [el('button', { type: 'button', class: 'btn small', text: 'Draw the area again', title: 'Back to the full-screen map, to draw a different area to simulate', onclick: redrawArea }), el('button', { type: 'button', class: 'btn small', text: site.ground === 'dem' ? 'Build the ground from the contours instead' : 'Use the LiDAR ground model instead', title: site.ground === 'dem' ? 'As Groundwork does. A much bigger download, and nothing smaller than the contour interval shows' : 'The State\'s 1 m LiDAR levels, where it has them', onclick: otherGround })]),
           el('p', { class: 'hint', style: 'margin-top:2px', text: site.ground === 'dem' ? (site.dem.lidar || !site.dem.known ? 'The ground is the State\'s LiDAR ground model: bare earth, with the buildings and trees taken off, so roofs and walls do not turn the water. Kerbs and narrow drains are only partly in it at ' + site.dem.cell + ' m.' : 'The State has no LiDAR here, so the ground is the 30 m SRTM model: a broad shape only. Import a survey or design surface for anything finer.') + (site.dem.survey && site.dem.survey.year ? ' Flown ' + site.dem.survey.year + ': check for earthworks since.' : '')
             : 'The ground is interpolated between the ' + site.cont.interval + ' m contours, so it cannot show anything smaller than that: kerbs, low bunds, drains and buildings are not in it, and a hilltop or the floor of a hollow is left flat at its last contour.' + (site.demWhy ? ' (The LiDAR ground model could not be used: ' + site.demWhy + '.)' : '') })); }
+      if (g && g.merge) { const M = g.merge; b.append(sub('Merged surface'), kv([['File', (M.over && M.over.length ? M.over.join(', ') + ', then ' : '') + M.name], ['Pasted over the ground', haNum(M.area) + ' of imported levels' + (M.topArea > M.area * 1.02 ? ' (of ' + haNum(M.topArea) + ' in the file: the rest lies outside the simulation area)' : '')], ['Cell sizes', 'imported ' + M.topCell + ' m, ground ' + M.baseCell + ' m: merged at ' + M.cell + ' m'], M.placed ? ['Coordinates', M.placed] : null,
+          ['Against the ground it replaced', (M.mean >= 0 ? '+' : '−') + fN(Math.abs(M.mean), 2) + ' m on average (rms ' + fN(M.rms, 2) + ' m)'], ['Step at its edge', fN(M.edgeMed, 2) + ' m typically, ' + fN(M.edgeMax, 2) + ' m at most']]),
+          M.edgeMed > 0.3 ? el('div', { class: 'note', text: 'The step where the imported levels meet the ground around them is large. Check the two are on the same datum (AHD) and in the same coordinates, and that the file is a ground surface and not, say, finished levels on a slab.' }) : '',
+          el('p', { class: 'hint', text: 'The imported levels replace the ground wherever the file has them; the ground around them is as it was. The simulation area stays as drawn.' }),
+          g.base0 ? el('div', { class: 'btns' }, el('button', { type: 'button', class: 'btn small', id: 'unmerge', text: 'Take the merged surface out', title: 'Back to the ' + (site ? groundName(site) : 'ground') + ' on its own', onclick: unmergeSurface })) : ''); }
       if (g) { b.append(kv([['File', S.srcName], ['Levels', fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' at ' + +g.cx.toFixed(3) + ' m' + (g.tris ? ' (from ' + fN(g.tris, 0) + ' triangles)' : '')], ['Extent', fN(g.W * g.cx, 0) + ' × ' + fN(g.H * g.cy, 0) + ' m  (' + fN(g.W * g.cx * g.H * g.cy / 1e4, 2) + ' ha)'], ['Ground levels', fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m'], ['Coordinates', S.epsg ? 'EPSG:' + S.epsg : g.noGeo ? 'not georeferenced' : 'as in the file']]));
         if (S.surfaces.length > 1) b.append(el('div', { class: 'grid', style: 'margin-top:8px' }, field('Surface in the project', select(S.surfaces.map((s, i) => [i, s.name]), S.surfaces.indexOf(g), v => setSurface(S.surfaces[+v], S.srcName.split(' – ')[0] + ' – ' + S.surfaces[+v].name, true)), true)));
         const src0 = Math.min(g.cx, g.cy), nOf = c => (g.W * g.cx / c) * (g.H * g.cy / c), tOf = c => { const e0 = cur(); if (!S.perf || !e0 || !e0.storm) return ''; const t = estSecs(c, nOf(c), (e0.storm.durMin + S.model.runOn) * 60); return !(t === t) || t < 45 ? '' : t < 5400 ? ', about ' + Math.max(1, Math.round(t / 60)) + ' min' : ', about ' + (t / 3600).toFixed(1) + ' h'; };
@@ -4093,6 +4355,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         + '<li><b>Check dams.</b> Under Earthworks, <i>Draw a check dam</i> across a flow path and give it a height. Its crest is level, that height above the lowest ground it crosses; water builds up behind it and spills over as over a weir (1.7 H<sup>1.5</sup> a metre of crest). <i>Run before and after</i> then maps velocity, depth and level with and without the dams.</li>'
         + '<li><b>On the graphics card.</b> Where the browser can compute on the graphics card (WebGL2 with floating-point textures), the surface flow is worked there: every cell at once, three passes over the grid a step, the same equations and the same answers as on the processor to within the last millimetre (the card works in single precision). The pits and pipes stay on the processor, fed the depth at each pit every step. A few steps of each are timed at the start of a run and the faster one makes it; choose one or the other under Model. If the card drops a run part way, the run starts again on the processor.</li>'
         + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows, from 50 m to 0.1 m, up to ' + fN(maxCells(), 0) + ' cells on this device; sizes that would go over are greyed out. Auto takes the size nearest ' + fN(AUTO_CELLS(), 0) + ' cells. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
+        + '<li><b>A survey or design surface on a searched site.</b> Import it (GeoTIFF, .asc, XYZ, LandXML or DXF 3D faces) once the site is loaded. Griddy first settles its coordinates, as Groundwork does: what the file says, or the system that puts it on the site, converted exactly to the site\'s GDA2020 MGA (from GDA94 / MGA94, another zone, or latitude and longitude); or, for a survey in its own local datum, by fitting the lot boundary in it (or in the survey DXF you pick) to the property boundary and checking its levels against the LiDAR. Then it asks whether to merge it over the LiDAR: its levels replace the ground wherever the file has them, the ground around them, the buildings, the aerial and the council pits and pipes stay, and the step where they meet is reported. Take the merged surface out under Surface.</li>'
         + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model (click the corners; it is flat on top, at the level where its cut and fill balance and at least 0.5 m above the ground at its lowest corner). Right-click a pad (press and hold on a phone) for everything about it: its name, its level up or down, a level at each corner, its batters, balancing its cut and fill, adjusting its outline corner by corner, and removing it. It shows as hatched earth, whatever the ground around it wears, or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
         + '<li><b>Flow gauges.</b> Under Results, <i>Draw a flow gauge</i> across a flow path. Every step of the run, the flow across each cell face the line crosses is added up, with the flow in any pipe that passes under it, and kept as a hydrograph: peak, time of peak and volume, before and after any works. In 3D the gauge stands as a see-through screen with a depth marker giving the flow and depth as the storm plays. A gauge drawn after a run is worked out from the saved frames until the storm is run again.</li>'
         + '<li><b>Drawing the network.</b> Under Network, <i>Add pits</i>, <i>Draw pipes</i> from pit to pit, or <i>Draw a culvert</i> (a headwall at each end and a round or box barrel between, its inverts on the ground at the ends). Right-click any pit or pipe to change its levels, type or size, or remove it.</li>'
@@ -4303,7 +4566,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

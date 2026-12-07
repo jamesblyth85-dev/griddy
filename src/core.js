@@ -142,6 +142,24 @@ function GriddyCoreFactory() {
 
   // ---- the simulation grid: square cells of size dx over the surface's extent
   function autoCell(g, target) { const wid = g.W * g.cx, hei = g.H * g.cy, src = Math.min(g.cx, g.cy); for (const c of NICE) if (c >= src * 0.999 && (wid / c) * (hei / c) <= target) return c; return niceCell(Math.sqrt(wid * hei / target)); }
+  // an imported surface pasted over another (the LiDAR of a site): the levels of the top one wherever it has them, the base one everywhere else.
+  // The result covers the base's extent and keeps its gaps (the simulation area stays as drawn), at the finer of the two cell sizes (within maxN levels).
+  function mergeSurfaces(base, top, maxN) {
+    maxN = maxN || 16e6; let c = Math.max(0.1, Math.min(base.cx, base.cy, top.cx, top.cy)); const ex = base.W * base.cx, ey = base.H * base.cy;
+    while ((ex / c) * (ey / c) > maxN) c *= 2; const W = Math.max(2, Math.round(ex / c)), H = Math.max(2, Math.round(ey / c)), cx = ex / W, cy = ey / H, X0 = base.x0 - base.cx / 2, Y0 = base.y0 - base.cy / 2;
+    const Z = new Float32Array(W * H), mask = new Uint8Array(W * H), same = Math.abs(cx - base.cx) < 1e-9 && Math.abs(cy - base.cy) < 1e-9; let nTop = 0, sum = 0, sum2 = 0, nB = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, x = X0 + (i + 0.5) * cx, y = Y0 + (j + 0.5) * cy, b = same ? base.Z[k] : gridAt(base, x, y); if (!(b === b)) { Z[k] = NaN; continue; }
+      const it = Math.round((x - top.x0) / top.cx), jt = Math.round((y - top.y0) / top.cy), t = it >= 0 && jt >= 0 && it < top.W && jt < top.H && top.Z[jt * top.W + it] === top.Z[jt * top.W + it] ? gridAt(top, x, y) : NaN;
+      if (t === t) { Z[k] = t; mask[k] = 1; nTop++; const d = t - b; sum += d; sum2 += d * d; } else Z[k] = b; }
+    // the step at the edge of the pasted levels: the top against the base just inside its edge (where the two meet)
+    const steps = []; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!mask[k]) continue; const edge = (i > 0 && !mask[k - 1] && Z[k - 1] === Z[k - 1]) || (i < W - 1 && !mask[k + 1] && Z[k + 1] === Z[k + 1]) || (j > 0 && !mask[k - W] && Z[k - W] === Z[k - W]) || (j < H - 1 && !mask[k + W] && Z[k + W] === Z[k + W]); if (!edge) continue;
+      const x = X0 + (i + 0.5) * cx, y = Y0 + (j + 0.5) * cy, b = same ? base.Z[k] : gridAt(base, x, y); if (b === b) { steps.push(Math.abs(Z[k] - b)); nB++; } }
+    steps.sort((a, b) => a - b); let nIn = 0; for (let k = 0; k < top.Z.length; k++) if (top.Z[k] === top.Z[k]) nIn++;
+    const g = gridStats({ W, H, cx, cy, x0: X0 + cx / 2, y0: Y0 + cy / 2, Z, epsg: base.epsg || null, fromSite: base.fromSite || null });
+    g.merge = { cell: +cx.toFixed(4), topCell: +Math.min(top.cx, top.cy).toFixed(4), baseCell: +Math.min(base.cx, base.cy).toFixed(4), area: nTop * cx * cy, topArea: nIn * top.cx * top.cy, mean: nTop ? sum / nTop : 0, rms: nTop ? Math.sqrt(sum2 / nTop) : 0,
+      edgeMed: steps.length ? steps[steps.length >> 1] : 0, edgeMax: steps.length ? steps[steps.length - 1] : 0, edgeN: nB };
+    g.mergeMask = mask; return g;
+  }
   function makeSimGrid(g, dx) {
     const xmin = g.x0 - g.cx / 2, ymin = g.y0 - g.cy / 2, wid = g.W * g.cx, hei = g.H * g.cy;
     const W = Math.max(3, Math.floor(wid / dx + 1e-6)), H = Math.max(3, Math.floor(hei / dx + 1e-6)), N = W * H, zb = new Float32Array(N).fill(NaN), x0 = xmin + dx / 2, y0 = ymin + dx / 2;
@@ -379,12 +397,172 @@ function GriddyCoreFactory() {
       hub: { table: t.name, about: arrIfdAbout(t), datasets: m.Datasets || '', baseline: m.Baseline || m['Native Baseline'] || '', version: t.version || '', at: m['Time Accessed'] || '' } };
   }
   // MGA easting, northing -> latitude, longitude in degrees (Krüger series on GRS80, as Groundwork's): the point to ask the Data Hub about
-  const TM = (() => { const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n; return { A: a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64), k0: 0.9996, be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96, n2 / 48 + n3 / 15, 17 * n3 / 480], de: [2 * n - 2 * n2 / 3 - 2 * n3, 7 * n2 / 3 - 8 * n3 / 5, 56 * n3 / 15] }; })();
+  const TM = (() => { const a = 6378137, f = 1 / 298.257222101, n = f / (2 - f), n2 = n * n, n3 = n2 * n, A = a / (1 + n) * (1 + n2 / 4 + n2 * n2 / 64);
+  return { a, f, e2: f * (2 - f), n, A, k0: 0.9996, al: [n / 2 - 2 * n2 / 3 + 5 * n3 / 16, 13 * n2 / 48 - 3 * n3 / 5, 61 * n3 / 240], be: [n / 2 - 2 * n2 / 3 + 37 * n3 / 96, n2 / 48 + n3 / 15, 17 * n3 / 480], de: [2 * n - 2 * n2 / 3 - 2 * n3, 7 * n2 / 3 - 8 * n3 / 5, 56 * n3 / 15] }; })();
+  function tmFwd(lat, lon, zone) {   // degrees -> MGA easting, northing
+    const p = lat * Math.PI / 180, dl = (lon - (zone * 6 - 183)) * Math.PI / 180, c = 2 * Math.sqrt(TM.n) / (1 + TM.n);
+    const t = Math.sinh(Math.atanh(Math.sin(p)) - c * Math.atanh(c * Math.sin(p))), xi = Math.atan(t / Math.cos(dl)), eta = Math.atanh(Math.sin(dl) / Math.sqrt(1 + t * t));
+    let E = eta, N = xi; for (let j = 1; j <= 3; j++) { E += TM.al[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); N += TM.al[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); }
+    return [500000 + TM.k0 * TM.A * E, 10000000 + TM.k0 * TM.A * N];
+  }
   function tmInv(E, N, zone) {
     const xi = (N - 10000000) / (TM.k0 * TM.A), eta = (E - 500000) / (TM.k0 * TM.A); let xp = xi, ep = eta;
     for (let j = 1; j <= 3; j++) { xp -= TM.be[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta); ep -= TM.be[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta); }
     const chi = Math.asin(Math.sin(xp) / Math.cosh(ep)); let q = chi; for (let j = 1; j <= 3; j++) q += TM.de[j - 1] * Math.sin(2 * j * chi);
     return [q * 180 / Math.PI, zone * 6 - 183 + Math.atan(Math.sinh(ep) / Math.cos(xp)) * 180 / Math.PI];
+  }
+
+  // ---- coordinate systems and local survey datums, as Groundwork does them (its own code: exact MGA zone and GDA94 / GDA2020 conversion; a survey placed by fitting its lot boundary to the property boundary)
+  function gda94to20(lat, lon, back) {   // the GDA94 -> GDA2020 transformation (ICSM, 7 parameters, coordinate frame rotations); back: the other way
+    const p = lat * Math.PI / 180, l = lon * Math.PI / 180, a = TM.a, e2 = TM.e2, Nn = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+    const X = Nn * Math.cos(p) * Math.cos(l), Y = Nn * Math.cos(p) * Math.sin(l), Z = Nn * (1 - e2) * Math.sin(p), sg = back ? -1 : 1, as = Math.PI / 648000;
+    const tx = 0.06155 * sg, ty = -0.01087 * sg, tz = -0.04019 * sg, s = -0.009994e-6 * sg, rx = -0.0394924 * as * sg, ry = -0.0327221 * as * sg, rz = -0.0328979 * as * sg;
+    const X2 = tx + (1 + s) * (X + rz * Y - ry * Z), Y2 = ty + (1 + s) * (-rz * X + Y + rx * Z), Z2 = tz + (1 + s) * (ry * X - rx * Y + Z);
+    const pr = Math.hypot(X2, Y2); let p2 = Math.atan2(Z2, pr * (1 - e2)); for (let i = 0; i < 6; i++) { const N2 = a / Math.sqrt(1 - e2 * Math.sin(p2) ** 2); p2 = Math.atan2(Z2 + e2 * N2 * Math.sin(p2), pr); }
+    return [p2 * 180 / Math.PI, Math.atan2(Y2, X2) * 180 / Math.PI];
+  }
+  function crsConv(x, y, from, to) {   // a point from one coordinate system to another
+    if (from.d === to.d && !!from.geo === !!to.geo && (from.geo || from.z === to.z)) return [x, y];
+    let ll = from.geo ? [y, x] : tmInv(x, y, from.z);
+    if (from.d !== to.d) ll = gda94to20(ll[0], ll[1], from.d === '20');
+    return to.geo ? [ll[1], ll[0]] : tmFwd(ll[0], ll[1], to.z);
+  }
+  const crsOfEpsg = e => { e = +e; if (e >= 28348 && e <= 28358) return { d: '94', z: e - 28300 }; if (e >= 7846 && e <= 7859) return { d: '20', z: e - 7800 }; if (e === 4283) return { d: '94', geo: true }; if (e === 7844 || e === 4326) return { d: '20', geo: true }; return null; };
+  const crsName = c => c ? (c.d === '94' ? 'GDA94' : 'GDA2020') + (c.geo ? ' latitude / longitude' : ' / MGA zone ' + c.z) : '';
+  const crsSame = (a, b) => !!a && !!b && a.d === b.d && !!a.geo === !!b.geo && (a.geo || a.z === b.z);
+  // a grid from its own coordinate system onto the project's: every cell of a new grid (square to the project's axes) looks up its level in the old one.
+  // The conversion is worked exactly on a coarse lattice and interpolated between (it is smooth), so a big DEM is quick.
+  function gridReproject(g, from, to) {
+    const xs = [g.x0, g.x0 + (g.W - 1) * g.cx], ys = [g.y0, g.y0 + (g.H - 1) * g.cy], cs = []; for (const x of xs) for (const y of ys) cs.push(crsConv(x, y, from, to));
+    const mx = g.x0 + (g.W - 1) * g.cx / 2, my = g.y0 + (g.H - 1) * g.cy / 2, p0 = crsConv(mx, my, from, to), p1 = crsConv(mx + g.cx, my, from, to), p2 = crsConv(mx, my + g.cy, from, to);
+    let c = Math.max(0.1, Math.min(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), Math.hypot(p2[0] - p0[0], p2[1] - p0[1])));   // the source cell size, in the new system
+    const x0 = Math.min(...cs.map(q => q[0])), y0 = Math.min(...cs.map(q => q[1])), x1 = Math.max(...cs.map(q => q[0])), y1 = Math.max(...cs.map(q => q[1])), n0 = ((x1 - x0) / c + 1) * ((y1 - y0) / c + 1); if (n0 > 16e6) c *= Math.sqrt(n0 / 16e6);
+    const W = Math.floor((x1 - x0) / c) + 1, H = Math.floor((y1 - y0) / c) + 1, Z = new Float32Array(W * H), S = 16, LW = Math.ceil((W - 1) / S) + 1, LH = Math.ceil((H - 1) / S) + 1, LX = new Float64Array(LW * LH), LY = new Float64Array(LW * LH);
+    for (let j = 0; j < LH; j++) for (let i = 0; i < LW; i++) { const q = crsConv(x0 + Math.min(W - 1, i * S) * c, y0 + Math.min(H - 1, j * S) * c, to, from); LX[j * LW + i] = q[0]; LY[j * LW + i] = q[1]; }
+    for (let j = 0; j < H; j++) { const lj = Math.min(LH - 2, Math.floor(j / S)), j0 = lj * S, j1 = Math.min(H - 1, (lj + 1) * S), ty = j1 > j0 ? (j - j0) / (j1 - j0) : 0;
+      for (let i = 0; i < W; i++) { const li = Math.min(LW - 2, Math.floor(i / S)), i0 = li * S, i1 = Math.min(W - 1, (li + 1) * S), tx = i1 > i0 ? (i - i0) / (i1 - i0) : 0, k00 = lj * LW + li, k10 = k00 + 1, k01 = k00 + LW, k11 = k01 + 1;
+        const sx = (LX[k00] * (1 - tx) + LX[k10] * tx) * (1 - ty) + (LX[k01] * (1 - tx) + LX[k11] * tx) * ty, sy = (LY[k00] * (1 - tx) + LY[k10] * tx) * (1 - ty) + (LY[k01] * (1 - tx) + LY[k11] * tx) * ty;
+        Z[j * W + i] = gridAt(g, sx, sy); } }
+    return gridStats({ x0, y0, cx: c, cy: c, W, H, Z, epsg: null });
+  }
+  // a grid in a local survey datum, laid onto MGA through an overlay's transform T (rotation, scale, shift): resampled onto a grid square to MGA
+  function gridToGround(g, T) {
+    const cs = [[g.x0, g.y0], [g.x0 + (g.W - 1) * g.cx, g.y0], [g.x0, g.y0 + (g.H - 1) * g.cy], [g.x0 + (g.W - 1) * g.cx, g.y0 + (g.H - 1) * g.cy]].map(q => ovToGround(T, q[0], q[1]));
+    const x0 = Math.min(...cs.map(q => q[0])), y0 = Math.min(...cs.map(q => q[1])), x1 = Math.max(...cs.map(q => q[0])), y1 = Math.max(...cs.map(q => q[1]));
+    let c = Math.min(g.cx, g.cy) * T.s; const n0 = ((x1 - x0) / c + 1) * ((y1 - y0) / c + 1); if (n0 > 16e6) c *= Math.sqrt(n0 / 16e6);
+    const W = Math.floor((x1 - x0) / c) + 1, H = Math.floor((y1 - y0) / c) + 1, Z = new Float32Array(W * H), kz = T.s < 0.01 && g.zmax > 1700 ? 0.001 : 1;   // (a survey in millimetres has its levels in millimetres too)
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const l = ovToLocal(T, x0 + i * c, y0 + j * c); Z[j * W + i] = gridAt(g, l[0], l[1]) * kz; }
+    return gridStats({ x0, y0, cx: c, cy: c, W, H, Z, epsg: null, mm: kz !== 1 });
+  }
+  const ovAreaS = r => { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  function ovCentroid(r) { let A = 0, X = 0, Y = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n], c = p[0] * q[1] - q[0] * p[1]; A += c; X += (p[0] + q[0]) * c; Y += (p[1] + q[1]) * c; } if (Math.abs(A) < 1e-12) { let sx = 0, sy = 0; for (const p of r) { sx += p[0]; sy += p[1]; } return [sx / r.length, sy / r.length]; } return [X / (3 * A), Y / (3 * A)]; }
+  function ovClean(ring) {   // drop the repeated last point, duplicates and points on a straight run
+    let r = ring.slice(); if (r.length > 1 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-9) r.pop();
+    const sz = Math.sqrt(Math.abs(ovAreaS(r))) || 1, tol = 0.002 * sz;
+    for (let pass = 0; pass < 3; pass++) {
+      const out = []; for (let i = 0; i < r.length; i++) {
+        const a = out.length ? out[out.length - 1] : r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < tol) continue;
+        const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1, d = Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / L; if (d < tol * 0.5) continue; out.push(b);
+      }
+      if (out.length === r.length || out.length < 3) { r = out.length >= 3 ? out : r; break; } r = out;
+    }
+    return r;
+  }
+  const ovToGround = (T, x, y) => { const c = Math.cos(T.r) * T.s, sn = Math.sin(T.r) * T.s; return [T.tx + c * x - sn * y, T.ty + sn * x + c * y]; };
+  const ovToLocal = (T, X, Y) => { const c = Math.cos(T.r) / T.s, sn = Math.sin(T.r) / T.s, dx = X - T.tx, dy = Y - T.ty; return [c * dx + sn * dy, -sn * dx + c * dy]; };
+  function ovSolve(locals, grounds, fixS) {   // least-squares similarity (scale, rotation, move) for 2 or more point pairs; returns the transform and the residuals in metres
+    const n = locals.length; if (n < 2) return null;
+    let lx = 0, ly = 0, gx = 0, gy = 0; for (let i = 0; i < n; i++) { lx += locals[i][0]; ly += locals[i][1]; gx += grounds[i][0]; gy += grounds[i][1]; } lx /= n; ly /= n; gx /= n; gy /= n;
+    let re = 0, im = 0, den = 0;   // a = sum conj(p) q / sum |p|^2  (complex)
+    for (let i = 0; i < n; i++) { const px = locals[i][0] - lx, py = locals[i][1] - ly, qx = grounds[i][0] - gx, qy = grounds[i][1] - gy; re += px * qx + py * qy; im += px * qy - py * qx; den += px * px + py * py; }
+    if (den < 1e-18) return null; re /= den; im /= den; const r = Math.atan2(im, re), s = fixS || Math.hypot(re, im); if (s < 1e-12) return null; if (fixS) { re = s * Math.cos(r); im = s * Math.sin(r); }
+    const T = { s, r, tx: gx - (re * lx - im * ly), ty: gy - (im * lx + re * ly) };
+    const res = locals.map((p, i) => { const g = ovToGround(T, p[0], p[1]); return Math.hypot(g[0] - grounds[i][0], g[1] - grounds[i][1]); });
+    return { T, res };
+  }
+  const ovAng = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
+  function ovDense(r, n) {   // about n points round a closed ring, vertices included
+    const per = r.reduce((s, p, i) => s + Math.hypot(p[0] - r[(i + 1) % r.length][0], p[1] - r[(i + 1) % r.length][1]), 0), st = per / n, out = [];
+    for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(L / st)); for (let j = 0; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); }
+    return out;
+  }
+  function ovNearRing(p, R) {   // the nearest point on a closed ring
+    let best = null;
+    for (let i = 0; i < R.length; i++) {
+      const a = R[i], b = R[(i + 1) % R.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0, q = [a[0] + t * dx, a[1] + t * dy], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!best || d < best.d) best = { d, q };
+    }
+    return best;
+  }
+  function ovIcp(P, Q, T0, iters, fixS) {   // slide the proposed outline onto the site outline: pair each point with the nearest point on the other outline, solve, repeat
+    const dP = ovDense(P, 160), dQ = ovDense(Q, 160); let T = Object.assign({}, T0);
+    for (let it = 0; it < iters; it++) {
+      const loc = [], gro = [], dd = [];
+      for (const p of dP) { const g = ovToGround(T, p[0], p[1]), n = ovNearRing(g, Q); loc.push(p); gro.push(n.q); dd.push(n.d); }
+      for (const q of dQ) { const l = ovToLocal(T, q[0], q[1]), n = ovNearRing(l, P); loc.push(n.q); gro.push(q); const g = ovToGround(T, n.q[0], n.q[1]); dd.push(Math.hypot(g[0] - q[0], g[1] - q[1])); }
+      const med = dd.slice().sort((a, b) => a - b)[dd.length >> 1], cut = Math.max(2.5 * med, 1e-6), L2 = [], G2 = [];
+      for (let i = 0; i < dd.length; i++) if (dd[i] <= cut) { L2.push(loc[i]); G2.push(gro[i]); }
+      if (L2.length < 6) break; const sol = ovSolve(L2, G2, fixS); if (!sol) break;
+      const moved = Math.hypot(sol.T.tx - T.tx, sol.T.ty - T.ty) + Math.abs(sol.T.r - T.r) * 10 + Math.abs(Math.log(sol.T.s / T.s)) * 10; T = sol.T; if (moved < 1e-7) break;
+    }
+    return T;
+  }
+
+  // every closed outline in a DXF, with its layer: closed polylines, and lines and open polylines that join up end to end (a lot boundary is often drawn in pieces)
+  function dxfRings(txt) {
+    const L = String(txt).split(/\r?\n/), out = [], segs = []; let i = 0; const n = L.length;
+    const ent = () => { const t = L[i + 1].trim(), v = { t, lay: '', f: 0, P: [], x: [], y: [] }; i += 2; for (; i + 1 < n; i += 2) { const c = L[i].trim(); if (c === '0') break; const val = L[i + 1].trim(); if (c === '8') v.lay = val; else if (c === '70') v.f = +val | 0; else if (c === '10') v.x.push(+val); else if (c === '20') v.y.push(+val); else if (c === '11') v.x2 = +val; else if (c === '21') v.y2 = +val; } return v; };
+    const add = (P, lay, closed) => { if (P.length > 1 && Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]) < 1e-9) { P = P.slice(0, -1); closed = true; } if (closed && P.length >= 3) { const r = ovClean(P); if (r.length >= 3 && Math.abs(ovAreaS(r)) > 1e-9) out.push({ ring: r, lay, area: Math.abs(ovAreaS(r)) }); } else for (let k = 1; k < P.length; k++) segs.push([P[k - 1], P[k], lay]); };
+    while (i + 1 < n && out.length < 5000) {
+      if (L[i].trim() !== '0') { i += 2; continue; } const t = L[i + 1].trim();
+      if (t === 'LWPOLYLINE') { const v = ent(); add(v.x.map((x, k) => [x, v.y[k]]).filter(q => isFinite(q[0]) && isFinite(q[1])), v.lay, !!(v.f & 1)); continue; }
+      if (t === 'LINE') { const v = ent(); if (isFinite(v.x[0]) && isFinite(v.y[0]) && isFinite(v.x2) && isFinite(v.y2)) segs.push([[v.x[0], v.y[0]], [v.x2, v.y2], v.lay]); continue; }
+      if (t === 'POLYLINE') { const v = ent(), P = []; if (v.f & (16 | 64)) continue;   // (a polygon or polyface mesh is not an outline)
+        while (i + 1 < n && L[i].trim() === '0' && L[i + 1].trim() === 'VERTEX') { const w = ent(); if (!(w.f & 128) && isFinite(w.x[0]) && isFinite(w.y[0])) P.push([w.x[0], w.y[0]]); } add(P, v.lay, !!(v.f & 1)); continue; }
+      i += 2;
+    }
+    // the pieces joined up, layer by layer, where exactly two meet at a point
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const g of segs) for (const q of [g[0], g[1]]) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    const tol = Math.max(1e-6, Math.hypot(x1 - x0, y1 - y0) * 2e-7), key = q => Math.round(q[0] / tol) + ',' + Math.round(q[1] / tol), byLay = new Map();
+    for (const g of segs) { if (!byLay.has(g[2])) byLay.set(g[2], []); byLay.get(g[2]).push(g); }
+    for (const [lay, S] of byLay) { if (S.length > 60000) continue; const at = new Map(), used = new Uint8Array(S.length); S.forEach((g, k) => { for (const e of [0, 1]) { const kk = key(g[e]); if (!at.has(kk)) at.set(kk, []); at.get(kk).push(k); } });
+      for (let s0 = 0; s0 < S.length && out.length < 5000; s0++) { if (used[s0]) continue; const P = [S[s0][0], S[s0][1]], idx = [s0]; let cur = S[s0][1], k = s0, ok = false;
+        for (let step = 0; step < 4000; step++) { const nb = at.get(key(cur)); if (!nb || nb.length !== 2) break; const nx = nb[0] === k ? nb[1] : nb[0]; if (nx === s0) { ok = true; break; } if (idx.includes(nx)) break; const g = S[nx], fwd = key(g[0]) === key(cur); cur = fwd ? g[1] : g[0]; P.push(cur); idx.push(nx); k = nx; }
+        if (ok) { for (const q of idx) used[q] = 1; P.pop(); const r = ovClean(P); if (r.length >= 3 && Math.abs(ovAreaS(r)) > 1e-9) out.push({ ring: r, lay, area: Math.abs(ovAreaS(r)), joined: true }); } } }
+    return out;
+  }
+  // the share of two outlines that overlaps (intersection over union), counted on a fine lattice over the two
+  function ringIoU(A, B) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of A.concat(B)) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    const N = 72, dx = (x1 - x0) / N, dy = (y1 - y0) / N; if (!(dx > 0 && dy > 0)) return 0; let a = 0, b = 0, ab = 0;
+    const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const p = P[i], q = P[j]; if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) c = !c; } return c; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = x0 + (i + 0.5) * dx, y = y0 + (j + 0.5) * dy, ia = inside(A, x, y), ib = inside(B, x, y); if (ia) a++; if (ib) b++; if (ia && ib) ab++; } return ab / Math.max(1, a + b - ab); }
+  // Groundwork's outline fit, for survey data: which closed outline in the survey is the lot, and how it turns and moves onto the property boundary Q
+  // (at its own scale: metres, or millimetres). extra(T): a further score (higher is better), to choose between near-equal answers (the half-turned lot).
+  // Returns { T, iou, c, alts, ambig } or null
+  function fitBoundary(cands, Q, extra) {
+    Q = ovClean(Q); const aQ = Math.abs(ovAreaS(Q)), cQ = ovCentroid(Q), sz = Math.sqrt(aQ), pQ = Q.reduce((s, p, i) => s + Math.hypot(p[0] - Q[(i + 1) % Q.length][0], p[1] - Q[(i + 1) % Q.length][1]), 0), compQ = 4 * Math.PI * aQ / (pQ * pQ);
+    const BDY_RE = /lot|bound|bdy|bndy|\bbnd|cadas|parcel|title|propert|\bsite\b|site[_ -]?(line|bdy|bound)|bdry|(^|[^a-z])rp([^a-z]|$)/i, bdyLay = c => !!c.lay && BDY_RE.test(c.lay) && !/text|txt|label|anno|dim|hatch|no\.?$|num/i.test(c.lay);
+    const U = [1, 0.001], pre = []; for (const c of cands) { const u = U.find(v => { const a = c.area * v * v; return a > aQ * 0.6 && a < aQ * 1.6; }); if (!u) continue; const r = c.ring, p = r.reduce((s, q, i) => s + Math.hypot(q[0] - r[(i + 1) % r.length][0], q[1] - r[(i + 1) % r.length][1]), 0), comp = 4 * Math.PI * c.area / (p * p);
+      pre.push({ c, u, score: Math.abs(Math.log(comp / compQ)) + 0.25 * Math.abs(r.length - Q.length) / Math.max(r.length, Q.length) + Math.abs(Math.log(c.area * u * u / aQ)) - (bdyLay(c) ? 0.6 : 0) }); }
+    pre.sort((a, b) => a.score - b.score); if (!pre.length) return null;
+    const withT = (ring, T) => ring.map(p => ovToGround(T, p[0], p[1])), evalT = (ring, T) => ringIoU(withT(ring, T), Q);
+    const edges = r => r.map((p, i) => { const q = r[(i + 1) % r.length]; return { a: Math.atan2(q[1] - p[1], q[0] - p[0]), l: Math.hypot(q[0] - p[0], q[1] - p[1]) }; }).sort((u, v) => v.l - u.l).slice(0, 5), eQ = edges(Q);
+    const fromRot = (c, s0, rot) => { const cP = ovCentroid(c.ring), cr = Math.cos(rot) * s0, sr = Math.sin(rot) * s0; return { s: s0, r: rot, tx: cQ[0] - (cr * cP[0] - sr * cP[1]), ty: cQ[1] - (sr * cP[0] + cr * cP[1]) }; };
+    const hyps = []; for (const { c, u } of pre.slice(0, 20)) { const rots = new Set(), found = []; for (const a of edges(c.ring)) for (const b of eQ) { rots.add(Math.round(ovAng(b.a - a.a) * 573) / 573); rots.add(Math.round(ovAng(b.a - a.a + Math.PI) * 573) / 573); }
+      for (const rot of rots) { const T = fromRot(c, u, rot); found.push({ c, u, T, iou: evalT(c.ring, T) }); } found.sort((a, b) => b.iou - a.iou); const keep = [];
+      for (const h of found) { if (keep.length >= 4) break; if (keep.every(k => Math.abs(ovAng(k.T.r - h.T.r)) > 0.05)) keep.push(h); } hyps.push(...keep); }
+    if (!hyps.length) return null; hyps.forEach(h => { h.e0 = h.iou + (bdyLay(h.c) ? 0.3 : 0) + 0.02 * Math.cos(h.T.r); }); hyps.sort((a, b) => b.e0 - a.e0);
+    const polish = h => { const P = h.c.ring; let T = Object.assign({}, h.T), cur = h.iou, st = [0.02 * sz, 0.02 * sz, 0.01];
+      for (let it = 0; it < 50 && st[0] > 1e-4 * sz; it++) { let moved = false; for (let k = 0; k < 3; k++) for (const sg of [1, -1]) { const V = Object.assign({}, T); if (k === 0) V.tx += sg * st[0]; else if (k === 1) V.ty += sg * st[1]; else { const cr = Math.cos(sg * st[2]), sr = Math.sin(sg * st[2]), dx = V.tx - cQ[0], dy = V.ty - cQ[1]; V.r += sg * st[2]; V.tx = cQ[0] + cr * dx - sr * dy; V.ty = cQ[1] + sr * dx + cr * dy; } const v = evalT(P, V); if (v > cur + 1e-5) { cur = v; T = V; moved = true; } } if (!moved) st = st.map(v => v / 2); }
+      if (cur > 0.35) { const V = ovIcp(P, Q, T, 14, h.u), v = evalT(P, V); if (v >= cur - 0.004) { T = V; cur = Math.max(cur, v); } }
+      if (P.length === Q.length && cur > 0.6) { let best = null; for (const dir of [1, -1]) for (let sh = 0; sh < Q.length; sh++) { const lp = P.map((_, i) => P[(dir * i + sh + Q.length * 2) % Q.length]), sol = ovSolve(lp, Q, h.u); if (!sol || Math.abs(ovAng(sol.T.r - T.r)) > 0.45) continue; const rms = Math.sqrt(sol.res.reduce((s, v) => s + v * v, 0) / Q.length); if (!best || rms < best.rms) best = { rms, T: sol.T }; }
+        if (best) { const v = evalT(P, best.T); if (v >= cur - 0.01) { T = best.T; cur = Math.max(cur, v); } } }
+      const res = ovDense(P, 120).map(p => ovNearRing(ovToGround(T, p[0], p[1]), Q).d).sort((a, b) => a - b);
+      return { c: h.c, u: h.u, T, iou: cur, med: res[res.length >> 1], e1: cur + (bdyLay(h.c) ? 0.3 : 0) + 0.02 * Math.cos(T.r) }; };
+    const fin = hyps.slice(0, 10).map(polish).sort((a, b) => b.e1 - a.e1), top = fin.filter(h => h.e1 >= fin[0].e1 - 0.12).slice(0, 5);
+    for (const h of top) { h.x = extra ? extra(h.T) : 0; h.e2 = h.e1 + h.x; } top.sort((a, b) => b.e2 - a.e2); const best = top[0];
+    return { T: best.T, iou: best.iou, med: best.med, c: best.c, lay: best.c.lay, bdy: bdyLay(best.c), alts: top.length, x: best.x, ambig: top.some(h => h !== best && Math.abs(ovAng(h.T.r - best.T.r)) > 2.4 && best.e2 - h.e2 < 0.04) };
   }
 
   // ARR Data Hub temporal patterns (the …_Increments.csv file): EventID, Duration, TimeStep, Region, AEP band, then the percentage in each time step
@@ -966,7 +1144,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
