@@ -39,6 +39,9 @@ brand mark style.
   the lot boundary in it (or in a survey DXF or DWG you pick) to the property boundary and checked against
   the LiDAR levels. Then it can be merged over the LiDAR: its levels replace the ground where the file
   has them, and everything round them stays. The step where they meet is reported.
+- **Surfaces in order:** merged surfaces are listed top to bottom under **Surface**, over the State's
+  LiDAR, as in Groundwork: the higher one wins where they overlap. Move them up or down, untick one to
+  leave it out for a while, or remove it. Their extents are outlined in red on the model (a layer).
 - **Your own aerial:** under **Surface**, import a GeoTIFF (or a TIFF with its .tfw); it is laid over
   the State's aerial, converted from GDA94 or another zone. With no aerial the ground is tinted.
 - **Right-click a pad** for its name, level, corner levels, batters, cut and fill, and its outline.
@@ -228,7 +231,7 @@ The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembl
 
 ```
 cd src
-python3 build.py 28   # writes ../index.html, stamped with the iteration number given
+python3 build.py 29   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data
