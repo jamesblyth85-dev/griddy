@@ -39,9 +39,18 @@ brand mark style.
   the lot boundary in it (or in a survey DXF or DWG you pick) to the property boundary and checked against
   the LiDAR levels. Then it can be merged over the LiDAR: its levels replace the ground where the file
   has them, and everything round them stays. The step where they meet is reported.
+- **The start:** a street map of Brisbane (MapLibre, OpenFreeMap / OpenStreetMap, as Groundwork's
+  locality plan). Pan and zoom to a site and click its lot, or search: the map flies down to the address
+  before the site map opens.
+- **Catchment to the lot:** on the search map, works out the land that drains onto the lot from the
+  State's ground model (pits filled) and simulates it with a 20 m band round it; the catchment is a blue
+  dashed line on the model.
+- **Rainfall for a new area:** after a new simulation area, Griddy asks whether to download all the
+  rainfall for the site from the ARR Data Hub, import your own, or use the built-in Brisbane CBD table.
 - **Surfaces in order:** merged surfaces are listed top to bottom under **Surface**, over the State's
   LiDAR, as in Groundwork: the higher one wins where they overlap. Move them up or down, untick one to
   leave it out for a while, or remove it. Their extents are outlined in red on the model (a layer).
+  Importing another existing surface asks whether to put it on top of the others or replace them.
 - **Your own aerial:** under **Surface**, import a GeoTIFF (or a TIFF with its .tfw); it is laid over
   the State's aerial, converted from GDA94 or another zone. With no aerial the ground is tinted.
 - **Right-click a pad** for its name, level, corner levels, batters, cut and fill, and its outline.
@@ -232,11 +241,11 @@ TUFLOW or HEC-RAS.
 
 ## Rebuilding from source
 
-The sources are in `src/`. The one library is LibreDWG (libredwg-web, WebAssembly, GPL-3.0), bundled from `src/vendor_dwg.html` to read DWG files, as Groundwork does; see `LICENSES.txt`. With Python 3:
+The sources are in `src/`. Two libraries are bundled, as Groundwork does: LibreDWG (libredwg-web, WebAssembly, GPL-3.0) from `src/vendor_dwg.html` to read DWG files, and MapLibre GL JS (BSD-3-Clause) from `src/vendor_ml.html` for the street map at the start; see `LICENSES.txt`. With Python 3:
 
 ```
 cd src
-python3 build.py 31   # writes ../index.html, stamped with the iteration number given
+python3 build.py 33   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

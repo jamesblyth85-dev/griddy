@@ -158,6 +158,40 @@ function GriddyCoreFactory() {
   }
   // a world file (.tfw, .jgw …): six lines, the affine of the middle of the top-left pixel; returned at pixel corners, as tiffInfo gives it
   function worldFile(txt) { const v = String(txt).trim().split(/\s+/).map(Number); if (v.length < 6 || !v.slice(0, 6).every(isFinite)) throw new Error('not a world file (six numbers)'); const [a, d, b, e, c, f] = v; return { a, b, c: c - (a + b) / 2, d, e, f: f - (d + e) / 2 }; }
+  // ---- catchments on a grid of levels. Priority-flood (Barnes et al. 2014): from the edge (and any gap) inwards, lowest first, each cell draining to the cell it was
+  // reached from, so pits are filled and flats drain out; then every cell whose path leads into the target cells. Z: rows south to north, NaN = no level (an outlet)
+  function flowDirs(Z, W, H) {
+    const N = W * H, dir = new Int32Array(N).fill(-2), hk = new Float64Array(N + 8), hv = new Int32Array(N + 8); let hn = 0;
+    const push = (z, i) => { let k = hn++; while (k > 0) { const p = (k - 1) >> 1; if (hk[p] <= z) break; hk[k] = hk[p]; hv[k] = hv[p]; k = p; } hk[k] = z; hv[k] = i; };
+    const pop = () => { const i = hv[0], z = hk[0], lz = hk[--hn], lv = hv[hn]; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= hn) break; if (c + 1 < hn && hk[c + 1] < hk[c]) c++; if (hk[c] >= lz) break; hk[k] = hk[c]; hv[k] = hv[c]; k = c; } hk[k] = lz; hv[k] = lv; return [i, z]; };
+    const F = new Float64Array(N); for (let k = 0; k < N; k++) F[k] = Z[k];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!(Z[k] === Z[k])) { dir[k] = -1; continue; } let edge = i === 0 || j === 0 || i === W - 1 || j === H - 1; if (!edge) for (const d of [-1, 1, -W, W]) if (!(Z[k + d] === Z[k + d])) { edge = true; break; } if (edge) { dir[k] = -1; push(F[k], k); } }
+    const DI = [-1, 1, 0, 0, -1, -1, 1, 1], DJ = [0, 0, -1, 1, -1, 1, -1, 1];
+    while (hn) { const [k, z] = pop(), i = k % W, j = (k / W) | 0;
+      for (let d = 0; d < 8; d++) { const a = i + DI[d], b = j + DJ[d]; if (a < 0 || b < 0 || a >= W || b >= H) continue; const q = b * W + a; if (dir[q] !== -2) continue; dir[q] = k; const zq = F[q] > z ? F[q] : z + 1e-5; F[q] = zq; push(zq, q); } }
+    return dir;
+  }
+  function upstreamOf(dir, targets) {   // every cell draining into one of targets (a Uint8Array mask), the targets included
+    const N = dir.length, cnt = new Int32Array(N + 1); for (let k = 0; k < N; k++) if (dir[k] >= 0) cnt[dir[k] + 1]++; for (let k = 0; k < N; k++) cnt[k + 1] += cnt[k];
+    const kids = new Int32Array(cnt[N]), at = cnt.slice(0, N); for (let k = 0; k < N; k++) if (dir[k] >= 0) kids[at[dir[k]]++] = k;
+    const M = new Uint8Array(N), st = []; for (let k = 0; k < N; k++) if (targets[k]) { M[k] = 1; st.push(k); }
+    while (st.length) { const k = st.pop(); for (let t = cnt[k]; t < cnt[k + 1]; t++) { const c = kids[t]; if (!M[c]) { M[c] = 1; st.push(c); } } } return M;
+  }
+  // the outlines of a mask, at cell corners (index units: x = column, y = row), each a closed ring, corners only
+  function maskRings(M, w, h) {
+    const at = (i, j) => i >= 0 && j >= 0 && i < w && j < h && M[j * w + i] === 1, next = new Map(), key = (i, j) => j * (w + 1) + i;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { if (!at(i, j)) continue; if (!at(i, j - 1)) next.set(key(i, j), key(i + 1, j)); if (!at(i + 1, j)) next.set(key(i + 1, j), key(i + 1, j + 1)); if (!at(i, j + 1)) next.set(key(i + 1, j + 1), key(i, j + 1)); if (!at(i - 1, j)) next.set(key(i, j + 1), key(i, j)); }
+    const out = []; for (const [k0] of next) { if (!next.has(k0)) continue; const P = []; let cur = k0; for (let n = 0; n < 4e6; n++) { const v = next.get(cur); if (v == null) break; next.delete(cur); P.push([cur % (w + 1), Math.floor(cur / (w + 1))]); cur = v; if (cur === k0) break; }
+      const Q = P.filter((p, t) => { const a = P[(t - 1 + P.length) % P.length], c = P[(t + 1) % P.length]; return !((a[0] === p[0] && p[0] === c[0]) || (a[1] === p[1] && p[1] === c[1])); }); if (Q.length >= 3) out.push(Q); }
+    return out;
+  }
+  function simplifyRing(R, tol) {   // Douglas-Peucker round a closed ring
+    if (R.length < 5) return R; const dp = (P) => { const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
+      while (st.length) { const [a, b] = st.pop(); let md = 0, mi = -1; const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-12; for (let i = a + 1; i < b; i++) { const d = Math.abs((P[i][0] - A[0]) * dy - (P[i][1] - A[1]) * dx) / L; if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
+      return P.filter((_, i) => keep[i]); };
+    let far = 0, fd = -1; for (let i = 1; i < R.length; i++) { const d = Math.hypot(R[i][0] - R[0][0], R[i][1] - R[0][1]); if (d > fd) { fd = d; far = i; } }
+    const a = dp(R.slice(0, far + 1)), b = dp(R.slice(far).concat([R[0]])); return a.concat(b.slice(1, -1));
+  }
   // ---- triangles (a TIN) laid onto a grid
   function tinToGrid(T, cell) {   // T: flat [x, y, z] × 3 per triangle
     const nt = T.length / 9; if (nt < 1) throw new Error('no triangles found');
@@ -1306,7 +1340,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

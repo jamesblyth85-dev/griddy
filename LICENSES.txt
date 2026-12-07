@@ -6,3 +6,5 @@ Third-party components bundled in index.html:
 
 Map and GIS data are fetched live from their publishers (Queensland Government, councils, the ARR Data Hub)
 and remain under their own licences and attribution requirements.
+- MapLibre GL JS (the street map at the start) - BSD 3-Clause (https://github.com/maplibre/maplibre-gl-js)
+  Map data from OpenFreeMap (tiles.openfreemap.org): © OpenStreetMap contributors (ODbL), © OpenMapTiles
