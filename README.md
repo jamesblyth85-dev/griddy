@@ -147,7 +147,9 @@ brand mark style.
   **Get the IFD from the ARR Data Hub** fetches the IFD depth tables at the middle of the surface
   (or a latitude and longitude you type): the Data Hub's default table for the place on the 2030 and
   1961-1990 baselines, and each dataset behind it (BoM 2016, and QRA SEQ 2025 in south-east
-  Queensland). You choose which one the storms use. If the Data Hub cannot be reached from the page,
+  Queensland). You choose which one the storms use. The request goes through a small relay (a
+  Cloudflare Worker), because the Data Hub does not let web pages read its answers directly; only the
+  latitude and longitude are sent. If neither can be reached from the page,
   open its results in a new tab, save them and import the file. You can also import a BoM IFD CSV,
   the ARR Data Hub temporal patterns, or a recorded storm as CSV.
 - **Storm events:** keep several, each with its own results, and toggle between them.
@@ -215,7 +217,7 @@ The sources are in `src/`. No libraries are used. With Python 3:
 
 ```
 cd src
-python3 build.py 25   # writes ../index.html, stamped with the iteration number given
+python3 build.py 26   # writes ../index.html, stamped with the iteration number given
 ```
 
 ## Data

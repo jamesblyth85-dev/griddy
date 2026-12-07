@@ -343,7 +343,18 @@ function GriddyCoreFactory() {
   const ifdDepth = (ifd, dur, aep) => { const i = ifdI(ifd, dur, aep); return i == null ? null : i * dur / 60; };
   // ---- the ARR Data Hub (data.arr-software.org, version 2026v1 on) answers a plain GET request with the IFD depth tables for a point: BoMIFD=1 asks for its default table for the place
   // (on the 2030 and the 1961-1990 baselines), AllIFDDatasets=1 for every dataset it holds there (BoM 2016 everywhere; QRA SEQ 2025 in south-east Queensland)
-  const arrIfdUrl = (lat, lon, fmt) => 'https://data.arr-software.org/?lon_coord=' + (+lon).toFixed(5) + '&lat_coord=' + (+lat).toFixed(5) + '&type=' + (fmt || 'text') + '&BoMIFD=1&AllIFDDatasets=1';
+  const arrIfdUrl = (lat, lon, fmt, base) => (base || 'https://data.arr-software.org/') + '?lon_coord=' + (+lon).toFixed(5) + '&lat_coord=' + (+lat).toFixed(5) + '&type=' + (fmt || 'text') + '&BoMIFD=1&AllIFDDatasets=1';
+  // asks for the tables, through the relay when there is one and then the Data Hub itself. The Data Hub does not send the header that lets a web page read its answer (Access-Control-Allow-Origin),
+  // so a relay (a small Cloudflare Worker) passes the same request on and adds it. Resolves with the text of the first answer; rejects with the reasons, in order.
+  async function arrIfdFetch(lat, lon, relay, ms) {
+    const wait = ms || 45000, routes = (relay ? [['the relay', arrIfdUrl(lat, lon, 'text', relay)]] : []).concat([['the Data Hub', arrIfdUrl(lat, lon)]]), whys = [];
+    for (const [who, u] of routes) {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), wait);
+      try { const r = await fetch(u, { signal: ac.signal }); if (!r.ok) throw new Error('answered ' + r.status); const t = await r.text(); clearTimeout(to); return t; }
+      catch (e) { clearTimeout(to); whys.push(who + ' ' + (e && e.name === 'AbortError' ? 'gave no answer in ' + Math.round(wait / 1000) + ' seconds' : e && /^answered \d/.test(e.message) ? e.message : 'could not be reached by the browser')); }
+    }
+    const err = new Error(whys.join('; ')); err.whys = whys; throw err;
+  }
   // every IFD depth table in a Data Hub answer – its text or JSON output, the .txt saved from its results page, or the tables copied from that page:
   // [{ name, group, durs (min), aeps (%), D (mm, by duration then AEP), meta, lat, lon, version }]. None when the text is not the Data Hub's.
   function arrIfdTables(payload) {
@@ -1144,7 +1155,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
