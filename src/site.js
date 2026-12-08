@@ -428,7 +428,7 @@ function GriddySite(Core) {
       if (!n.real) {   // an end with no pit recorded. On the model it is an outlet or a culvert mouth only where the pipe comes to the surface; otherwise the network most likely carries on unmapped
         n.kind = 'ND';
         if (!qo && qi) { const q = qi[0], D = (q.dia || 375) / 1000, ds = fin(q.ds) ? q.ds : fin(q.us) ? q.us - Math.max(GRADE * q.len, 0.02) : NaN;
-          if (!n.on || !inBox(n)) cnt('leaves'); else if (fin(ds) && n.g - ds - D < 0.5) { n.kind = 'HW'; n.as.push('outlet'); cnt('outletsAssumed'); } else cnt('endsBlind'); }
+          if (!n.on || !inBox(n)) cnt('leaves'); else if (fin(ds) && n.g - ds - D < 0.5) { n.kind = 'HW'; n.as.push('outlet'); cnt('outletsAssumed'); } else { n.as.push('outlet'); n.end = true; cnt('endsDischarge'); } }   // (deeper down: taken to discharge all the same, onto the surface above the end of the pipe)
         else if (qo && !qi) { const D = (qo.dia || 375) / 1000, culvert = !qo.b.real && !out.get(qo.b) && inn.get(qo.b).length === 1;
           if (!n.on || !inBox(n)) cnt('comesIn'); else if ((qo.dia >= 450 || qo.w) && ((fin(qo.us) && n.g - qo.us - D < 0.3) || culvert)) { n.kind = 'HW'; n.as.push('inlet'); cnt('mouthsAssumed'); } else cnt('startsBlind'); }
         continue; }
@@ -459,7 +459,7 @@ function GriddySite(Core) {
     // 10. named and handed over
     const num = {}, tag = { KIP: 'G', KIL: 'G', APG: 'G', FIP: 'F', MH: 'M', JP: 'M', HW: 'H', ND: 'N' }, pits = keep.map((n, i) => { const t = tag[n.kind] || 'P'; num[t] = (num[t] || 0) + 1; n.name = t + num[t]; n.pid = 'c' + i;
       const lv = out.get(n) || (inn.get(n) || [])[0], sl = n.on ? n.g : fin(n.sl) ? n.sl : lv && fin(lv.us) ? (out.get(n) ? lv.us : lv.ds) + lv.dia / 1000 + COVER : null;
-      return { id: n.pid, name: n.name, x: n.x, y: n.y, type: n.kind, size: n.size || '', sl, as: n.as.join(','), what: (n.real ? (n.txt ? n.txt.toLowerCase() : 'pit') + (n.id ? ' · ' + n.id : '') + ' · ' + n.s : n.kind === 'HW' ? 'end of a line with no pit recorded' : 'joint with no pit recorded') }; });
+      return { id: n.pid, name: n.name, x: n.x, y: n.y, type: n.kind, size: n.size || '', sl, as: n.as.join(','), what: (n.real ? (n.txt ? n.txt.toLowerCase() : 'pit') + (n.id ? ' · ' + n.id : '') + ' · ' + n.s : n.kind === 'HW' ? 'end of a line with no pit recorded' : n.end ? 'end of a pipe with no pit recorded: taken to discharge onto the surface above it' : 'joint with no pit recorded') }; });
     const outPipes = pipes.map((q, i) => ({ id: 'cq' + i, us: q.a.pid, ds: q.b.pid, dia: q.dia, w: q.w || 0, nb: q.nb, usIL: fin(q.us) ? +q.us.toFixed(3) : null, dsIL: fin(q.ds) ? +q.ds.toFixed(3) : null, mat: q.mat, name: q.id, xk: q.xk || 1, as: q.as.join(',') }));
     const N = info.n; info.pits = pits.length; info.pipes = outPipes.length; info.inlets = keep.filter(isInlet).length; info.manholes = keep.filter(n => n.kind === 'MH' || n.kind === 'JP').length; info.headwalls = keep.filter(n => n.kind === 'HW').length; info.joints = keep.filter(n => n.kind === 'ND').length; info.onModel = keep.filter(n => n.on).length;
     cnt('deadEnd', keep.filter(n => n.real && n.on && (n.kind === 'MH' || n.kind === 'JP') && !out.get(n) && (inn.get(n) || []).length).length);

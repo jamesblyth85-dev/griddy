@@ -171,6 +171,10 @@ function GriddyCoreFactory() {
       for (let d = 0; d < 8; d++) { const a = i + DI[d], b = j + DJ[d]; if (a < 0 || b < 0 || a >= W || b >= H) continue; const q = b * W + a; if (dir[q] !== -2) continue; dir[q] = k; const zq = F[q] > z ? F[q] : z + 1e-5; F[q] = zq; push(zq, q); } }
     return dir;
   }
+  function flowAcc(dir) {   // how many cells drain through each cell (itself counted): the flow lines stand out as the cells with the most
+    const N = dir.length, A = new Float64Array(N).fill(1), deg = new Int32Array(N); for (let k = 0; k < N; k++) if (dir[k] >= 0) deg[dir[k]]++; const st = []; for (let k = 0; k < N; k++) if (!deg[k]) st.push(k);
+    while (st.length) { const k = st.pop(), q = dir[k]; if (q < 0) continue; A[q] += A[k]; if (--deg[q] === 0) st.push(q); } return A;
+  }
   function upstreamOf(dir, targets) {   // every cell draining into one of targets (a Uint8Array mask), the targets included
     const N = dir.length, cnt = new Int32Array(N + 1); for (let k = 0; k < N; k++) if (dir[k] >= 0) cnt[dir[k] + 1]++; for (let k = 0; k < N; k++) cnt[k + 1] += cnt[k];
     const kids = new Int32Array(cnt[N]), at = cnt.slice(0, N); for (let k = 0; k < N; k++) if (dir[k] >= 0) kids[at[dir[k]]++] = k;
@@ -325,6 +329,27 @@ function GriddyCoreFactory() {
   // the ground with the pads on it. Inside a pad: the planes between its corner levels. Outside: a batter at 1 in N from the nearest point of its edge, down to the ground (fill)
   // or up to it (cut), for as far as the batter stays clear of the ground on the way out. base: the levels to build on (left as they are). pads: [{ pts, z, bat }].
   // Returns { z, mask (1 pad, 2 batter), cut, fill (m³), per: [{ area, cut, fill, lo, hi }] }
+  // the earthworks as they are drawn: the same pads, worked on a fine lattice (about 0.25 m) from the ground read between the cells, so the top, its edge and the
+  // batters show smooth; the water still runs on the grid (applyPads). Returns the lattice: levels Z, F (0 ground, 1 pad top, 2 batter) and the ground G
+  function padSurface(sg, base, pads, res) {
+    const ps = (pads || []).filter(p => p.pts && p.pts.length >= 3); if (!ps.length) return null; const dx = sg.dx, W = sg.W, H = sg.H, act = sg.act;
+    const gAt = (x, y) => { const fx = (x - sg.x0) / dx, fy = (y - sg.y0) / dx, i = Math.floor(fx), j = Math.floor(fy); if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) { const a = Math.round(fx), b = Math.round(fy); return a >= 0 && b >= 0 && a < W && b < H && act[b * W + a] ? base[b * W + a] : NaN; }
+      const k = j * W + i, tx = fx - i, ty = fy - j; if (!(act[k] && act[k + 1] && act[k + W] && act[k + W + 1])) { const a = Math.round(fx), b = Math.round(fy), q = b * W + a; return act[q] ? base[q] : NaN; } return (base[k] * (1 - tx) + base[k + 1] * tx) * (1 - ty) + (base[k + W] * (1 - tx) + base[k + W + 1] * tx) * ty; };
+    const P2 = ps.map(p => { const P = p.pts, n = P.length, Z = padLevels(p), T = earclip(P), N = Math.min(50, Math.max(0.2, +p.bat || 2)); let dz = 0; P.forEach((q, i) => { const e = gAt(q[0], q[1]); if (e === e) dz = Math.max(dz, Math.abs(Z[i] - e)); });
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of P) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); } const R = Math.min(150, N * (dz + 2) + 2 * dx); return { P, n, Z, T, N, R, box: [x0 - R, y0 - R, x1 + R, y1 + R] }; });
+    let X0 = Math.min(...P2.map(q => q.box[0])), Y0 = Math.min(...P2.map(q => q.box[1])), X1 = Math.max(...P2.map(q => q.box[2])), Y1 = Math.max(...P2.map(q => q.box[3]));
+    X0 = Math.max(X0, sg.x0); Y0 = Math.max(Y0, sg.y0); X1 = Math.min(X1, sg.x0 + (W - 1) * dx); Y1 = Math.min(Y1, sg.y0 + (H - 1) * dx); if (!(X1 > X0 && Y1 > Y0)) return null;
+    let d = res || Math.min(0.25, dx / 2); while (((X1 - X0) / d + 1) * ((Y1 - Y0) / d + 1) > 1.6e6) d *= 1.25; const LW = Math.floor((X1 - X0) / d) + 1, LH = Math.floor((Y1 - Y0) / d) + 1, NL = LW * LH, Z = new Float32Array(NL), G = new Float32Array(NL), F = new Uint8Array(NL), SD = new Float32Array(NL).fill(1e4), SC = new Float32Array(NL).fill(-1e4);
+    for (let j = 0; j < LH; j++) for (let i = 0; i < LW; i++) { const k = j * LW + i, x = X0 + i * d, y = Y0 + j * d, g = gAt(x, y); G[k] = Z[k] = g; }
+    for (const Q of P2) { const { P, n, Z: ZZ, T, N, R } = Q, i0 = Math.max(0, Math.floor((Q.box[0] - X0) / d)), i1 = Math.min(LW - 1, Math.ceil((Q.box[2] - X0) / d)), j0 = Math.max(0, Math.floor((Q.box[1] - Y0) / d)), j1 = Math.min(LH - 1, Math.ceil((Q.box[3] - Y0) / d));
+      const inside = (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const a = P[i], q = P[j]; if ((a[1] > y) !== (q[1] > y) && x < (q[0] - a[0]) * (y - a[1]) / (q[1] - a[1]) + a[0]) c = !c; } return c; };
+      const level = (x, y) => { for (const [a1, b1, c1] of T) { const a = P[a1], b = P[b1], c = P[c1], dd = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); if (Math.abs(dd) < 1e-12) continue; const l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / dd, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / dd, l3 = 1 - l1 - l2; if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) return l1 * ZZ[a1] + l2 * ZZ[b1] + l3 * ZZ[c1]; } return ZZ.reduce((a, v) => a + v, 0) / n; };
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * LW + i, x = X0 + i * d, y = Y0 + j * d, g = Z[k]; if (!(g === g)) continue;
+        let bd = Infinity, bz = 0; for (let e = 0; e < n; e++) { const a = P[e], b = P[(e + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1e-12, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)), dd = Math.hypot(x - a[0] - ex * t, y - a[1] - ey * t); if (dd < bd) { bd = dd; bz = ZZ[e] + (ZZ[(e + 1) % n] - ZZ[e]) * t; } }
+        if (inside(x, y)) { Z[k] = level(x, y); F[k] = 1; SD[k] = Math.min(SD[k], -bd); SC[k] = 10; continue; } SD[k] = Math.min(SD[k], bd); if (F[k] === 1) continue;
+        if (bd > R) continue; const zf = bz - bd / N, zc = bz + bd / N; SC[k] = Math.max(SC[k], zf - g, g - zc); if (g < zf - 1e-4) { Z[k] = zf; F[k] = 2; } else if (g > zc + 1e-4) { Z[k] = zc; F[k] = 2; } } }
+    return { x0: X0, y0: Y0, d, W: LW, H: LH, Z, G, F, SD, SC };   // SD: signed distance to the nearest pad's edge (inside < 0), SC: how far the ground is moved (> 0) or how far it is from being moved (< 0): their zeros are the pad edge and the toe of the batters
+  }
   function applyPads(sg, base, pads) {
     const W = sg.W, H = sg.H, dx = sg.dx, act = sg.act, A = dx * dx, z = new Float32Array(base), mask = new Uint8Array(W * H), per = []; let cut = 0, fill = 0;
     const at = (g, x, y) => { const i = Math.round((x - sg.x0) / dx), j = Math.round((y - sg.y0) / dx); return i < 0 || j < 0 || i >= W || j >= H || !act[j * W + i] ? NaN : g[j * W + i]; };
@@ -901,7 +926,7 @@ function GriddyCoreFactory() {
     while (qu.length) { const i = qu.shift(); order.push(i); const k = out[i]; if (k >= 0) { const d = use[k].ds; if (--indeg[d] === 0) qu.push(d); } }
     for (let i = 0; i < nP; i++) if (!order.includes(i)) order.push(i);
     const mode = o.outlets || 'auto';
-    for (const p of pits) p.toSurface = p.terminal && p.cell >= 0 && (mode === 'surface' || (mode === 'auto' && p.type === 'HW'));
+    for (const p of pits) p.toSurface = p.terminal && p.cell >= 0 && (mode === 'surface' || (mode === 'auto' && (p.type === 'HW' || p.type === 'ND')));   // (auto: a headwall, and the end of a pipe with no pit recorded there, put the water back on the surface above them)
     return { pits, pipes: use, order };
   }
 
@@ -1340,7 +1365,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

@@ -33,14 +33,15 @@ function GriddyView(canvas, Core) {
     const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); const U = {}; return { p, u: n => (n in U ? U[n] : (U[n] = gl.getUniformLocation(p, n))) }; };
   const pTerr = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec2 aGrad; layout(location=2) in vec2 aPad; uniform mat4 uMVP; uniform float uEx, uZ0; uniform vec4 uUV; out vec3 vN; out float vZ; out vec2 vUV; out vec2 vPad; out vec2 vXY;
     void main(){ vec3 p = vec3(aPos.xy, (aPos.z - uZ0) * uEx); vZ = aPos.z; vPad = aPad; vXY = aPos.xy; vN = vec3(-aGrad * uEx, 1.0); vUV = aPos.xy * uUV.xy + uUV.zw; gl_Position = uMVP * vec4(p, 1.0); }`,
-    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx, uPadOn; out vec4 o;
-    void main(){ vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
+    `in vec3 vN; in float vZ; in vec2 vUV; in vec2 vPad; in vec2 vXY; uniform sampler2D uLut, uTex, uDirt; uniform int uMode; uniform vec2 uZr; uniform vec3 uL; uniform float uCInt, uCon, uEx, uPadOn, uCut; uniform sampler2D uPM; uniform vec4 uPMB; out vec4 o;
+    void main(){ if (uCut > 0.5) { vec2 t = (vXY - uPMB.xy) / uPMB.zw; if (t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0 && texture(uPM, t).r > 0.5) discard; }   /* (under the earthworks and round them the grid's own surface gives way to their finer one) */
+      vec3 n = normalize(vN); float d = max(dot(n, uL), 0.0); vec3 c, aer = texture(uTex, vUV).rgb, tin = texture(uLut, vec2(clamp((vZ - uZr.x) / (uZr.y - uZr.x), 0.0, 1.0), 0.5)).rgb;
       if (uMode == 1) c = aer * (0.72 + 0.4 * d);
       else if (uMode == 2) c = tin * (0.5 + 0.62 * d);
       else c = vec3(0.86, 0.85, 0.82) * (0.46 + 0.66 * d);
-      if (vPad.x > 0.5 && uPadOn > 0.5) {   /* earthworks: new ground, shown as hatched earth whatever the ground around it wears (the top one way, the batters the other) */
-        float bt = step(0.5, vPad.y), s0 = (bt > 0.5 ? vXY.x - vXY.y : vXY.x + vXY.y) / 1.2, w0 = max(fwidth(s0), 1e-6), k = exp2(ceil(log2(max(w0 / 0.14, 1.0)))), s = s0 / k, w = w0 / k, ln = 1.0 - smoothstep(0.1, 0.1 + w * 1.3, abs(fract(s) - 0.5));   /* (lines 1.2 m apart, or twice, four times… that where they would be closer than about seven pixels) */
-        c = mix(mix(vec3(0.78, 0.63, 0.44), vec3(0.66, 0.52, 0.36), bt), vec3(0.43, 0.30, 0.18), ln * 0.8) * (0.52 + 0.62 * d); }
+      if (vPad.x > 0.5 && uPadOn > 0.5) {   /* earthworks: new ground, worked earth whatever the ground around it wears: a photograph-like earth (made in the page), twice over at two scales so it does not repeat, the batters darker and raked down the slope */
+        float bt = step(0.5, vPad.y); vec2 q = bt > 0.5 ? vec2(vXY.x * 0.8 - vXY.y * 0.6, vXY.x * 0.6 + vXY.y * 0.8) : vXY; vec3 e1 = texture(uDirt, q / 3.2).rgb, e2 = texture(uDirt, q / 23.0 + 0.37).rgb;
+        vec3 e = e1 * (0.72 + 0.56 * dot(e2, vec3(0.333))); e *= bt > 0.5 ? vec3(0.86, 0.82, 0.78) : vec3(1.0); c = e * (0.48 + 0.66 * d); }
       if (uCon > 0.0) { float f = vZ / uCInt, w = max(fwidth(f), 1e-6), lv = smoothstep(0.0004, 0.002, length(vN.xy) / uEx), ae = uMode == 1 ? 1.0 : 0.0, d1 = abs(fract(f - 0.5) - 0.5) / w, f5 = f / 5.0, w5 = max(fwidth(f5), 1e-6), d5 = abs(fract(f5 - 0.5) - 0.5) / w5;   /* (lv: no line on dead-level ground, where a contour would smear into a blotch) */
         float dense = clamp(1.0 - w * 2.2, 0.0, 1.0), dense5 = clamp(1.0 - w5 * 2.2, 0.0, 1.0);
         if (uMode == 1) {   /* on the aerial photo: a light line with a dark edge either side, so it reads on light ground and dark alike; every fifth one bolder */
@@ -59,10 +60,14 @@ function GriddyView(canvas, Core) {
       vec3 V = normalize(uEye - vW); float spec = pow(max(dot(reflect(-uL, n), V), 0.0), 70.0) * 0.4, fres = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.22;
       col = col * (0.84 + 0.16 * max(dot(n, uL), 0.0)) + vec3(spec) + fres * vec3(0.62, 0.76, 0.9);
       o = vec4(col, a * uAlpha); }`);
-  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0, uOff; uniform vec4 uUV; out vec3 vN; out vec4 vC; out vec2 vUV;
-    void main(){ vN = aNor; vC = aCol; vec2 o = length(aNor) > 2.5 ? normalize(aNor.xy) * uOff : vec2(0.0); vUV = (aPos.xy + o) * uUV.xy + uUV.zw;   /* (the side of a building, marked by a normal of length three, takes the photograph just outside it) */ gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
-    `in vec3 vN; in vec4 vC; in vec2 vUV; uniform vec3 uL; uniform float uAlpha; uniform int uAer; uniform sampler2D uTex; out vec4 o;
-    void main(){ float d = max(dot(normalize(vN), uL), 0.0); vec3 c = vC.rgb * (0.5 + 0.6 * d); if (uAer == 1 && vN.z > 1.5) c = texture(uTex, vUV).rgb * (0.74 + 0.4 * d); else if (uAer == 1 && length(vN) > 2.5) c = texture(uTex, vUV).rgb * (0.58 + 0.42 * d);   /* (a roof, marked by a normal of length two, wears the aerial photograph) */
+  const pFlat = prog(`layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aCol; uniform mat4 uMVP; uniform float uEx, uZ0, uOff; uniform vec4 uUV; out vec3 vN; out vec4 vC; out vec2 vUV; out vec3 vP;
+    void main(){ vN = aNor; vC = aCol; vP = aPos; vec2 o = length(aNor) > 2.5 ? normalize(aNor.xy) * uOff : vec2(0.0); vUV = (aPos.xy + o) * uUV.xy + uUV.zw;   /* (the side of a building, marked by a normal of length three, takes the photograph just outside it) */ gl_Position = uMVP * vec4(aPos.xy, (aPos.z - uZ0) * uEx, 1.0); }`,
+    `in vec3 vN; in vec4 vC; in vec2 vUV; in vec3 vP; uniform vec3 uL; uniform float uAlpha; uniform int uAer; uniform sampler2D uTex, uRock; out vec4 o;
+    void main(){ float d = max(dot(normalize(vN), uL), 0.0); vec3 c = vC.rgb * (0.5 + 0.6 * d);
+      if (length(vN) > 3.5) {   /* rock (a check dam), marked by a normal of length four: the rock picture laid on from above and from the side, blended by how the face is turned */
+        vec3 n = normalize(vN), w = pow(abs(n), vec3(3.0)); w /= (w.x + w.y + w.z); vec3 r = texture(uRock, vP.yz / 2.6).rgb * w.x + texture(uRock, vP.xz / 2.6 + 0.5).rgb * w.y + texture(uRock, vP.xy / 2.6 + 0.25).rgb * w.z;
+        c = r * (0.5 + 0.8 * d); }
+      else if (uAer == 1 && vN.z > 1.5) c = texture(uTex, vUV).rgb * (0.74 + 0.4 * d); else if (uAer == 1 && length(vN) > 2.5) c = texture(uTex, vUV).rgb * (0.58 + 0.42 * d);   /* (a roof, marked by a normal of length two, wears the aerial photograph) */
       o = vec4(c, vC.a * uAlpha); }`);
   const pLine = prog(`layout(location=0) in vec4 aPos; uniform mat4 uMVP; uniform float uPt; out float vA; void main(){ vA = aPos.w; gl_Position = uMVP * vec4(aPos.xyz, 1.0); gl_PointSize = uPt; }`,
     `in float vA; uniform vec4 uCol; out vec4 o; void main(){ o = vec4(uCol.rgb, uCol.a * vA); }`);
@@ -81,8 +86,26 @@ function GriddyView(canvas, Core) {
   const wx = i => (i - (V.sg.W - 1) / 2) * V.sg.dx, wy = j => (j - (V.sg.H - 1) / 2) * V.sg.dx;   // grid column / row -> scene metres (origin at the middle of the surface)
   const wz = z => (z - V.z0) * V.ex;
 
+  // the earthworks drawn finer than the grid (Core.padSurface): a patch of surface in the grid's own form, laid where the pads change the ground and a cell and a half round that
+  function setPadMesh(L) {
+    if (V.padMesh) { if (V.padMesh.tex) gl.deleteTexture(V.padMesh.tex); gl.deleteBuffer(V.padMesh.pos); gl.deleteBuffer(V.padMesh.grad); gl.deleteBuffer(V.padMesh.col); gl.deleteBuffer(V.padMesh.idx); gl.deleteVertexArray(V.padMesh.vao); V.padMesh = null; } V.dirty = true; const sg = V.sg; if (!sg || !L) return;
+    const W = L.W, H = L.H, N = W * H, d = L.d, ox = L.x0 - (sg.x0 + (sg.W - 1) / 2 * sg.dx), oy = L.y0 - (sg.y0 + (sg.H - 1) / 2 * sg.dx), Z = L.Z, ch = new Uint8Array(N), m = Math.ceil(1.6 * sg.dx / d);
+    for (let k = 0; k < N; k++) ch[k] = L.F[k] > 0 ? 1 : 0; const tmp = new Uint8Array(N), near = new Uint8Array(N);
+    for (let j = 0; j < H; j++) { let last = -1e9; for (let i = 0; i < W; i++) { if (ch[j * W + i]) last = i; if (i - last <= m) tmp[j * W + i] = 1; } last = 1e9; for (let i = W - 1; i >= 0; i--) { if (ch[j * W + i]) last = i; if (last - i <= m) tmp[j * W + i] = 1; } }
+    for (let i = 0; i < W; i++) { let last = -1e9; for (let j = 0; j < H; j++) { if (tmp[j * W + i]) last = j; if (j - last <= m) near[j * W + i] = 1; } last = 1e9; for (let j = H - 1; j >= 0; j--) { if (tmp[j * W + i]) last = j; if (last - j <= m) near[j * W + i] = 1; } }
+    const pos = new Float32Array(N * 3), grad = new Float32Array(N * 2), pd = new Float32Array(N * 2), ok = k => Z[k] === Z[k];
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, z = ok(k) ? Z[k] : sg.zmin; pos[k * 3] = ox + i * d; pos[k * 3 + 1] = oy + j * d; pos[k * 3 + 2] = z; pd[k * 2] = 0.5 + Math.max(-2, Math.min(2, L.SC[k])) * 25; pd[k * 2 + 1] = 0.5 + Math.max(-5, Math.min(5, L.SD[k]));   /* (fields, not flags, so the edges fall between the points and run smooth) */
+      const l = i > 0 && ok(k - 1), r = i < W - 1 && ok(k + 1), s2 = j > 0 && ok(k - W), n = j < H - 1 && ok(k + W); grad[k * 2] = ((r ? Z[k + 1] : z) - (l ? Z[k - 1] : z)) / (((l ? 1 : 0) + (r ? 1 : 0)) || 1) / d; grad[k * 2 + 1] = ((n ? Z[k + W] : z) - (s2 ? Z[k - W] : z)) / (((s2 ? 1 : 0) + (n ? 1 : 0)) || 1) / d; }
+    const idx = []; for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, e = c + 1; if (!(ok(a) && ok(b) && ok(c) && ok(e))) continue; if (!(near[a] || near[b] || near[c] || near[e])) continue; idx.push(a, b, e, a, e, c); }
+    if (!idx.length) return; const M = V.padMesh = { n: idx.length, pos: buf(pos), grad: buf(grad), col: buf(pd), vao: gl.createVertexArray() }; gl.bindVertexArray(M.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, M.pos); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, M.grad); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, M.col); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+    M.idx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW); gl.bindVertexArray(null);
+    // where the grid's surface is to give way: the lattice points the patch is laid round, as a picture the terrain looks up (one texel per point, centred on it)
+    const mk = new Uint8Array(N); for (let k = 0; k < N; k++) mk[k] = near[k] && ok(k) ? 255 : 0; M.tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, M.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, mk); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const [k2, v2] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k2, v2); gl.activeTexture(gl.TEXTURE0); M.box = [ox - d / 2, oy - d / 2, W * d, H * d];
+  }
   function setGrid(sg, ex, keep) {   // keep: the same grid with new levels (earthworks): the aerial and the camera stay as they are
-    free(V.terr); free(V.water); free(V.skirt); free(V.solids); free(V.gauge); V.terr = V.water = V.skirt = V.solids = V.gauge = null; V.sg = sg; V.D = null; if (V.aerial && !keep) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
+    setPadMesh(null); free(V.terr); free(V.water); free(V.skirt); free(V.solids); free(V.gauge); V.terr = V.water = V.skirt = V.solids = V.gauge = null; V.sg = sg; V.D = null; if (V.aerial && !keep) { gl.deleteTexture(V.aerial); V.aerial = null; } if (!sg) { V.dirty = true; return; }
     const W = sg.W, H = sg.H, N = W * H, dx = sg.dx, act = sg.act, zb = sg.zb, pos = new Float32Array(N * 3), grad = new Float32Array(N * 2);
     V.z0 = (sg.zmin + sg.zmax) / 2; V.ext = Math.max(W, H) * dx; V.ex = ex || 1; V.zBase = sg.zmin - Math.max(0.6, (sg.zmax - sg.zmin) * 0.12);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i, a = act[k], z = a ? zb[k] : sg.zmin; pos[k * 3] = wx(i); pos[k * 3 + 1] = wy(j); pos[k * 3 + 2] = z;
@@ -109,6 +132,34 @@ function GriddyView(canvas, Core) {
   function flatMesh(arr, dyn) { const o = { n: arr.length / 10, arr, b: buf(arr, dyn ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW), vao: gl.createVertexArray() }; gl.bindVertexArray(o.vao); gl.bindBuffer(gl.ARRAY_BUFFER, o.b);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24); gl.bindVertexArray(null); return o; }
 
+  /* ---------- pictures made in the page (nothing is fetched): rock for the check dams, worked earth for the earthworks; both tile without a seam */
+  function texOf(cv) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t; }
+  function rnd(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function noiseInto(img, N, r, amp, cell) {   // value noise that wraps round, added to an image (grey, signed)
+    const g = Math.max(2, Math.round(N / cell)), G = new Float32Array(g * g).map(() => r() * 2 - 1), d = img.data, sm = t => t * t * (3 - 2 * t);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const fx = x / N * g, fy = y / N * g, i0 = Math.floor(fx), j0 = Math.floor(fy), tx = sm(fx - i0), ty = sm(fy - j0), i1 = (i0 + 1) % g, j1 = (j0 + 1) % g, a = G[j0 * g + i0], b = G[j0 * g + i1], c = G[j1 * g + i0], e = G[j1 * g + i1], v = ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + e * tx) * ty) * amp, k = (y * N + x) * 4; d[k] += v; d[k + 1] += v; d[k + 2] += v; } }
+  function rockCanvas() {   // stones of quarry rock, packed with dark gaps between them, each lit from the north-west, speckled
+    const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const x = cv.getContext('2d'), r = rnd(7); x.fillStyle = '#3d3934'; x.fillRect(0, 0, N, N);
+    const cols = [[128, 122, 112], [146, 139, 128], [112, 106, 98], [158, 150, 138], [121, 112, 99], [136, 131, 124], [104, 99, 94], [150, 141, 124]], n = 15;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const cx = (i + 0.5 + (r() - 0.5) * 0.7) * N / n, cy = (j + 0.5 + (r() - 0.5) * 0.7) * N / n, R = N / n * (0.5 + r() * 0.22), k = 7 + Math.floor(r() * 4), ph = r() * 6.28, P = [];
+      for (let t = 0; t < k; t++) { const a = ph + t / k * 6.283, rr = R * (0.72 + r() * 0.38); P.push([Math.cos(a) * rr, Math.sin(a) * rr]); } const c = cols[Math.floor(r() * cols.length)], v = 0.86 + r() * 0.28;
+      for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { const X = cx + ox, Y = cy + oy; if (X < -R * 1.4 || Y < -R * 1.4 || X > N + R * 1.4 || Y > N + R * 1.4) continue; x.beginPath(); P.forEach((p, t) => t ? x.lineTo(X + p[0], Y + p[1]) : x.moveTo(X + p[0], Y + p[1])); x.closePath();
+        const gr = x.createRadialGradient(X - R * 0.35, Y - R * 0.4, R * 0.1, X, Y, R * 1.15), cc = m => 'rgb(' + c.map(q => Math.max(0, Math.min(255, Math.round(q * v * m)))).join(',') + ')'; gr.addColorStop(0, cc(1.28)); gr.addColorStop(0.55, cc(1.0)); gr.addColorStop(1, cc(0.56));
+        x.fillStyle = gr; x.fill(); x.lineWidth = 1.6; x.strokeStyle = 'rgba(20,18,16,0.55)'; x.stroke(); } }
+    const img = x.getImageData(0, 0, N, N); noiseInto(img, N, r, 14, 24); noiseInto(img, N, r, 7, 5); const d = img.data; for (let k = 0; k < d.length; k += 4) { const s = (r() - 0.5) * 26; d[k] += s; d[k + 1] += s; d[k + 2] += s; } x.putImageData(img, 0, 0); return cv;
+  }
+  function dirtCanvas() {   // worked earth: a sandy-brown clay, mottled, with small pebbles and clods, and faint lines of compaction
+    const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const x = cv.getContext('2d'), r = rnd(11); x.fillStyle = 'rgb(168,132,94)'; x.fillRect(0, 0, N, N);
+    const img = x.getImageData(0, 0, N, N); noiseInto(img, N, r, 22, 96); noiseInto(img, N, r, 14, 28); noiseInto(img, N, r, 9, 7); const d = img.data;
+    for (let y = 0; y < N; y++) for (let k = 0; k < N; k++) { const q = (y * N + k) * 4, band = Math.sin((y + Math.sin(k / 41) * 6) / N * 6.283 * 18) * 3.5, s = (r() - 0.5) * 30 + band; d[q] += s; d[q + 1] += s * 0.92; d[q + 2] += s * 0.8; }
+    x.putImageData(img, 0, 0);
+    for (let t = 0; t < 900; t++) { const X = r() * N, Y = r() * N, R = 0.8 + r() * r() * 4.2, g = 90 + r() * 90, w = r() < 0.5; for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { const px = X + ox, py = Y + oy; if (px < -6 || py < -6 || px > N + 6 || py > N + 6) continue;
+      x.beginPath(); x.ellipse(px, py, R, R * (0.6 + r() * 0.4), r() * 3.14, 0, 6.283); x.fillStyle = w ? 'rgba(' + Math.round(g * 1.1) + ',' + Math.round(g * 0.95) + ',' + Math.round(g * 0.8) + ',0.85)' : 'rgba(96,70,46,0.6)'; x.fill(); if (w) { x.strokeStyle = 'rgba(60,44,30,0.5)'; x.lineWidth = 0.7; x.stroke(); } } }
+    return cv;
+  }
+  let TEX_ROCK = null, TEX_DIRT = null; const texRock = () => TEX_ROCK || (TEX_ROCK = texOf(rockCanvas())), texDirt = () => TEX_DIRT || (TEX_DIRT = texOf(dirtCanvas()));
   /* ---------- buildings and walls as solids: what stands on the ground and turns the flow */
   const C_BW = hex('#aaa59b'), C_BR = hex('#d8d4cb'), C_WALL = hex('#a4482b'), C_WTOP = hex('#cf7a58'), C_DAM = hex('#4d5357'), C_DTOP = hex('#ffd24a'), C_EDGE = hex('#f4f1ea');
   function triangulate(R) {   // a plain outline (no holes) cut into triangles: indices into R
@@ -135,7 +186,21 @@ function GriddyView(canvas, Core) {
       const T = triangulate(R), up = b.plain ? UP : ROOF; for (let i = 0; i < T.length; i++) v(R[T[i]][0], R[T[i]][1], b.z1, up, C_BR);
       const et = Math.max(0.16, Math.min(0.5, sg.dx * 0.12)), ze = b.z1 + 0.03; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length], ex = q[0] - p[0], ey = q[1] - p[1], l = Math.hypot(ex, ey); if (!(l > 1e-6)) continue; const ox = -ey / l * et * sgn, oy = ex / l * et * sgn, a = [p[0] + ox, p[1] + oy], c = [q[0] + ox, q[1] + oy]; v(p[0], p[1], ze, UP, C_EDGE); v(q[0], q[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(p[0], p[1], ze, UP, C_EDGE); v(c[0], c[1], ze, UP, C_EDGE); v(a[0], a[1], ze, UP, C_EDGE); } }
     const wh = o.wallH || 1.8, th = Math.max(0.12, Math.min(0.3, sg.dx * 0.12)), C_W0 = C_WALL, C_W1 = C_WTOP;
-    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], tw = w.top != null ? Math.max(0.3, Math.min(0.9, sg.dx * 0.3)) : th, ox = n[0] * tw, oy = n[1] * tw;
+    // a check dam: a bank of rock across the flow, its crest at the dam's level, battered about 1.5 to 1 down to the ground either side, rough along its length
+    const gAt = (x, y) => { const fx = (x + (sg.W - 1) / 2 * sg.dx) / sg.dx, fy = (y + (sg.H - 1) / 2 * sg.dx) / sg.dx, i = Math.max(0, Math.min(sg.W - 1, Math.round(fx))), j = Math.max(0, Math.min(sg.H - 1, Math.round(fy))), z = sg.zb[j * sg.W + i]; return z === z ? z : null; };
+    const hsh = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); }, RK = n => [n[0] * 4, n[1] * 4, n[2] * 4], RC = [1, 1, 1];
+    for (const w of o.walls || []) { if (w.top == null) continue; const P0 = w.pts.map(a => [lx(a[0]), ly(a[1]), a[2]]).filter((p, i, A) => !i || Math.hypot(p[0] - A[i - 1][0], p[1] - A[i - 1][1]) > 1e-6); if (P0.length < 2) continue;
+      const P = []; for (let i = 0; i + 1 < P0.length; i++) { const a = P0[i], b = P0[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.ceil(L / 0.45)); for (let j = i ? 1 : 0; j <= k; j++) P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k, a[2] + (b[2] - a[2]) * j / k]); }
+      const top = w.top, tw = Math.max(0.28, Math.min(0.55, sg.dx * 0.2)), S = [];
+      for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, p = P[i], r1 = hsh(p[0], p[1]), r2 = hsh(p[1], p[0]), r3 = hsh(p[0] + 3.1, p[1] - 7.7);
+        const hgt = Math.max(0.15, top - p[2]), hb = tw + hgt * 1.5 + 0.15, row = [];   // across it: toe, shoulder, crest, shoulder, toe
+        for (const [o2, zz] of [[-hb * (0.92 + 0.16 * r1), null], [-tw * (0.85 + 0.3 * r2), top + (r3 - 0.5) * 0.09], [0, top + 0.05 + r1 * 0.08], [tw * (0.85 + 0.3 * r3), top + (r2 - 0.5) * 0.09], [hb * (0.92 + 0.16 * r2), null]]) {
+          const X = p[0] + nx * o2, Y = p[1] + ny * o2, g = zz == null ? gAt(X, Y) : null; row.push([X, Y, zz == null ? (g == null ? p[2] : Math.min(g, top)) - 0.06 : zz]); } S.push(row); }
+      const tri = (A, B, C, want) => { const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2]; let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]; const l = Math.hypot(n[0], n[1], n[2]) || 1; n = [n[0] / l, n[1] / l, n[2] / l]; if (want ? n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0 : n[2] < 0) n = n.map(q => -q); const m = RK(n); v(A[0], A[1], A[2], m, RC); v(B[0], B[1], B[2], m, RC); v(C[0], C[1], C[2], m, RC); };
+      for (let i = 0; i + 1 < S.length; i++) for (let k = 0; k < 4; k++) { const a = S[i][k], b = S[i][k + 1], c = S[i + 1][k + 1], e = S[i + 1][k]; const up = (k < 2) ? 1 : -1; if (up > 0) { tri(a, b, c); tri(a, c, e); } else { tri(a, c, b); tri(a, e, c); } }
+      for (const [row, nb, s1] of [[S[0], S[1], -1], [S[S.length - 1], S[S.length - 2], 1]]) { const c0 = row[2], want = [(row[2][0] - nb[2][0]), (row[2][1] - nb[2][1]), 0]; tri(c0, row[0], row[1], want); tri(c0, row[3], row[4], want); tri(c0, row[4], row[0], want); }   // (the ends, closed, facing out)
+    }
+    for (const w of o.walls || []) for (let i = 0; i + 1 < w.pts.length; i++) { if (w.top != null) break; const a = w.pts[i], b = w.pts[i + 1], p = [lx(a[0]), ly(a[1])], q = [lx(b[0]), ly(b[1])], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (!(l > 1e-6)) continue; const n = [-dy / l, dx / l, 0], m = [-n[0], -n[1], 0], tw = w.top != null ? Math.max(0.3, Math.min(0.9, sg.dx * 0.3)) : th, ox = n[0] * tw, oy = n[1] * tw;
       const p1 = [p[0] + ox, p[1] + oy], q1 = [q[0] + ox, q[1] + oy], p2 = [p[0] - ox, p[1] - oy], q2 = [q[0] - ox, q[1] - oy], za = a[2] - 0.3, zb = b[2] - 0.3, ta = w.top != null ? w.top : a[2] + wh, tb = w.top != null ? w.top : b[2] + wh, C_WALL = w.top != null ? C_DAM : C_W0, C_WTOP = w.top != null ? C_DTOP : C_W1; if (ta < za && tb < zb) continue;
       face(p1, q1, za, ta, zb, tb, n, C_WALL); face(p2, q2, za, ta, zb, tb, m, C_WALL);
       v(p1[0], p1[1], ta, UP, C_WTOP); v(q1[0], q1[1], tb, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p1[0], p1[1], ta, UP, C_WTOP); v(q2[0], q2[1], tb, UP, C_WTOP); v(p2[0], p2[1], ta, UP, C_WTOP);
@@ -282,9 +347,10 @@ function GriddyView(canvas, Core) {
     const common = (p) => { gl.useProgram(p.p); gl.uniformMatrix4fv(p.u('uMVP'), false, m.MVP); gl.uniform1f(p.u('uEx'), V.ex); gl.uniform1f(p.u('uZ0'), V.z0); gl.uniform3fv(p.u('uL'), L); };
     // ground
     common(pTerr); const mode = o.terrain === 'aerial' && V.aerial ? 1 : o.terrain === 'tint' ? 2 : 0; gl.uniform1i(pTerr.u('uMode'), mode); gl.uniform2f(pTerr.u('uZr'), sg.zmin, sg.zmax + 1e-3); gl.uniform1f(pTerr.u('uCInt'), o.cint); gl.uniform1f(pTerr.u('uCon'), o.contours ? 1 : 0); gl.uniform1f(pTerr.u('uPadOn'), o.pads === false ? 0 : 1); gl.uniform4f(pTerr.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, LUT.tint); gl.uniform1i(pTerr.u('uLut'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V.aerial || LUT.tint); gl.uniform1i(pTerr.u('uTex'), 1);
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindVertexArray(V.terr.vao); gl.drawElements(gl.TRIANGLES, V.terr.n, gl.UNSIGNED_INT, 0); gl.disable(gl.POLYGON_OFFSET_FILL);
-    common(pFlat); gl.uniform1f(pFlat.u('uAlpha'), 1); if (V.skirt && V.skirt.n) { gl.bindVertexArray(V.skirt.vao); gl.drawArrays(gl.TRIANGLES, 0, V.skirt.n); }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, LUT.tint); gl.uniform1i(pTerr.u('uLut'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V.aerial || LUT.tint); gl.uniform1i(pTerr.u('uTex'), 1); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texDirt()); gl.uniform1i(pTerr.u('uDirt'), 2); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texRock()); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(pTerr.u('uCut'), V.padMesh ? 1 : 0); if (V.padMesh) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, V.padMesh.tex); gl.uniform1i(pTerr.u('uPM'), 4); gl.uniform4f(pTerr.u('uPMB'), ...V.padMesh.box); gl.activeTexture(gl.TEXTURE0); } gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindVertexArray(V.terr.vao); gl.drawElements(gl.TRIANGLES, V.terr.n, gl.UNSIGNED_INT, 0);
+    if (V.padMesh) { gl.uniform1f(pTerr.u('uCut'), 0); gl.polygonOffset(0.5, 1); gl.bindVertexArray(V.padMesh.vao); gl.drawElements(gl.TRIANGLES, V.padMesh.n, gl.UNSIGNED_INT, 0); } gl.disable(gl.POLYGON_OFFSET_FILL);
+    common(pFlat); gl.uniform1f(pFlat.u('uAlpha'), 1); gl.uniform1i(pFlat.u('uRock'), 3); if (V.skirt && V.skirt.n) { gl.bindVertexArray(V.skirt.vao); gl.drawArrays(gl.TRIANGLES, 0, V.skirt.n); }
     if (V.solids && V.solids.n && o.solids !== false) { if (mode === 1) { gl.uniform1i(pFlat.u('uAer'), 1); gl.uniform4f(pFlat.u('uUV'), 1 / (sg.W * sg.dx), 1 / (sg.H * sg.dx), 0.5, 0.5); gl.uniform1i(pFlat.u('uTex'), 1); gl.uniform1f(pFlat.u('uOff'), Math.max(0.9, sg.dx * 0.75)); } gl.bindVertexArray(V.solids.vao); gl.drawArrays(gl.TRIANGLES, 0, V.solids.n); if (mode === 1) gl.uniform1i(pFlat.u('uAer'), 0); }
     // pits and pipes: solid where they show, ghosted where the ground hides them
     if (V.net && o.net) { gl.bindVertexArray(V.net.vao); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthFunc(gl.GREATER); gl.depthMask(false); gl.uniform1f(pFlat.u('uAlpha'), 0.5); gl.drawArrays(gl.TRIANGLES, 0, V.net.n); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); }
@@ -300,5 +366,5 @@ function GriddyView(canvas, Core) {
     gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
   }
 
-  return { gl, V, RAMPS, setGrid, setNet, setSolids, setGauges, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickTop, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
+  return { gl, V, RAMPS, setGrid, setPadMesh, setNet, setSolids, setGauges, triangulate, setNetState, setWater, clearWater, setAerial, stepFlow, stepPipes, PT, stepRain, draw, fit, orbit, pan, zoom, zoomAt, setPlan, pick, pickTop, pickXY, pickPlane, project, projectRaw, sceneToMap, groundAt, cellXYZ, worldXY, wz, setEx(e) { V.cam.tz *= e / V.ex; V.ex = e; V.dirty = true; }, lost: () => gl.isContextLost() };
 }
