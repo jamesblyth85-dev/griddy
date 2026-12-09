@@ -234,7 +234,18 @@ function GriddyView(canvas, Core) {
         v(P0(p0, n0), n0, C_PIPE); v(P0(p1, n0), n0, C_PIPE); v(P0(p1, n1), n1, C_PIPE); v(P0(p0, n0), n0, C_PIPE); v(P0(p1, n1), n1, C_PIPE); v(P0(p0, n1), n1, C_PIPE); }
       ranges.push([start, F.length / 10 - start]); }
     const pr = [];
-    for (const p of np.pits) { const zt = (p.zs === p.zs ? p.zs : p.sl) + 0.04, start = F.length / 10; if (p.type !== 'ND') prism(lx(p.x), ly(p.y), Math.min(p.il - 0.15, zt - 0.4), zt, Math.max(0.45, p.plan[0] / 2), Math.max(0.45, p.plan[1] / 2), !!p.plan[2], C_PIT, p.inlet ? C_TOP : C_PIT); pr.push([start, F.length / 10 - start]); }
+    // a winged headwall at each end of a culvert (and at an outlet): a wall across the end of the barrel, as wide as the barrels and as high as them with a margin over,
+    // and a wing either side splayed out at 45° towards the open channel, its top falling to the ground
+    const slab = (a, b, th, z0, za, zb, col) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * th / 2, ny = dx / l * th / 2, A1 = [a[0] + nx, a[1] + ny], A2 = [a[0] - nx, a[1] - ny], B1 = [b[0] + nx, b[1] + ny], B2 = [b[0] - nx, b[1] - ny], N = [nx / (th / 2), ny / (th / 2), 0];
+      quad([A1[0], A1[1], z0], [B1[0], B1[1], z0], [B1[0], B1[1], zb], [A1[0], A1[1], za], N, col); quad([B2[0], B2[1], z0], [A2[0], A2[1], z0], [A2[0], A2[1], za], [B2[0], B2[1], zb], [-N[0], -N[1], 0], col);
+      quad([A2[0], A2[1], z0], [A1[0], A1[1], z0], [A1[0], A1[1], za], [A2[0], A2[1], za], [-dx / l, -dy / l, 0], col); quad([B1[0], B1[1], z0], [B2[0], B2[1], z0], [B2[0], B2[1], zb], [B1[0], B1[1], zb], [dx / l, dy / l, 0], col);
+      const tn = [-(zb - za) * dx / l / l, -(zb - za) * dy / l / l, 1], tl = Math.hypot(...tn); quad([A1[0], A1[1], za], [B1[0], B1[1], zb], [B2[0], B2[1], zb], [A2[0], A2[1], za], tn.map(x => x / tl), col); };
+    const headwall = p => { const k = p.out >= 0 ? p.out : p.inn && p.inn.length ? p.inn[0] : -1; if (k < 0) return false; const q = np.pipes[k], o = np.pits[p.out >= 0 ? q.ds : q.us]; let ux = p.x - o.x, uy = p.y - o.y; const ul = Math.hypot(ux, uy); if (!(ul > 1e-6)) return false; ux /= ul; uy /= ul;   // (u: out of the barrel, to the open channel)
+      const sx = -uy, sy = ux, w = q.w > 0 ? q.w / 1000 : q.D, span = q.nb * w + 0.15 * (q.nb - 1), H = q.D + 0.3, il = p.out >= 0 ? q.usIL : q.dsIL, z0 = il - 0.3, zt = il + H, half = span / 2 + 0.3, X = lx(p.x), Y = ly(p.y), Lw = Math.max(0.9, 1.3 * H), g = (p.zs === p.zs ? p.zs : p.sl), zw = Math.max(Math.min(zt, g + 0.15), Math.min(zt, il + 0.35));
+      slab([X - sx * half, Y - sy * half], [X + sx * half, Y + sy * half], 0.25, z0, zt, zt, C_PIT);   // (the wall, its face at the end of the barrel)
+      for (const sg2 of [-1, 1]) { const a = [X + sx * half * sg2, Y + sy * half * sg2], d = [(ux + sx * sg2) / Math.SQRT2, (uy + sy * sg2) / Math.SQRT2]; slab(a, [a[0] + d[0] * Lw, a[1] + d[1] * Lw], 0.2, z0, zt, zw, C_PIT); }
+      return true; };
+    for (const p of np.pits) { const zt = (p.zs === p.zs ? p.zs : p.sl) + 0.04, start = F.length / 10; if (p.type === 'HW' && headwall(p)) { pr.push([start, F.length / 10 - start]); continue; } if (p.type !== 'ND') prism(lx(p.x), ly(p.y), Math.min(p.il - 0.15, zt - 0.4), zt, Math.max(0.45, p.plan[0] / 2), Math.max(0.45, p.plan[1] / 2), !!p.plan[2], C_PIT, p.inlet ? C_TOP : C_PIT); pr.push([start, F.length / 10 - start]); }
     V.net = flatMesh(new Float32Array(F), true); V.net.ranges = ranges; V.net.pr = pr; V.dirty = true;
   }
   function setNetState(ns) {   // colour the pipes by how full they are running, and the pits that are surcharging

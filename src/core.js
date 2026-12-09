@@ -965,7 +965,7 @@ function GriddyCoreFactory() {
       const zs = on ? sg.zb[cell] : (p.sl != null ? p.sl : NaN), hasOut = out[i] >= 0, T = PIT_TYPES[p.type] || PIT_TYPES.FIP;
       let g = p.type === 'HW' ? (hasOut ? inletGeom('HW', '', use[out[i]].dia) : null) : inletGeom(p.type, p.size);
       if (g && p.type === 'HW') { const q = use[out[i]], w = q.w / 1000; if (w > 0) g = { P: q.nb * (w + q.D), A: q.nb * w * q.D, grate: false }; else if (q.nb > 1) g = { P: g.P * q.nb, A: g.A * q.nb, grate: false }; }   // a culvert mouth: every barrel, and the full width of a box
-      return { i, id: p.id, name: p.name, type: p.type, size: p.size, as: p.as || '', what: p.what || '', x: p.x, y: p.y, cell, zs, sl: p.sl != null ? p.sl : zs, inlet: !!g, P: g ? g.P : 0, A: g ? g.A : 0, grate: g ? g.grate : false, out: out[i], inn: into[i], terminal: !hasOut, plan: pitPlan(p.type, p.size) };
+      return { i, id: p.id, name: p.name, type: p.type, size: p.size, as: p.as || '', what: p.what || '', x: p.x, y: p.y, cell, zs, sl: p.sl != null ? p.sl : zs, inlet: !!g, P: g ? g.P : 0, A: g ? g.A : 0, grate: g ? g.grate : false, out: out[i], inn: into[i], terminal: !hasOut, sealed: !g && hasOut && p.lid !== 'open' && (p.type === 'MH' || p.type === 'JP' || p.type === 'ND' || p.lid === 'sealed'), plan: pitPlan(p.type, p.size) };   // (sealed: a manhole, a junction pit or a joint, its lid bolted down: what comes in goes on down the pipe, under pressure if it must)
     });
     for (const q of use) {
       const a = pits[q.us], b = pits[q.ds]; q.L = Math.max(0.5, Math.hypot(b.x - a.x, b.y - a.y)); q.assumed = false;
@@ -1020,7 +1020,7 @@ function GriddyCoreFactory() {
       // flow gauges: the flow across each line, every step, from the faces it crosses and the pipes that pass under it; kept as the mean flow over each interval
       this.gauges = (c.gauges || []).map(g => ({ fx: Int32Array.from(g.fx || []), sx: Float32Array.from(g.sx || []), fy: Int32Array.from(g.fy || []), sy: Float32Array.from(g.sy || []), pk: Int32Array.from(g.pipes || []), sp: Float32Array.from(g.sp || []), qs: 0, qp: 0, vs: 0, vp: 0, ls: 0, lp: 0, hi: 0, thi: 0, lo: 0, tlo: 0, t: [0], s: [0], p: [0] }));
       this.gEvery = Math.max(2, this.tEnd / 900); this.gNext = this.gEvery; this.gLast = 0; this.gq = new Float64Array(this.gauges.length);
-      if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
+      if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pitHGL = new Float64Array(P).fill(-1e9); this.pkHGL = new Float64Array(P).fill(-1e9); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
         this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
     }
     rainStep(dt) {   // rainfall excess (m) over this step, after the initial and continuing losses
@@ -1121,9 +1121,10 @@ function GriddyCoreFactory() {
         if (p.inlet && c >= 0 && de > 0.002) { const f = p.grate ? F : 1; pot = f * Math.min(1.66 * p.P * de * Math.sqrt(de), 0.67 * p.A * Math.sqrt(2 * G * de)); const lim = 0.5 * de * A / dt; if (pot > lim) pot = lim; }
         if (p.out >= 0) {
           const q = pipes[p.out], b = pits[q.ds], hus = (c >= 0 ? zb[c] : p.sl) + d;
-          let tw = q.dsIL + q.D; if (b.cell >= 0) { const wl = zb[b.cell] + h[b.cell]; if ((b.toSurface || this.pitFull[q.ds]) && wl > tw) tw = wl; }
+          let tw = q.dsIL + q.D; if (b.sealed) { if (this.pitHGL[q.ds] > tw) tw = this.pitHGL[q.ds]; } else if (b.cell >= 0) { const wl = zb[b.cell] + h[b.cell]; if ((b.toSurface || this.pitFull[q.ds]) && wl > tw) tw = wl; }   /* (below a sealed pit, the head in it, which can stand above the ground) */
           const dH = hus - tw, Qc = dH > 0 ? Math.sqrt(dH / (q.L / (q.K * q.K) + Ku / (2 * G * q.Ar * q.Ar))) : 0; let Q;
-          if (inflow + pot <= Qc) { Q = inflow + pot; cap = pot; this.pitFull[i] = 0; } else if (inflow <= Qc) { Q = Qc; cap = Qc - inflow; this.pitFull[i] = 1; } else { Q = Qc; sur = inflow - Qc; this.pitFull[i] = 1; }
+          if (p.sealed) { Q = inflow; const rq = q.L / (q.K * q.K) + Ku / (2 * G * q.Ar * q.Ar); this.pitHGL[i] = tw + Q * Q * rq; if (this.pitHGL[i] > this.pkHGL[i]) this.pkHGL[i] = this.pitHGL[i]; this.pitFull[i] = Q > Qc ? 1 : 0; }   /* (all of it on down the pipe: the head in the pit rises to drive it) */
+          else if (inflow + pot <= Qc) { Q = inflow + pot; cap = pot; this.pitFull[i] = 0; } else if (inflow <= Qc) { Q = Qc; cap = Qc - inflow; this.pitFull[i] = 1; } else { Q = Qc; sur = inflow - Qc; this.pitFull[i] = 1; }
           this.pipeQ[q.k] = Q; this.pipeCap[q.k] = Qc; if (Q > this.pkPipe[q.k]) this.pkPipe[q.k] = Q; this.pitIn[q.ds] += Q;
         } else if (p.toSurface) { sur = inflow; this.vol.toSurf += inflow * dt; }
         else { cap = pot; this.vol.left += (inflow + cap) * dt; }

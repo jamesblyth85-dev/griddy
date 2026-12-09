@@ -124,7 +124,7 @@ svg{display:block}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
-#wsGrid{margin-left:auto}
+#wsGauge{margin-left:auto}#wsNew .btn{display:flex;align-items:center;gap:6px}#wsNew svg{width:18px;height:18px}#wsGauge .btn{display:flex;align-items:center;gap:6px}#wsGauge svg{width:18px;height:18px}
 #wsGrid select{height:34px;max-width:250px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px}
 #wsGrid select:disabled{opacity:.5}
 #wsGrid #cellN{font-size:11.5px;color:var(--t2);white-space:nowrap;max-width:110px;line-height:1.2}
@@ -350,22 +350,22 @@ canvas#gl.drag{cursor:grabbing}
 #smT span.err{color:#ffb4a8}
 #smBar .btn{height:36px}
 #smBar .smName{font-family:var(--fh,inherit);font-size:20px;letter-spacing:.06em;color:var(--cream,#f6ead2);margin-right:6px}
-#smFind{position:relative;flex:1 1 420px;max-width:640px;min-width:240px}
-#smFind .hSearch{display:flex;align-items:center;gap:6px;background:#fff;border-radius:8px;padding:0 4px 0 10px;height:44px;border:2px solid var(--ac);position:relative}
-#smFind .hSearch .ic{position:static;transform:none;width:20px;height:20px;flex:none}#smFind .hSearch .ic svg{width:20px;height:20px;color:#666;display:block}
-#smFind #addr{flex:1;border:0;outline:0;background:transparent;color:#111;font-size:16px;height:40px;min-width:0;padding:0 4px;border-radius:0;box-shadow:none}
-#smFind #addr::placeholder{color:#8a8a8a;letter-spacing:.03em}
-#smFind #go{height:34px;padding:0 18px;border:0;border-radius:6px;background:var(--ac);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
-#smFind .sugg{top:calc(100% + 4px)}
+#smFind{position:absolute;z-index:6;top:14px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 260px));min-width:280px}
+#smFind .hSearch{position:relative;margin:0;display:block;height:44px;background:none;border:0;padding:0}
+#smFind .hSearch .ic{position:absolute;left:16px;top:50%;transform:translateY(-50%);width:20px;height:20px;z-index:1;pointer-events:none}#smFind .hSearch .ic svg{width:20px;height:20px;color:#5f6368;display:block}
+#smFind #addr{width:100%;height:44px;font-size:15.5px;padding:6px 16px 6px 46px;border:0;border-radius:8px;background:#fff;color:#202124;box-shadow:0 2px 6px rgba(0,0,0,.28),0 1px 2px rgba(0,0,0,.18);outline:0}
+#smFind #addr::placeholder{color:#9aa0a6;opacity:1;letter-spacing:0}#smFind #addr:focus{box-shadow:0 2px 8px rgba(0,0,0,.32),0 0 0 2px #a4532c}
+#smFind #go{display:none}
+#smFind .sugg{top:calc(100% + 4px);left:0;right:0}
 #smFound{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:var(--c1,#222);border:1px solid #555;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(0,0,0,.4);max-height:50vh;overflow:auto}
 #smFound[hidden]{display:none}#smFound .choice{display:block;width:100%;text-align:left;margin-top:4px}
 #smImp{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
 .tbI{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border:1px solid #4a4a4a;border-radius:7px;background:#262626;color:#eee;cursor:pointer;font:inherit;font-size:13px}
 .tbI svg{width:20px;height:20px}.tbI:hover{border-color:#fff}
-#smHint{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:4;max-width:min(640px,calc(100% - 140px));background:rgba(20,20,20,.88);color:#eee;border:1px solid #555;border-radius:20px;padding:7px 14px;font-size:13px;line-height:1.35;text-align:center;pointer-events:none}
+#smHint{position:absolute;top:70px;left:50%;transform:translateX(-50%);z-index:4;max-width:min(640px,calc(100% - 140px));background:rgba(20,20,20,.88);color:#eee;border:1px solid #555;border-radius:20px;padding:7px 14px;font-size:13px;line-height:1.35;text-align:center;pointer-events:none}
 #smHint:empty{display:none}#smHint.err{border-color:#d9534f;color:#ffd6d4}
 @media (max-width:1100px){.tbI span{display:none}.tbI{padding:0 9px}}
-@media (max-width:760px){#smBar .smName{display:none}#smFind{flex-basis:100%;order:3}#smImp{margin-left:0}#smHint{top:auto;bottom:10px;max-width:calc(100% - 20px)}}
+@media (max-width:760px){#smBar .smName{display:none}#smFind{top:8px;left:8px;transform:none;width:calc(100% - 16px)}#smImp{margin-left:auto}#smHint{top:auto;bottom:10px;max-width:calc(100% - 20px)}}
 
 #smCatchMenu{position:fixed;z-index:70;width:320px;max-width:calc(100vw - 12px);background:rgba(17,17,17,.98);border:1px solid #5a5a5a;border-radius:8px;padding:6px;box-shadow:0 6px 22px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:4px}
 #smCatchMenu[hidden]{display:none}
@@ -527,7 +527,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #wsMode .wsModeB{padding:6px 9px 6px 7px;gap:6px}
   #wsMode .mN{width:20px;height:20px;font-size:11px}
   #wsMode .mT b{font-size:13px}
-  #wsGrid{display:none}
+  #wsGrid{display:none} #wsGauge .tx,#wsNew .tx{display:none}
   #wsRun{border-left:0;padding:0;margin-left:0}
   #wsRun #resetBtn{display:none}
   #wsRun .btn.primary{width:44px;height:40px;padding:0}
@@ -570,12 +570,14 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
     <div id="wsBrand"><span class="gwMark">/*__MARK__*/</span><b>GRID<i>DY</i></b></div>
     <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div><div id="evMenu" hidden></div>
+    <div class="wsg" id="wsGauge"><button type="button" class="btn" id="gaugeBtn" title="Draw a flow gauge: click along a line across the flow, from bank to bank; double-click to finish. Its hydrograph (flow, depth, velocity) is recorded in every run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"/><path d="M3 9c2.500 0 2.500-2 5-2s2.500 2 5 2"/><path d="M11 17c2.500 0 2.500-2 5-2s2.500 2 5 2"/><circle cx="4" cy="20" r="1.4" fill="currentColor"/><circle cx="20" cy="4" r="1.4" fill="currentColor"/></svg><span class="tx">Flow gauge</span></button></div>
     <div class="wsg" id="wsGrid"><span class="wsl">Grid</span><select id="cellSel" aria-label="Cell size of the simulation grid"></select><span id="cellN"></span></div>
     <div class="wsg" id="wsRun"><span class="wsl">Simulate</span>
       <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">Run</span></button>
       <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>
       <button type="button" class="btn" id="runAllBtn" title="Run every storm event that has no results yet, one after the other">Run all</button>
     </div>
+    <div class="wsg" id="wsNew"><button type="button" class="btn" id="newAreaBtn" title="Back to the map: search for an address and draw a new simulation area, or work out a catchment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l3-12 10 3 3 9z"/><path d="M19 2v6M16 5h6"/></svg><span class="tx">New simulation area</span></button></div>
   </div>
   <div id="wsBody">
     <nav id="wsRail"></nav>
@@ -628,10 +630,6 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
 <div id="siteMap" hidden>
   <div id="smBar">
     <span class="gwMark">/*__MARK__*/</span><b class="smName">GRIDDY</b>
-    <div id="smFind">
-      <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="&lt; INPUT SITE ADDRESS &gt;" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" aria-label="Search for a Queensland address or lot on plan, to fly the map there"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
-      <div id="smFound" hidden><div id="hSearchMsg" class="hint"></div><div id="choices"></div></div>
-    </div>
     <div id="smImp">
       <button type="button" class="tbI" id="heroOpen" title="Open a saved Griddy project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7.5L10 5H4.500A1.500 1.500 0 003 6.500z"/></svg><span>Open project</span></button>
       <button type="button" class="tbI" id="heroImport" title="Import a ground surface (DEM, TIN, LandXML, DXF or DWG faces, XYZ), or a Groundwork or Sandpit project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span>Import surface</span></button>
@@ -648,6 +646,10 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
         <div id="hmHint" hidden></div><div id="hmPick" hidden></div>
         <div id="hmAttr">© OpenStreetMap contributors · OpenFreeMap · lots, contours and aerial © State of Queensland</div></div>
     <canvas id="smCv" tabindex="0"></canvas>
+    <div id="smFind">
+        <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="Enter the address" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" aria-label="Search for a Queensland address or lot on plan, to fly the map there"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
+        <div id="smFound" hidden><div id="hSearchMsg" class="hint"></div><div id="choices"></div></div>
+      </div>
     <div id="smHint"></div>
     <div class="busy" id="smBusy" hidden></div>
     <div id="smAsk" hidden><div class="saT"><b></b><small></small></div><div class="saB"><button type="button" class="btn primary" id="smAskYes">Yes, simulate this area</button><button type="button" class="btn" id="smAskNo">No, keep looking</button></div></div>
