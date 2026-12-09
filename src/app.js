@@ -2574,7 +2574,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   }
   const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.500 4.500h4v15h-4zM13.500 4.500h4v15h-4z"/></svg>';
   function uiRun() {
-    const e = cur(), r = e && e.res, mine = RUN.ev === e, rb = $('runBtn'), lbl = !r ? 'Run' : mine && RUN.state === 'running' ? 'Pause' : mine && RUN.state === 'paused' ? 'Resume' : r.status === 'done' && r.frames.length > 1 ? 'Replay' : 'Run again'; rb.querySelector('.tx').textContent = lbl; rb.title = lbl === 'Replay' ? 'Plays the kept run again at normal speed. Reset clears it, to simulate afresh' : ''; rb.querySelector('svg').outerHTML = mine && RUN.state === 'running' ? PAUSE : PLAY; rb.disabled = !S.sg || !e; $('resetBtn').disabled = !r; $('runAllBtn').disabled = !S.sg;
+    const e = cur(), r = e && e.res, mine = RUN.ev === e, rb = $('runBtn'), lbl = !r ? 'LET IT RAIN!' : mine && RUN.state === 'running' ? 'Pause' : mine && RUN.state === 'paused' ? 'Resume' : r.status === 'done' && r.frames.length > 1 ? 'Replay' : 'LET IT RAIN AGAIN!'; rb.querySelector('.tx').textContent = lbl; rb.title = lbl === 'Replay' ? 'Plays the kept run again at normal speed. Reset clears it, to simulate afresh' : /RAIN/.test(lbl) ? 'Rain the selected storm onto every cell and run it (Space)' : ''; rb.querySelector('svg').outerHTML = mine && RUN.state === 'running' ? PAUSE : PLAY; rb.disabled = !S.sg || !e; $('resetBtn').disabled = !r; $('runAllBtn').disabled = !S.sg;
     const tb = $('timeBar'); tb.hidden = !S.sg || !e; if (tb.hidden) return; const sl = $('tbSlider'), n = r ? r.frames.length : 0, live = !!(r && r.status !== 'done' && DISP.live), tEnd = r ? r.tEnd : (e.storm.durMin + S.model.runOn) * 60;
     if (document.activeElement !== sl || live) sl.value = Math.round((r ? DISP.t / tEnd : 0) * 1000); sl.disabled = n < 2; $('tbTime').textContent = fT(DISP.t) + ' / ' + fT(tEnd);
     $('tbPlay').innerHTML = (live && RUN.state === 'running' && mine) || DISP.playing ? PAUSE : PLAY; const lv = $('tbLive'); lv.hidden = !(r && r.status !== 'done'); lv.classList.toggle('on', live);
@@ -2596,7 +2596,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   function uiGrid() {
     const box = $('wsGrid'); if (!box) return; const C = cellChoice(), key = C ? JSON.stringify([C.opts, S.cell, C.now]) : ''; if (key === gridKey) return; gridKey = key; const sel = $('cellSel'), n = $('cellN');
     box.classList.toggle('none', !C); sel.textContent = ''; if (!C) { sel.append(el('option', { text: 'Cell size' })); sel.disabled = true; n.textContent = 'no model yet'; box.title = 'Load a site or a surface first'; return; }
-    sel.disabled = false; for (const o of C.opts) sel.append(el('option', { value: o[0], text: o[1], selected: String(o[0]) === String(S.cell), disabled: !!o[2] })); n.textContent = C.now.replace(' at ', ' cells in use at '); box.title = C.hint;
+    sel.disabled = false; for (const o of C.opts) sel.append(el('option', { value: o[0], text: o[1], selected: String(o[0]) === String(S.cell), disabled: !!o[2] })); n.textContent = C.now.replace(' at ', ' cells in use at '); box.title = 'Adjust the cell size to suit the site: finer shows more detail but runs slower. ' + C.hint;
   }
   function uiAll() { HM.dirty = true; renderEvents(); uiPane(); uiTools(); uiRun(); uiGrid(); uiHud(true); renderProbe(); document.querySelector('#wsRail [data-p=results]').classList.toggle('ping', false); }
 

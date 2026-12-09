@@ -124,7 +124,7 @@ svg{display:block}
 #evMenu .emN{color:var(--t2);font-size:11px;margin:8px 0 0;line-height:1.35}
 .wsg{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--c4);align-self:stretch}
 .wsl{font-size:12px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;margin:0 3px 0 2px;white-space:nowrap}
-#wsGauge{margin-left:auto}#wsNew .btn{display:flex;align-items:center;gap:6px}#wsNew svg{width:18px;height:18px}#wsGauge .btn{display:flex;align-items:center;gap:6px}#wsGauge svg{width:18px;height:18px}
+#wsLeft{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:4px}#wsCentre{flex:none;display:flex;align-items:stretch;gap:0;margin:0 8px}#wsRight{flex:1 1 0;min-width:0;display:flex;justify-content:flex-end;align-items:stretch}#wsNew .btn{display:flex;align-items:center;gap:6px}#wsNew svg{width:18px;height:18px}#wsGauge .btn{display:flex;align-items:center;gap:6px}#wsGauge svg{width:18px;height:18px}
 #wsGrid select{height:34px;max-width:250px;border:1px solid var(--c4);border-radius:4px;background:var(--c0);color:var(--t0);padding:0 6px;font-size:13px}
 #wsGrid select:disabled{opacity:.5}
 #wsGrid #cellN{font-size:11.5px;color:var(--t2);white-space:nowrap;max-width:110px;line-height:1.2}
@@ -517,9 +517,23 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
 .wsSep{width:1px;height:16px;background:var(--c4);flex:none}
 #wsXY{font-variant-numeric:tabular-nums}
 
+
+/* the middle of the top bar: the grid, and the button that starts it raining */
+#wsCentre .wsg{border-left:0}
+#wsGrid{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:2px 10px 3px 9px;align-self:center;margin:0 10px 0 0;border:1.5px dashed #e0a43a!important;border-radius:9px;background:rgba(224,164,58,.07)}
+#wsGrid .gHd{display:flex;align-items:baseline;gap:7px}#wsGrid .gHd .wsl{margin:0;color:#e9d3a8;font-weight:700}#wsGrid .gAdj{font-size:11px;font-weight:700;color:#ffb83d;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}#wsGrid .gAdj::before{content:'\2193  ';}
+#wsGrid .gRow{display:flex;align-items:center;gap:8px}#wsGrid .gRow select{height:28px}#wsGrid .gHd .wsl{font-size:11px}
+#wsGrid.none{border-color:#6a6a6a!important;background:transparent}#wsGrid.none .gAdj{color:#999}
+#wsRun{gap:8px;padding:0}
+#runBtn{height:48px!important;padding:0 26px 0 20px;border:0;border-radius:12px;background:linear-gradient(180deg,#5fd0ff 0%,#1d9bff 55%,#0b74f0 100%);color:#fff;font-size:18px;font-weight:900;letter-spacing:.07em;white-space:nowrap;display:flex;align-items:center;gap:9px;box-shadow:0 0 0 2px rgba(120,210,255,.35),0 0 22px rgba(40,170,255,.6),inset 0 1px 0 rgba(255,255,255,.45);text-shadow:0 1px 2px rgba(0,40,110,.55);transition:transform .08s,box-shadow .15s,filter .15s}
+#runBtn svg{width:20px!important;height:20px!important}
+#runBtn:hover:not(:disabled){filter:brightness(1.12);box-shadow:0 0 0 2px rgba(150,225,255,.6),0 0 30px rgba(60,185,255,.85),inset 0 1px 0 rgba(255,255,255,.5)}
+#runBtn:active:not(:disabled){transform:translateY(1px)}
+#runBtn:disabled{background:#3a3f45;color:#8a9097;box-shadow:none;text-shadow:none}
+#wsRun #resetBtn,#wsRun #runAllBtn{height:32px;font-size:12.5px}
 /* ---------- smaller screens */
-@media (max-width:1450px){ #wsGrid #cellN{display:none} #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
-@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #wsRun .wsl,#runAllBtn{display:none} #wsGrid .wsl,#wsGrid #cellN{display:none} #wsGrid select{max-width:170px} }
+@media (max-width:1450px){ #wsGrid #cellN{display:none} #runBtn{font-size:16px;padding:0 18px 0 14px} #runAllBtn{display:none} #wsBrand b{display:none} #wsBrand{padding-right:8px} #wsMode .mT small{display:none} #wsMode .mT b .sh{display:inline} #wsMode .wsModeB{padding:6px 10px 6px 8px} }
+@media (max-width:1250px){ #wsTools{width:250px} #wsPanel{width:340px} #wsBrand b{font-size:23px} #runAllBtn{display:none} #wsGrid #cellN{display:none} #wsGrid select{max-width:170px} #wsGrid .gHd .wsl{font-size:10.5px} #wsBrand b{display:none} }
 @media (max-width:1100px){ #wsPanel{width:320px} #wsTools{width:230px} #timeBar{width:calc(100% - 20px);bottom:8px} #legendBox{bottom:58px} #timeBar select{display:none} }
 /* ---------- phone: the model on its own, everything else in a drawer */
 @media (max-width:760px){
@@ -536,8 +550,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #wsGrid{display:none} #wsGauge .tx,#wsNew .tx{display:none}
   #wsRun{border-left:0;padding:0;margin-left:0}
   #wsRun #resetBtn{display:none}
-  #wsRun .btn.primary{width:44px;height:40px;padding:0}
-  #wsRun .btn.primary .tx{display:none}
+  #runBtn{width:46px;height:40px!important;padding:0!important;justify-content:center;border-radius:10px} #runBtn .tx{display:none}
+  #wsCentre{margin:0 2px} #wsLeft{flex:1 1 auto} #wsRight{flex:none}
   #wsPanel{position:absolute;inset:0;z-index:30;width:100%;border-right:0;display:none}
   body.drawer #wsPanel{display:flex}
   #wsPanelHd{padding:8px 12px}
@@ -573,17 +587,24 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     <button class="ib" type="button" id="wsTgClean" title="Clean screen: hide or show all the panels and the top bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
   </div>
   <div id="wsTop">
-    <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
-    <div id="wsBrand"><span class="gwMark">/*__MARK__*/</span><b>GRID<i>DY</i></b></div>
-    <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div><div id="evMenu" hidden></div>
-    <div class="wsg" id="wsGauge"><button type="button" class="btn" id="gaugeBtn" title="Draw a flow gauge: click along a line across the flow, from bank to bank; double-click to finish. Its hydrograph (flow, depth, velocity) is recorded in every run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"/><path d="M3 9c2.500 0 2.500-2 5-2s2.500 2 5 2"/><path d="M11 17c2.500 0 2.500-2 5-2s2.500 2 5 2"/><circle cx="4" cy="20" r="1.4" fill="currentColor"/><circle cx="20" cy="4" r="1.4" fill="currentColor"/></svg><span class="tx">Flow gauge</span></button></div>
-    <div class="wsg" id="wsGrid"><span class="wsl">Grid</span><select id="cellSel" aria-label="Cell size of the simulation grid"></select><span id="cellN"></span></div>
-    <div class="wsg" id="wsRun"><span class="wsl">Simulate</span>
-      <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">Run</span></button>
-      <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>
-      <button type="button" class="btn" id="runAllBtn" title="Run every storm event that has no results yet, one after the other">Run all</button>
+    <div id="wsLeft">
+      <button class="ib" type="button" id="wsMenuBtn" title="Set-up, rainfall, results and view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg></button>
+      <div id="wsBrand"><span class="gwMark">/*__MARK__*/</span><b>GRID<i>DY</i></b></div>
+      <div id="wsMode" role="tablist" aria-label="Storm events"><span class="mCap">STORM</span><div id="evBtns"></div><button type="button" class="wsModeB" id="evAdd" title="Add a storm: 1 EY to 0.05% AEP">+</button></div>
     </div>
-    <div class="wsg" id="wsNew"><button type="button" class="btn" id="newAreaBtn" title="Back to the map: search for an address and draw a new simulation area, or work out a catchment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l3-12 10 3 3 9z"/><path d="M19 2v6M16 5h6"/></svg><span class="tx">New simulation area</span></button></div>
+    <div id="evMenu" hidden></div>
+    <div id="wsCentre">
+      <div class="wsg" id="wsGrid"><div class="gHd"><span class="wsl">Grid cell size</span><span class="gAdj" title="Finer cells show more detail but run slower; coarser cells run faster. Pick a size that puts several cells across the flow paths that matter (roads, swales, channels): TUFLOW suggests 6 to 8 without sub-grid levels, 3 to 4 with them.">adjust to suit</span></div><div class="gRow"><select id="cellSel" aria-label="Cell size of the simulation grid: adjust to suit the site"></select><span id="cellN"></span></div></div>
+      <div class="wsg" id="wsRun">
+        <button type="button" class="btn primary" id="runBtn" title="Run the selected storm over the surface (Space)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg><span class="tx">LET IT RAIN!</span></button>
+        <button type="button" class="btn" id="resetBtn" title="Clear the results of the selected storm">Reset</button>
+        <button type="button" class="btn" id="runAllBtn" title="Run every storm event that has no results yet, one after the other">Run all</button>
+      </div>
+    </div>
+    <div id="wsRight">
+      <div class="wsg" id="wsGauge"><button type="button" class="btn" id="gaugeBtn" title="Draw a flow gauge: click along a line across the flow, from bank to bank; double-click to finish. Its hydrograph (flow, depth, velocity) is recorded in every run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"/><path d="M3 9c2.500 0 2.500-2 5-2s2.500 2 5 2"/><path d="M11 17c2.500 0 2.500-2 5-2s2.500 2 5 2"/><circle cx="4" cy="20" r="1.4" fill="currentColor"/><circle cx="20" cy="4" r="1.4" fill="currentColor"/></svg><span class="tx">Flow gauge</span></button></div>
+      <div class="wsg" id="wsNew"><button type="button" class="btn" id="newAreaBtn" title="Back to the map: search for an address and draw a new simulation area, or work out a catchment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l3-12 10 3 3 9z"/><path d="M19 2v6M16 5h6"/></svg><span class="tx">New simulation area</span></button></div>
+    </div>
   </div>
   <div id="wsBody">
     <nav id="wsRail"></nav>
