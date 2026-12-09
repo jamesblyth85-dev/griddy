@@ -349,6 +349,24 @@ canvas#gl.drag{cursor:grabbing}
 #smT span{display:block;color:#e4e4e4;font-size:13.5px;min-height:1.35em}
 #smT span.err{color:#ffb4a8}
 #smBar .btn{height:36px}
+#smBar .smName{font-family:var(--fh,inherit);font-size:20px;letter-spacing:.06em;color:var(--cream,#f6ead2);margin-right:6px}
+#smFind{position:relative;flex:1 1 420px;max-width:640px;min-width:240px}
+#smFind .hSearch{display:flex;align-items:center;gap:6px;background:#fff;border-radius:8px;padding:0 4px 0 10px;height:44px;border:2px solid var(--ac);position:relative}
+#smFind .hSearch .ic{position:static;transform:none;width:20px;height:20px;flex:none}#smFind .hSearch .ic svg{width:20px;height:20px;color:#666;display:block}
+#smFind #addr{flex:1;border:0;outline:0;background:transparent;color:#111;font-size:16px;height:40px;min-width:0;padding:0 4px;border-radius:0;box-shadow:none}
+#smFind #addr::placeholder{color:#8a8a8a;letter-spacing:.03em}
+#smFind #go{height:34px;padding:0 18px;border:0;border-radius:6px;background:var(--ac);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+#smFind .sugg{top:calc(100% + 4px)}
+#smFound{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:var(--c1,#222);border:1px solid #555;border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(0,0,0,.4);max-height:50vh;overflow:auto}
+#smFound[hidden]{display:none}#smFound .choice{display:block;width:100%;text-align:left;margin-top:4px}
+#smImp{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.tbI{display:flex;align-items:center;gap:6px;height:40px;padding:0 10px;border:1px solid #4a4a4a;border-radius:7px;background:#262626;color:#eee;cursor:pointer;font:inherit;font-size:13px}
+.tbI svg{width:20px;height:20px}.tbI:hover{border-color:#fff}
+#smHint{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:4;max-width:min(640px,calc(100% - 140px));background:rgba(20,20,20,.88);color:#eee;border:1px solid #555;border-radius:20px;padding:7px 14px;font-size:13px;line-height:1.35;text-align:center;pointer-events:none}
+#smHint:empty{display:none}#smHint.err{border-color:#d9534f;color:#ffd6d4}
+@media (max-width:1100px){.tbI span{display:none}.tbI{padding:0 9px}}
+@media (max-width:760px){#smBar .smName{display:none}#smFind{flex-basis:100%;order:3}#smImp{margin-left:0}#smHint{top:auto;bottom:10px;max-width:calc(100% - 20px)}}
+
 #smCatchMenu{position:fixed;z-index:70;width:320px;max-width:calc(100vw - 12px);background:rgba(17,17,17,.98);border:1px solid #5a5a5a;border-radius:8px;padding:6px;box-shadow:0 6px 22px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:4px}
 #smCatchMenu[hidden]{display:none}
 #smCatchMenu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;background:#242424;border:1px solid #3d3d3d;border-radius:5px;color:#eee;cursor:pointer;text-align:left}
@@ -585,23 +603,9 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div id="lsBox" hidden><div id="lsHd"><b id="lsTitle">Long section</b><button class="ib" type="button" id="lsX" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="lsWrap"><canvas id="lsCv"></canvas></div><div id="lsNote"></div></div>
       <div id="bldBox" hidden></div><div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
-      <div id="hero">
-        <div id="mapBox"><div id="heroMap"></div>
-        <div id="hmLay" role="group" aria-label="Map layers"><button type="button" data-l="map">Map</button><button type="button" data-l="aer" class="on">Aerial</button><button type="button" data-l="cont" title="The State's contours (from street level)">Contours</button></div>
-        <div id="hmCtl"><button type="button" id="hmIn" title="Zoom in">+</button><button type="button" id="hmOut" title="Zoom out">−</button><button type="button" id="hmHome" title="Back to Brisbane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/></svg></button></div>
-        <div id="hmHint">Zoom in to a site, then click its lot – or search for its address</div><div id="hmPick" hidden></div>
-        <div id="hmAttr">© OpenStreetMap contributors · OpenFreeMap · lots, contours and aerial © State of Queensland</div></div>
+      <div id="hero" hidden>
         <div class="hBox">
-          <button class="ib" type="button" id="heroX" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-          <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
-          <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="37 Glenbrae St, The Gap  (or a lot on plan)" autocomplete="off" spellcheck="false" aria-label="Search for a Queensland address or lot on plan"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
-          <div id="hSearchMsg" class="hint">Opens a full-screen map of the place, with the aerial photo, the contours and the lot boundaries. Move about on it, then draw the area to simulate.</div>
-          <div id="choices"></div>
-          <div class="hOr">or</div>
-          <button type="button" class="stBig" id="heroImport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span><b>Import a surface or a project</b><small>DEM as GeoTIFF, ASCII grid or XYZ &middot; TIN as LandXML, or DXF or DWG 3D faces &middot; a Sandpit (.spt) or Groundwork project with its surface, pits and pipes</small></span></button>
-          <button type="button" class="stBig" id="heroOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7L10 5H4.5A1.5 1.5 0 003 6.5z"/></svg><span><b>Open a Griddy project</b><small>A .griddy file: the model as it was saved, with its runs ready to play back</small></span></button>
-          <button type="button" class="stBig" id="heroDemo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/><path d="M15 4.5v3M18.5 5.5v3M11.5 5v2.5"/></svg><span><b>Try the demonstration catchment</b><small>A hillside with a road embankment, a culvert, three inlet pits and a basin, under a Brisbane 1% AEP storm</small></span></button>
-          <p class="hDrop">or drop files anywhere on the page</p>
+          <div class="hTop"><span class="gwMark">/*__MARK__*/</span><div><h1>Griddy</h1><p class="hLead"></p></div></div>
         </div>
       </div>
     </main>
@@ -623,12 +627,28 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
-    <span class="gwMark">/*__MARK__*/</span>
-    <div id="smT"><b id="smAddr"></b><span id="smHint"></span></div>
-    <button type="button" class="btn" id="smBack" title="Leave the map (Escape)">Back</button>
+    <span class="gwMark">/*__MARK__*/</span><b class="smName">GRIDDY</b>
+    <div id="smFind">
+      <div class="hSearch"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></svg></span><input type="text" id="addr" placeholder="&lt; INPUT SITE ADDRESS &gt;" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" aria-label="Search for a Queensland address or lot on plan, to fly the map there"><button type="button" id="go">Go</button><div class="sugg" id="sugg" hidden></div></div>
+      <div id="smFound" hidden><div id="hSearchMsg" class="hint"></div><div id="choices"></div></div>
+    </div>
+    <div id="smImp">
+      <button type="button" class="tbI" id="heroOpen" title="Open a saved Griddy project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5V18a1.5 1.5 0 001.5 1.5h15A1.5 1.5 0 0021 18V9a1.5 1.5 0 00-1.5-1.5h-7.5L10 5H4.500A1.500 1.500 0 003 6.500z"/></svg><span>Open project</span></button>
+      <button type="button" class="tbI" id="heroImport" title="Import a ground surface (DEM, TIN, LandXML, DXF or DWG faces, XYZ), or a Groundwork or Sandpit project"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/></svg><span>Import surface</span></button>
+      <button type="button" class="tbI" id="smImpNet" title="Import a pit and pipe network (DRAINS, 12d, GIS)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7 7.5l10 9"/></svg><span>Import network</span></button>
+      <button type="button" class="tbI" id="smImpRain" title="Import rainfall: an IFD table, ARR temporal patterns or a storm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16a4 4 0 01.6-8 5 5 0 019.6 1.5A3.5 3.5 0 0117 16"/><path d="M9 19l-1 2M13 19l-1 2M17 19l-1 2"/></svg><span>Import rainfall</span></button>
+      <button type="button" class="tbI" id="heroDemo" title="Load the demonstration catchment"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 18 9 9l4 5 3-3.5 5.5 7.5z"/></svg><span>Demo</span></button>
+    </div>
+    <button type="button" class="btn" id="smBack" title="Back to the model (Escape)" hidden>Back to the model</button>
   </div>
   <div id="smWrap">
+        <div id="mapBox"><div id="heroMap"></div>
+        <div id="hmLay" role="group" aria-label="Map layers"><button type="button" data-l="map">Map</button><button type="button" data-l="aer" class="on">Aerial</button><button type="button" data-l="cont" title="The State's contours (from street level)">Contours</button></div>
+        <div id="hmCtl"><button type="button" id="hmIn" title="Zoom in">+</button><button type="button" id="hmOut" title="Zoom out">−</button><button type="button" id="hmHome" title="Back to Brisbane, or to the area"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/></svg></button></div>
+        <div id="hmHint" hidden></div><div id="hmPick" hidden></div>
+        <div id="hmAttr">© OpenStreetMap contributors · OpenFreeMap · lots, contours and aerial © State of Queensland</div></div>
     <canvas id="smCv" tabindex="0"></canvas>
+    <div id="smHint"></div>
     <div class="busy" id="smBusy" hidden></div>
     <div id="smAsk" hidden><div class="saT"><b></b><small></small></div><div class="saB"><button type="button" class="btn primary" id="smAskYes">Yes, simulate this area</button><button type="button" class="btn" id="smAskNo">No, keep looking</button></div></div>
 
@@ -645,10 +665,8 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   <div id="smTools">
     <div class="smtG" id="smtMain">
       <button type="button" class="smt pri" id="smDraw" title="Click round the edge of the area to simulate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l3-12 10 3 3 9z"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="7" cy="6" r="1.6" fill="currentColor"/><circle cx="17" cy="9" r="1.6" fill="currentColor"/></svg><span><b>Draw the area</b><small>Click round the area to simulate</small></span></button>
-      <button type="button" class="smt cat" id="smCatLot" title="The land that drains onto the lot, from the State's ground model"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 5 6.5 5 9a5 5 0 01-10 0c0-2.5 2-5 5-9z"/><rect x="3" y="15" width="18" height="6" rx="1"/></svg><span><b>Catchment to the lot</b><small>The land draining onto the lot</small></span></button>
       <button type="button" class="smt cat" id="smCatPt" title="Click where the water drains to: a pit, a culvert, a low corner or a creek"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span><b>Catchment to a point</b><small>Click where the water drains to</small></span></button>
       <button type="button" class="smt cat" id="smCatLn" title="Click along a boundary, kerb, swale or fence across the flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c4-1 6-8 10-8s5 5 8 4"/><circle cx="3" cy="17" r="1.6" fill="currentColor"/><circle cx="21" cy="13" r="1.6" fill="currentColor"/></svg><span><b>Catchment to a line</b><small>Draw a line across the flow</small></span></button>
-      <button type="button" class="smt" id="smLot" title="Simulate the lot that was searched for, and nothing else"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l9-2 7 4-2 11-12 1z"/></svg><span><b>Use the lot</b><small>Just the lot itself</small></span></button>
       <button type="button" class="smt" id="smView" title="Simulate everything that is on the screen now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg><span><b>Use the view</b><small>Everything on the screen</small></span></button>
       <button type="button" class="smt" id="smClear" title="Take the catchments worked out so far off the map" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span><b>Clear catchments</b><small>Take them off the map</small></span></button>
     </div>
