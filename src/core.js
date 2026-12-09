@@ -182,11 +182,17 @@ function GriddyCoreFactory() {
     while (st.length) { const k = st.pop(); for (let t = cnt[k]; t < cnt[k + 1]; t++) { const c = kids[t]; if (!M[c]) { M[c] = 1; st.push(c); } } } return M;
   }
   // the outlines of a mask, at cell corners (index units: x = column, y = row), each a closed ring, corners only
+  // the outlines of a mask (rings of cell corners, the mask on their left); where two cells meet only at a corner (a diagonal line of cells, as a line drawn across
+  // the ground makes) the outline goes on through the corner, so the cells either side stay one shape: both of a corner's ways out are kept, and the one turning right taken
   function maskRings(M, w, h) {
-    const at = (i, j) => i >= 0 && j >= 0 && i < w && j < h && M[j * w + i] === 1, next = new Map(), key = (i, j) => j * (w + 1) + i;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { if (!at(i, j)) continue; if (!at(i, j - 1)) next.set(key(i, j), key(i + 1, j)); if (!at(i + 1, j)) next.set(key(i + 1, j), key(i + 1, j + 1)); if (!at(i, j + 1)) next.set(key(i + 1, j + 1), key(i, j + 1)); if (!at(i - 1, j)) next.set(key(i, j + 1), key(i, j)); }
-    const out = []; for (const [k0] of next) { if (!next.has(k0)) continue; const P = []; let cur = k0; for (let n = 0; n < 4e6; n++) { const v = next.get(cur); if (v == null) break; next.delete(cur); P.push([cur % (w + 1), Math.floor(cur / (w + 1))]); cur = v; if (cur === k0) break; }
-      const Q = P.filter((p, t) => { const a = P[(t - 1 + P.length) % P.length], c = P[(t + 1) % P.length]; return !((a[0] === p[0] && p[0] === c[0]) || (a[1] === p[1] && p[1] === c[1])); }); if (Q.length >= 3) out.push(Q); }
+    const at = (i, j) => i >= 0 && j >= 0 && i < w && j < h && M[j * w + i] === 1, next = new Map(), key = (i, j) => j * (w + 1) + i, put = (a, b) => { const L = next.get(a); if (L) L.push(b); else next.set(a, [b]); };
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { if (!at(i, j)) continue; if (!at(i, j - 1)) put(key(i, j), key(i + 1, j)); if (!at(i + 1, j)) put(key(i + 1, j), key(i + 1, j + 1)); if (!at(i, j + 1)) put(key(i + 1, j + 1), key(i, j + 1)); if (!at(i - 1, j)) put(key(i, j + 1), key(i, j)); }
+    const W1 = w + 1, xy = k => [k % W1, Math.floor(k / W1)], take = (cur, prev) => { const L = next.get(cur); if (!L || !L.length) return null; let t = 0;
+      if (L.length > 1 && prev != null) { const p = xy(prev), c = xy(cur), ix = c[0] - p[0], iy = c[1] - p[1]; let best = Infinity; L.forEach((v, n) => { const o = xy(v), ox = o[0] - c[0], oy = o[1] - c[1], cr = ix * oy - iy * ox; if (cr < best) { best = cr; t = n; } }); }   // (the right turn)
+      const v = L[t]; L.splice(t, 1); if (!L.length) next.delete(cur); return v; };
+    const out = [], starts = [...next.keys()].sort((a, b) => next.get(a).length - next.get(b).length);
+    for (const k0 of starts) { while (next.has(k0)) { const P = []; let cur = k0, prev = null; for (let n = 0; n < 8e6; n++) { const v = take(cur, prev); if (v == null) break; P.push(xy(cur)); prev = cur; cur = v; if (cur === k0) break; }
+      const Q = P.filter((p, t) => { const a = P[(t - 1 + P.length) % P.length], c = P[(t + 1) % P.length]; return !((a[0] === p[0] && p[0] === c[0]) || (a[1] === p[1] && p[1] === c[1])); }); if (Q.length >= 3) out.push(Q); } }
     return out;
   }
   function simplifyRing(R, tol) {   // Douglas-Peucker round a closed ring
