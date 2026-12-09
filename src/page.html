@@ -398,6 +398,12 @@ canvas#gl.drag{cursor:grabbing}
 .rmIt{display:flex;align-items:center;gap:9px;padding:5px 6px;border:1px solid #3a3a3a;border-radius:6px;background:#242424;color:#eee;cursor:pointer;text-align:left;font:inherit}.rmIt:hover{border-color:#888}.rmIt.on{border-color:var(--ac);background:#2f2622}
 .rmSw{flex:none;border-radius:3px;border:1px solid #555}.rmN b{display:block;font-size:12.5px;font-weight:600}.rmN small{display:block;font-size:11px;color:var(--t2)}
 @media (max-width:760px){#rmMain{flex-direction:column}#rmLeg{width:auto;max-height:38%;border-left:0;border-top:1px solid #3a3a3a}#rmHead span{display:none}}
+#rfBg{z-index:95;padding:14px}#rfBg[hidden]{display:none}
+#rfBox{width:min(1500px,100%);height:min(940px,100%);background:var(--c0);border:1px solid #555;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#rfHead{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #3a3a3a}#rfHead b{font-size:16px;white-space:nowrap}#rfHead span{flex:1;font-size:12px;color:var(--t2);line-height:1.35}
+#rfMain{flex:1;display:flex;min-height:0}#rfWrap{flex:1;position:relative;min-width:0;overflow:hidden}#rfCv{position:absolute;inset:0;cursor:grab;touch-action:none}#rfCv:active{cursor:grabbing}
+#rfSide{width:300px;flex:none;overflow:auto;border-left:1px solid #3a3a3a;padding:10px;display:flex;flex-direction:column;gap:8px}#rfSide .f{margin:0}#rfSide input[type=text],#rfSide input[type=number],#rfSide select{width:100%}
+@media (max-width:760px){#rfMain{flex-direction:column}#rfSide{width:auto;max-height:40%;border-left:0;border-top:1px solid #3a3a3a}#rfHead span{display:none}}
 #roughTbl{width:100%;border-collapse:collapse;margin-top:2px}#roughTbl td{padding:3px 4px;border-bottom:1px solid #353535;text-align:left;vertical-align:middle}#roughTbl td:nth-child(3){text-align:right;white-space:nowrap}
 #roughTbl input{width:74px;height:28px;background:var(--c0);color:var(--t0);border:1px solid var(--c4);border-radius:4px;padding:0 6px;font-size:13px}
 #mapBox{position:absolute;inset:0;z-index:0}

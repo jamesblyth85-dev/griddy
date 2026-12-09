@@ -287,6 +287,30 @@ function GriddyCoreFactory() {
       edgeMed: steps.length ? steps[steps.length >> 1] : 0, edgeMax: steps.length ? steps[steps.length - 1] : 0, edgeN: nB };
     g.mergeMask = mask; return g;
   }
+  // the crest on each face between two cells, from the finer ground the grid was made from (as TUFLOW's levels at the sides of its cells): for each line of the finer ground across the face,
+  // the highest level between the two cell middles; the face takes the median of those, so a kerb, a median strip or a bund that runs along the face holds water back, while a ridge
+  // that only crosses it does not. Only where it stands above both cells (by 10 mm or more); -1e30 elsewhere. Faces next to cells in skip (earthworks, buildings) are left alone.
+  function faceLevels(g, sg, skip) {
+    const W = sg.W, H = sg.H, dx = sg.dx, fx = new Float32Array((W + 1) * H).fill(-1e30), fy = new Float32Array(W * (H + 1)).fill(-1e30), Z = g.Z, zb = sg.zb, act = sg.act; let nx = 0, ny = 0;
+    if (!(dx >= 1.5 * Math.min(g.cx, g.cy))) return { fx, fy, n: 0, why: 'the cells are no coarser than the ground they were made from' };
+    const col = x => (x - g.x0) / g.cx, row = y => (y - g.y0) / g.cy, med = A => { A.sort((a, b) => a - b); return A[(A.length - 1) >> 1]; };
+    for (let j = 0; j < H; j++) { const yc = sg.y0 + j * dx, r0 = Math.max(0, Math.ceil(row(yc - dx / 2))), r1 = Math.min(g.H - 1, Math.floor(row(yc + dx / 2) - 1e-9)); if (r1 < r0) continue;
+      for (let i = 1; i < W; i++) { const a = j * W + i - 1, b = a + 1; if (!act[a] || !act[b] || (skip && (skip[a] || skip[b]))) continue; const c0 = Math.max(0, Math.ceil(col(sg.x0 + (i - 1) * dx))), c1 = Math.min(g.W - 1, Math.floor(col(sg.x0 + i * dx))); if (c1 < c0) continue;
+        const M = []; for (let r = r0; r <= r1; r++) { let m = -Infinity; for (let q = c0; q <= c1; q++) { const z = Z[r * g.W + q]; if (z > m) m = z; } if (m > -Infinity) M.push(m); } if (!M.length) continue;
+        const v = med(M), lo = Math.max(zb[a], zb[b]); if (v > lo + 0.01) { fx[j * (W + 1) + i] = v; nx++; } } }
+    for (let j = 1; j < H; j++) { const r0 = Math.max(0, Math.ceil(row(sg.y0 + (j - 1) * dx))), r1 = Math.min(g.H - 1, Math.floor(row(sg.y0 + j * dx))); if (r1 < r0) continue;
+      for (let i = 0; i < W; i++) { const a = (j - 1) * W + i, b = a + W; if (!act[a] || !act[b] || (skip && (skip[a] || skip[b]))) continue; const xc = sg.x0 + i * dx, c0 = Math.max(0, Math.ceil(col(xc - dx / 2))), c1 = Math.min(g.W - 1, Math.floor(col(xc + dx / 2) - 1e-9)); if (c1 < c0) continue;
+        const M = []; for (let q = c0; q <= c1; q++) { let m = -Infinity; for (let r = r0; r <= r1; r++) { const z = Z[r * g.W + q]; if (z > m) m = z; } if (m > -Infinity) M.push(m); } if (!M.length) continue;
+        const v = med(M), lo = Math.max(zb[a], zb[b]); if (v > lo + 0.01) { fy[j * W + i] = v; ny++; } } }
+    return { fx, fy, n: nx + ny };
+  }
+  // the crests the solver sees on the faces: the higher of a check dam's crest and the ground's own (either may be missing)
+  function mergeFaces(a, b) { if (!a) return b || null; if (!b) return a; const o = new Float32Array(a.length); for (let k = 0; k < a.length; k++) o[k] = a[k] > b[k] ? a[k] : b[k]; return o; }
+  // the edge cells that let water out, for an outflow boundary on the low part of the edge only: every edge cell whose ground is within tol of the lowest edge cell
+  function lowEdge(sg, tol) {
+    const W = sg.W, H = sg.H, act = sg.act, z = sg.zs || sg.zb, m = new Uint8Array(W * H), edge = k => { const i = k % W, j = (k / W) | 0; return i === 0 || j === 0 || i === W - 1 || j === H - 1 || !act[k - 1] || !act[k + 1] || !act[k - W] || !act[k + W]; };
+    let lo = Infinity; for (let k = 0; k < W * H; k++) if (act[k] && edge(k) && z[k] < lo) lo = z[k]; let n = 0; for (let k = 0; k < W * H; k++) if (act[k] && edge(k) && z[k] <= lo + tol) { m[k] = 1; n++; } return { mask: m, n, lo };
+  }
   function makeSimGrid(g, dx) {
     const xmin = g.x0 - g.cx / 2, ymin = g.y0 - g.cy / 2, wid = g.W * g.cx, hei = g.H * g.cy;
     const W = Math.max(3, Math.floor(wid / dx + 1e-6)), H = Math.max(3, Math.floor(hei / dx + 1e-6)), N = W * H, zb = new Float32Array(N).fill(NaN), x0 = xmin + dx / 2, y0 = ymin + dx / 2;
@@ -382,10 +406,11 @@ function GriddyCoreFactory() {
     return { f, W2, H2, s, C };
   }
   // each cell's n from the surface types under it: the mean of its samples' n (a type with no n, or none, takes n0); and how much of each type is in the model (m²)
-  function roughCells(sg, R, nOf, n0) { const W = sg.W, H = sg.H, f = R.f, W2 = R.W2, C = R.C, out = new Float32Array(W * H), area = {}, a1 = R.s * R.s, ff = f * f, nv = new Float32Array(256);
-    for (let c = 0; c < 256; c++) { const v = nOf(c); nv[c] = v > 0 ? v : n0; }
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (sg.act && !sg.act[k]) { out[k] = n0; continue; } let t = 0; for (let b = 0; b < f; b++) { const r0 = (j * f + b) * W2 + i * f; for (let a = 0; a < f; a++) { const c = C[r0 + a]; t += nv[c]; area[c] = (area[c] || 0) + a1; } } out[k] = t / ff; }
-    return { n: out, area }; }
+  // each cell's n (the mean of the types under it) and, when fOf is given, its impervious fraction (the same mean, of each type's fraction; f0 where a type has none)
+  function roughCells(sg, R, nOf, n0, fOf, f0) { const W = sg.W, H = sg.H, f = R.f, W2 = R.W2, C = R.C, out = new Float32Array(W * H), fo = fOf ? new Float32Array(W * H) : null, area = {}, a1 = R.s * R.s, ff = f * f, nv = new Float32Array(256), fv = new Float32Array(256);
+    for (let c = 0; c < 256; c++) { const v = nOf(c); nv[c] = v > 0 ? v : n0; if (fOf) { const u = fOf(c); fv[c] = u != null && u >= 0 ? Math.min(1, u) : f0; } }
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (sg.act && !sg.act[k]) { out[k] = n0; if (fo) fo[k] = f0; continue; } let t = 0, u = 0; for (let b = 0; b < f; b++) { const r0 = (j * f + b) * W2 + i * f; for (let a = 0; a < f; a++) { const c = C[r0 + a]; t += nv[c]; u += fv[c]; area[c] = (area[c] || 0) + a1; } } out[k] = t / ff; if (fo) fo[k] = u / ff; }
+    return { n: out, fi: fo, area }; }
   function padSurface(sg, base, pads, res) {
     const ps = (pads || []).filter(p => p.pts && p.pts.length >= 3); if (!ps.length) return null; const dx = sg.dx, W = sg.W, H = sg.H, act = sg.act;
     const gAt = (x, y) => { const fx = (x - sg.x0) / dx, fy = (y - sg.y0) / dx, i = Math.floor(fx), j = Math.floor(fy); if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) { const a = Math.round(fx), b = Math.round(fy); return a >= 0 && b >= 0 && a < W && b < H && act[b * W + a] ? base[b * W + a] : NaN; }
@@ -576,8 +601,20 @@ function GriddyCoreFactory() {
   }
   // what a Data Hub table is, in a line, from its name; and the figures to tell the tables apart: the 1 hour depths at 10% and 1% AEP
   const arrIfdAbout = t => { const n = t.name, m = t.meta || {};
-    return /default.*(current|2030)/i.test(n) ? 'The Data Hub default for this place, scaled to 2030 (its current climate)' : /default.*historical/i.test(n) ? 'The Data Hub default on the 1961–1990 baseline (no warming added)' : /default.*native/i.test(n) ? 'The Data Hub default dataset on its own baseline, as published'
+    return t.env ? 'The maximum envelope of the BoM 2016 IFD and the LIMB 2020 IFD (the Data Hub default here), on the 1961–1990 baseline: the BoM ' + t.env.nb + ' and LIMB ' + t.env.nl + ' of the depths' : /default.*(current|2030)/i.test(n) ? 'The Data Hub default for this place, scaled to 2030 (its current climate)' : /default.*historical/i.test(n) ? 'The Data Hub default on the 1961–1990 baseline (no warming added)' : /default.*native/i.test(n) ? 'The Data Hub default dataset on its own baseline, as published'
       : /\bbom\b/i.test(n) ? 'Bureau of Meteorology 2016 IFD, as on the BoM page (1961–1990 baseline)' : /qra/i.test(n) ? 'QRA south-east Queensland 2025 IFD on its own (2010 baseline)' : m.Baseline ? 'Baseline ' + m.Baseline : 'A table from the Data Hub'; };
+  // the BoM / LIMB maximum envelope: where the Data Hub's default for a place is built from the LIMB 2020 IFDs (Lockyer, Ipswich, Moreton Bay and Brisbane), the larger of that default
+  // (on the 1961-1990 baseline, as the BoM's is) and the BoM 2016 IFD, duration by duration and AEP by AEP. Put first, as the table the storms use; the other tables follow as they came
+  function arrEnvelope(T) {
+    if (!T || T.length < 2 || T.some(t => t.env)) return T || []; const bom = T.find(t => /\bbom\b/i.test(t.name)), lim = T.find(t => /limb/i.test((t.meta || {}).Datasets || '') && /historical|1961/i.test(t.name)) || T.find(t => /limb/i.test((t.meta || {}).Datasets || '') && !/current|2030/i.test(t.name));
+    if (!bom || !lim) return T; const durs = bom.durs.filter(d => lim.durs.indexOf(d) >= 0), aeps = bom.aeps.filter(a => lim.aeps.some(b => Math.abs(a - b) < 0.01)); if (durs.length < 2 || aeps.length < 2) return T;
+    let nb = 0, nl = 0; const D = durs.map(d => aeps.map(a => { const x = arrIfdAt(bom, d, a), y = arrIfdAt(lim, d, a); if (x == null && y == null) return null; if (y == null || (x != null && x >= y)) { nb++; return x; } nl++; return y; }));
+    const ds = String(lim.meta.Datasets || 'LIMB IFD (2020)').replace(/^\s*envelope of\s*/i, ''), env = { name: 'Envelope of BoM 2016 and LIMB 2020 (1961-1990 baseline)', group: 'Griddy', durs, aeps, D, lat: bom.lat != null ? bom.lat : lim.lat, lon: bom.lon != null ? bom.lon : lim.lon, version: bom.version || lim.version, env: { nb, nl, bom: bom.name, lim: lim.name },
+      meta: { Datasets: 'The larger of the BoM IFD (2016) and the Data Hub default (' + ds + '), both on the 1961-1990 baseline', Baseline: '1961-1990', 'Time Accessed': (lim.meta || {})['Time Accessed'] || (bom.meta || {})['Time Accessed'] || '' } };
+    return [env].concat(T);
+  }
+  // the ARR pattern a design storm takes by default: of the ten in its duration and AEP band, the one just above the median when they are ranked by their most intense step (ARR Book 2, the pattern above the median of the ensemble)
+  function arrMedianPattern(P, dur, aep) { const band = arrBand(aep), L = (P || []).filter(p => p.dur === dur && p.band === band); if (!L.length) return null; const R = L.map(p => ({ p, pk: Math.max(...p.pct) })).sort((a, b) => a.pk - b.pk || a.p.id - b.p.id); return R[Math.min(R.length - 1, Math.floor(R.length / 2))].p; }
   const arrIfdAt = (t, dur, aep) => { const i = t.durs.indexOf(dur), j = t.aeps.findIndex(a => Math.abs(a - aep) < 0.01); return i >= 0 && j >= 0 ? t.D[i][j] : null; };
   const arrIfdNote = t => { const a = arrIfdAt(t, 60, 10), b = arrIfdAt(t, 60, 1), m = t.meta || {}; return arrIfdAbout(t) + (m.Datasets ? ' · ' + m.Datasets : '') + (a != null && b != null ? ' · 1 hour: ' + a + ' mm at 10% AEP, ' + b + ' mm at 1% AEP' : ''); };
   // one of those tables as the IFD table the page works with (intensities in mm/h, from the depths)
@@ -1003,7 +1040,7 @@ function GriddyCoreFactory() {
       this.n = c.n > 0 ? c.n : 0.04; this.nr = null; if (c.nGrid && c.nGrid.length === N) { const r = this.nr = new Float32Array(N), n0 = this.n * this.n; let any = false; for (let k = 0; k < N; k++) { const v = c.nGrid[k] > 0 ? c.nGrid[k] : this.n; r[k] = v * v / n0; if (Math.abs(r[k] - 1) < 1e-5) r[k] = 1; else any = true; } if (!any) this.nr = null; }   // (nr: each cell's roughness, as (n / the n of the whole surface)², where the surface types set it)
       this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
       this.dtMax = c.dtMax > 0 ? c.dtMax : Math.max(0.25, Math.min(5, c.dx / 1.5)); this.bcOpen = c.bcOpen !== false; this.sqS = Math.sqrt(c.bcSlope > 0 ? c.bcSlope : 0.01);
-      this.fi = Math.min(1, Math.max(0, c.fi != null ? c.fi : 0.5)); this.ilP = (c.ilP != null ? c.ilP : 10) / 1000; this.clP = (c.clP != null ? c.clP : 2.5) / 1000 / 3600; this.ilI = (c.ilI != null ? c.ilI : 1) / 1000; this.remP = this.ilP; this.remI = this.ilI;
+      this.fi = Math.min(1, Math.max(0, c.fi != null ? c.fi : 0.5)); this.fiC = c.fiGrid && c.fiGrid.length === N ? c.fiGrid : null; if (this.fiC) { let t = 0; for (let k = 0; k < N; k++) if (c.act[k]) t += this.fiC[k]; this.fiSum = t; } else this.fiSum = this.fi * this.nAct;   /* (each cell's impervious fraction, from the surface types) */ this.ilP = (c.ilP != null ? c.ilP : 10) / 1000; this.clP = (c.clP != null ? c.clP : 2.5) / 1000 / 3600; this.ilI = (c.ilI != null ? c.ilI : 1) / 1000; this.remP = this.ilP; this.remI = this.ilI;
       // the storm: depth (m) in each step, and its running total
       const st = c.storm || { stepMin: 5, mm: [] }; this.rs = st.stepMin * 60; this.rain = st.mm.map(v => v / 1000); this.cum = [0]; for (const v of this.rain) this.cum.push(this.cum[this.cum.length - 1] + v);
       this.tRain = this.rs * this.rain.length; this.tEnd = c.tEnd > 0 ? c.tEnd : this.tRain + 900;
@@ -1013,7 +1050,9 @@ function GriddyCoreFactory() {
       const bx = [], by = [], W1 = W + 1, a = c.act;
       for (let j = 0; j < H; j++) for (let i = 0; i <= W; i++) { const l = i > 0 && a[j * W + i - 1], r = i < W && a[j * W + i]; if (l && !r) bx.push(j * W1 + i, j * W + i - 1, 1); else if (r && !l) bx.push(j * W1 + i, j * W + i, -1); }
       for (let j = 0; j <= H; j++) for (let i = 0; i < W; i++) { const s = j > 0 && a[(j - 1) * W + i], n = j < H && a[j * W + i]; if (s && !n) by.push(j * W + i, (j - 1) * W + i, 1); else if (n && !s) by.push(j * W + i, j * W + i, -1); }
-      this.bx = Int32Array.from(bx); this.by = Int32Array.from(by);
+      const om = c.bcMask && c.bcMask.length === N ? c.bcMask : null; this.bcMask = om;   // (an outflow boundary on part of the edge only: the other edge faces are closed)
+      const keep = L => { if (!om) return L; const o = []; for (let k = 0; k < L.length; k += 3) if (om[L[k + 1]]) o.push(L[k], L[k + 1], L[k + 2]); return o; };
+      this.bx = Int32Array.from(keep(bx)); this.by = Int32Array.from(keep(by));
       // the network
       this.wx = c.wx && c.wx.length ? c.wx : null; this.wy = c.wy && c.wy.length ? c.wy : null; this.sx = c.sx || null; this.sy = c.sy || null; this.ux = c.ux || null; this.uy = c.uy || null;   // sx, sy: the crest level of a check dam on a face (far below everything where there is none)   // cell faces a wall runs across: nothing passes them
       this.net = c.net || null;
@@ -1021,14 +1060,14 @@ function GriddyCoreFactory() {
       this.gauges = (c.gauges || []).map(g => ({ fx: Int32Array.from(g.fx || []), sx: Float32Array.from(g.sx || []), fy: Int32Array.from(g.fy || []), sy: Float32Array.from(g.sy || []), pk: Int32Array.from(g.pipes || []), sp: Float32Array.from(g.sp || []), qs: 0, qp: 0, vs: 0, vp: 0, ls: 0, lp: 0, hi: 0, thi: 0, lo: 0, tlo: 0, t: [0], s: [0], p: [0] }));
       this.gEvery = Math.max(2, this.tEnd / 900); this.gNext = this.gEvery; this.gLast = 0; this.gq = new Float64Array(this.gauges.length);
       if (this.net) { const P = this.net.pits.length, Q = this.net.pipes.length; this.pitCap = new Float32Array(P); this.pitSur = new Float32Array(P); this.pitIn = new Float64Array(P); this.pitFull = new Uint8Array(P); this.pitHGL = new Float64Array(P).fill(-1e9); this.pkHGL = new Float64Array(P).fill(-1e9); this.pipeQ = new Float32Array(Q); this.pipeCap = new Float32Array(Q);
-        this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5; }
+        this.pkPipe = new Float32Array(Q); this.pkCap = new Float32Array(P); this.pkSur = new Float32Array(P); this.vCap = new Float64Array(P); this.vSur = new Float64Array(P); this.F = 1 - Math.min(0.95, Math.max(0, (c.blockage != null ? c.blockage : 50) / 100)); this.Ku = c.ku != null ? c.ku : 1.5;  this.dyn = c.netMode === 'dynamic'; this.netVol = 0; if (this.dyn) this.dynInit(); }
     }
     rainStep(dt) {   // rainfall excess (m) over this step, after the initial and continuing losses
       const t0 = this.t, t1 = t0 + dt, cumAt = t => { if (t >= this.tRain) return this.cum[this.cum.length - 1]; const k = Math.floor(t / this.rs); return this.cum[k] + this.rain[k] * (t / this.rs - k); };
-      const dP = t0 >= this.tRain ? 0 : cumAt(t1) - cumAt(t0); this.rainI = dP / dt * 3.6e6; if (!(dP > 0)) return 0; this.rainCum += dP;
+      const dP = t0 >= this.tRain ? 0 : cumAt(t1) - cumAt(t0); this.rainI = dP / dt * 3.6e6; this.exD = 0; if (!(dP > 0)) return 0; this.rainCum += dP;
       let exI = dP; if (this.remI > 0) { const u = Math.min(this.remI, exI); this.remI -= u; exI -= u; }
       let exP = dP; if (this.remP > 0) { const u = Math.min(this.remP, exP); this.remP -= u; exP -= u; } if (exP > 0) exP = Math.max(0, exP - this.clP * dt);
-      const ex = this.fi * exI + (1 - this.fi) * exP; this.vol.rain += dP * this.nAct * this.A; this.vol.loss += (dP - ex) * this.nAct * this.A; return ex;
+      this.exD = exI - exP; const ex = exP + this.fi * this.exD, tot = exP * this.nAct + this.exD * this.fiSum; this.vol.rain += dP * this.nAct * this.A; this.vol.loss += (dP * this.nAct - tot) * this.A; return this.fiC ? exP : ex;   // (with a fraction for each cell, the pervious excess, and exD more on the impervious share: see update)
     }
     step() {
       const W = this.W, H = this.H, dx = this.dx, zb = this.zb, h = this.h, act = this.act, W1 = W + 1;
@@ -1078,12 +1117,12 @@ function GriddyCoreFactory() {
     // new depths from the face flows. A cell that would be drained below zero has its outflows held back to what it holds, and what its neighbours
     // were to get from it is taken off them again; a neighbour left short by that is treated the same way, until none is. (Only those cells are touched.)
     update(nx, ny, h2, k1, ex, av) {
-      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH, Q = this.fixQ, st = this.fixS; let hm = 0, sum = 0, wet = 0, clip = 0, nq = 0;
+      const W = this.W, H = this.H, h = this.h, act = this.act, W1 = W + 1, mx = this.maxH, Q = this.fixQ, st = this.fixS; let hm = 0, sum = 0, wet = 0, clip = 0, nq = 0; const fc = this.fiC, ed = this.exD || 0;
       for (let j = 0; j < H; j++) { let c = j * W, fw = j * W1;
         for (let i = 0; i < W; i++, c++, fw++) {
           if (!act[c]) { h2[c] = 0; continue; }
           const h0 = h[c]; if (h0 > mx[c]) mx[c] = h0;   // (the highest depth so far: the depth this step started from)
-          let hn = h0 + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + ex;
+          let hn = h0 + k1 * (nx[fw] - nx[fw + 1] + ny[c] - ny[c + W]) + (fc ? ex + fc[c] * ed : ex);
           if (hn < 0) { if (hn < -1e-7) { h2[c] = hn; st[c] = 1; Q[nq++] = c; continue; } clip -= hn; hn = 0; }
           h2[c] = hn; sum += hn; if (hn > hm) hm = hn; if (hn > 0.01) wet++;
         } }
@@ -1113,7 +1152,78 @@ function GriddyCoreFactory() {
     }
     gaugeOut() { return this.gauges.length ? this.gauges.map(G_ => ({ t: Float32Array.from(G_.t), s: Float32Array.from(G_.s), p: Float32Array.from(G_.p), qs: G_.qs, qp: G_.qp, vs: G_.vs, vp: G_.vp, hi: G_.hi, thi: G_.thi, lo: G_.lo, tlo: G_.tlo })) : null; }
     flushMax() { const h = this.h, mx = this.maxH; for (let c = 0; c < h.length; c++) if (h[c] > mx[c]) mx[c] = h[c]; }   // (the depths as they stand, into the highest so far: for a look at them between steps)
+    /* ---- the pipes as ESTRY does them (TUFLOW's 1D engine, as its manual describes it): unsteady flow in every pipe, water stored in the pits and in the pipes, losses at each pit that follow
+       the bend through it and the flows into it, and each pit tied to its cell both ways. Each pipe carries Q under the momentum equation (gravity on the difference in water level along it,
+       friction and the pit losses, held back semi-implicitly); each pit's level H rises and falls with what flows in and out over its storage: its own plan area, and half the water surface
+       of each part-full pipe at it (none once the pipe runs full: then only the pit holds it, and the pressure rises fast, as in a real network). Inlets take water from the cell above them
+       (weir or orifice, the orifice on the head over the water in the pit, so a pit that has filled takes less), and a pit whose level rises over the water on its cell spills back up through
+       its grate or lid; sealed lids hold, and the head in them can rise above the ground. Outlets onto the surface take the level of the water on their cell as their tailwater; ends that leave
+       the model run free. The 1D steps are cut finer than the 2D step wherever a pipe needs it. */
+    dynInit() {
+      const N = this.net, P = N.pits, Q = N.pipes, nP = P.length; this.Hn = new Float64Array(nP); this.Vn = new Float64Array(nP); this.Ap = new Float64Array(nP); this.Kb = new Float64Array(nP); this.Qd = new Float64Array(Q.length); this.capD = new Float64Array(nP); this.surD = new Float64Array(nP); this.qIn = new Float64Array(nP); this.qLat = new Float64Array(nP);
+      for (const p of P) { const pl = p.plan || [1, 1, 0], A = pl[2] ? Math.PI * pl[0] * pl[0] / 4 : pl[0] * pl[1]; this.Ap[p.i] = Math.max(0.3, Math.min(6, A)); this.Hn[p.i] = p.il;
+        if (p.out < 0 || !p.inn.length) { this.Kb[p.i] = p.out < 0 ? 0 : this.Ku; continue; }   // (a pit with no pipe coming in: the water drops in from the surface, the loss the Model pane sets)
+        const o = Q[p.out], b = P[o.ds]; let main = p.inn[0]; for (const k of p.inn) if (Q[k].D * (Q[k].nb || 1) > Q[main].D * (Q[main].nb || 1)) main = k; const a = P[Q[main].us];
+        const ux = p.x - a.x, uy = p.y - a.y, vx = b.x - p.x, vy = b.y - p.y, l1 = Math.hypot(ux, uy) || 1, l2 = Math.hypot(vx, vy) || 1, cs = (ux * vx + uy * vy) / (l1 * l2);
+        this.Kb[p.i] = 0.3 + 1.2 * (1 - Math.max(-1, Math.min(1, cs))); this.mainIn = this.mainIn || new Int32Array(nP).fill(-1); this.mainIn[p.i] = main; }
+      if (!this.mainIn) this.mainIn = new Int32Array(nP).fill(-1);
+      for (const q of Q) { q.box = (q.w || 0) > 0; q.bw = (q.w || 0) / 1000; const nb = q.nb || 1, xk = q.xk || 1; q.m = nb * xk; }
+    }
+    // one barrel at depth y (m): flow area, wetted perimeter, water surface width; times the barrels
+    pipeGeom(q, y) { const D = q.D, m = q.m; if (y <= 0) return [0, 0, 0]; if (q.box) { const w = q.bw; if (y >= D) return [m * w * D, m * 2 * (w + D), 0]; return [m * w * y, m * (w + 2 * y), m * w]; }
+      if (y >= D) return [m * Math.PI * D * D / 4, m * Math.PI * D, 0]; const t = 2 * Math.acos(1 - 2 * y / D); return [m * D * D / 8 * (t - Math.sin(t)), m * D * t / 2, m * D * Math.sin(t / 2)]; }
+    // the water a pit holds at level H: its own plan area, and half of each pipe at it, filled level to H (so the pipes' storage moves with the pits' levels); and the level that holds V
+    pitVol(i, H) { const p = this.net.pits[i], Q = this.net.pipes; let v = this.Ap[i] * Math.max(0, H - p.il); if (p.out >= 0) { const o = Q[p.out]; v += 0.5 * o.L * this.pipeGeom(o, Math.min(o.D, Math.max(0, H - o.usIL)))[0]; } for (const k of p.inn) { const q = Q[k]; v += 0.5 * q.L * this.pipeGeom(q, Math.min(q.D, Math.max(0, H - q.dsIL)))[0]; } return v; }
+    pitLevel(i, V, H0) { const p = this.net.pits[i]; if (V <= 0) return p.il; let H = Math.max(p.il, H0), lo = p.il, hi = Infinity;
+      for (let it = 0; it < 30; it++) { const f = this.pitVol(i, H) - V; if (Math.abs(f) < 1e-9 * (1 + V)) break; if (f > 0) hi = H; else lo = H; const st = this.stA[i] > 0 && it === 0 ? this.stA[i] : this.Ap[i]; let Hn = H - f / Math.max(this.Ap[i], st); if (!(Hn > lo && Hn < hi)) Hn = hi < Infinity ? 0.5 * (lo + hi) : lo + 2 * (H - lo + 0.01); H = Hn; } return H; }
+    netStepDyn(dt) {
+      const N = this.net, P = N.pits, Q = N.pipes, h = this.h, A = this.A, zb = this.zb, F = this.F, H = this.Hn, Qd = this.Qd, nP = P.length, nQ = Q.length, cap = this.capD, sur = this.surD, qIn = this.qIn, qLat = this.qLat;
+      // the step for the pipes: fine enough for the fastest wave and for the stiffest pipe between two pits
+      let d1 = dt; for (const q of Q) { const a = P[q.us], b = P[q.ds], yu = Math.min(q.D, Math.max(0, H[q.us] - q.usIL)), yd = Math.min(q.D, Math.max(0, H[q.ds] - q.dsIL)), g = this.pipeGeom(q, Math.max(yu, yd, 0.05 * q.D)), Am = g[0];
+        const As = Math.min(this.Ap[q.us], b.out >= 0 || !(b.toSurface || b.cell < 0) ? this.Ap[q.ds] : 1e9), v = Am > 0 ? Math.abs(Qd[q.k]) / Am : 0, c = Math.sqrt(G * (g[2] > 0 ? Am / g[2] : q.D));
+        const t1 = 0.7 * q.L / (v + c), t2 = 0.45 * Math.sqrt(q.L * As / (G * Am)); if (t1 < d1) d1 = t1; if (t2 < d1) d1 = t2; }
+      const ns = Math.min(240, Math.max(1, Math.ceil(dt / Math.max(1e-3, d1)))), ds = dt / ns; cap.fill(0); sur.fill(0);
+      const stA = this.stA || (this.stA = new Float64Array(nP));
+      for (let s = 0; s < ns; s++) {
+        // each pit's storage for this step: its plan area and half the water surface of each part-full pipe at it
+        for (const p of P) { const i = p.i; let st = this.Ap[i]; if (p.out >= 0) { const o = Q[p.out]; st += 0.5 * this.pipeGeom(o, Math.min(o.D, Math.max(0, H[i] - o.usIL)))[2] * o.L; } for (const k of p.inn) { const qq = Q[k]; st += 0.5 * this.pipeGeom(qq, Math.min(qq.D, Math.max(0, H[i] - qq.dsIL)))[2] * qq.L; } stA[i] = st; }
+        // the exchange with the surface: inlets take water in, pits that have filled spill back up
+        for (const p of P) { const i = p.i, c = p.cell; if (c < 0 || (p.out < 0 && (p.toSurface || p.cell < 0) && !p.inlet)) continue; const zg = zb[c], d = h[c], ws = zg + d; let e = 0;
+          if (p.out < 0 && p.toSurface) continue;
+          if (H[i] < ws - 1e-4 && p.inlet && d > 0.002) { let de = d; if (!p.grate && p.out >= 0) { const il = Q[p.out].usIL - zg; if (il > 0) de = d - il; }
+            if (de > 0.002) { const f = p.grate ? F : 1, ho = ws - Math.max(H[i], zg + (de < d ? d - de : 0)); e = ho > 0 ? f * Math.min(1.66 * p.P * de * Math.sqrt(de), 0.67 * p.A * Math.sqrt(2 * G * ho)) : 0; const lim = 0.5 * d * A / ds; if (e > lim) e = lim; } }
+          else if (H[i] > ws + 1e-4 && !p.sealed) { const ao = p.inlet ? Math.max(0.05, p.A) : 0.35, room = Math.max(0, this.Vn[i] - this.pitVol(i, ws)) / ds; e = -Math.min(0.6 * ao * Math.sqrt(2 * G * (H[i] - ws)), room); }
+          if (e !== 0) { h[c] = Math.max(0, h[c] - e * ds / A); if (p.out < 0) { this.vol.left += e * ds; this.netVol -= e * ds; } else { this.Vn[i] += e * ds; H[i] = this.pitLevel(i, this.Vn[i], H[i]); } if (e > 0) cap[i] += e * ds; else sur[i] -= e * ds; } }
+        // each pipe: Q from the levels at its ends, friction and the pit losses (semi-implicit)
+        for (const q of Q) { const k = q.k, a = P[q.us], b = P[q.ds]; let hu = Math.max(H[q.us], q.usIL), hd;
+          if (b.out < 0) { const c = b.cell; hd = b.toSurface && c >= 0 ? (zb[c] <= q.dsIL ? Math.max(zb[c] + h[c], q.dsIL) : q.dsIL + h[c]) : q.dsIL; }   /* (an outlet onto the surface: the water on its cell over the invert, or over the ground where that is lower) */ else hd = Math.max(H[q.ds], q.dsIL);
+          if (hd > hu && H[q.ds] <= q.dsIL && b.out >= 0) hd = hu;
+          const yu = Math.min(q.D, hu - q.usIL), yd = Math.min(q.D, hd - q.dsIL), gu = this.pipeGeom(q, yu), gd = this.pipeGeom(q, yd), Am = 0.5 * (gu[0] + gd[0]), Pm = 0.5 * (gu[1] + gd[1]);
+          if (Am < 1e-5) { Qd[k] = 0; continue; } const R = Am / Math.max(1e-6, Pm), q0 = Qd[k], kin = this.Kb[q.us] + (q0 > 0 && b.out < 0 ? 1 : 0), aq = Math.abs(q0);
+          let qn = (q0 + ds * G * Am * (hu - hd) / q.L) / (1 + ds * G * q.n * q.n * aq / (Am * Math.pow(R, 4 / 3)) + ds * kin * aq / (2 * Am * q.L));
+          const vm = 8 * Am; if (qn > vm) qn = vm; else if (qn < -vm) qn = -vm;
+          if (qn > 0 && H[q.us] <= q.usIL + 1e-6) qn = 0; Qd[k] = qn; }
+        // no pit gives more than it holds
+        qIn.fill(0); for (const q of Q) { const v = Qd[q.k]; if (v > 0) qIn[q.ds] += v; else qIn[q.us] -= v; }
+        for (const q of Q) { const v = Qd[q.k]; let i = v > 0 ? q.us : q.ds; if (v === 0) continue; const pi = P[i]; if (pi.out < 0 && (pi.toSurface || pi.cell < 0)) continue;
+          const avail = this.Vn[i] / ds + qIn[i]; if (Math.abs(v) > avail) Qd[q.k] = Math.sign(v) * avail; }
+        // the pits: what flows in less what flows out, over their storage; outlets hand theirs on
+        for (const p of P) { const i = p.i; let net = 0; if (p.out >= 0) net -= Qd[Q[p.out].k];
+          let lat = 0; for (const k of p.inn) { const v = Qd[k]; net += v; if (k !== this.mainIn[i]) lat += Math.abs(v); } qLat[i] = lat;
+          if (p.out < 0) { if (p.toSurface && p.cell >= 0) { const c = p.cell; h[c] = Math.max(0, h[c] + net * ds / A); this.vol.toSurf += net * ds; H[i] = Math.max(p.il, zb[c] <= p.il ? zb[c] + h[c] : p.il + h[c]); this.netVol -= net * ds; }
+            else { this.vol.left += net * ds; this.netVol -= net * ds; H[i] = p.il; } continue; }
+          this.Vn[i] += net * ds; if (this.Vn[i] < 0) { this.netClip = (this.netClip || 0) - this.Vn[i]; this.Vn[i] = 0; } H[i] = this.pitLevel(i, this.Vn[i], H[i]); }
+        // the loss at each pit follows its flows: more with water coming in from the side or from the surface
+        for (const p of P) if (p.out >= 0 && p.inn.length) { const qo = Math.max(1e-4, Math.abs(Qd[Q[p.out].k])), b0 = this.Kb0 || (this.Kb0 = Float64Array.from(this.Kb)); this.Kb[p.i] = Math.min(6, b0[p.i] + 0.5 * qLat[p.i] / qo + 0.5 * (cap[p.i] / Math.max(1e-9, ds * (s + 1))) / qo); }
+      }
+      // the record, as the quick network keeps it
+      for (const p of P) { const i = p.i, c = p.cell, cp = cap[i] / dt, sp = sur[i] / dt; this.pitCap[i] = cp; this.pitSur[i] = p.terminal ? 0 : sp; this.vol.cap += cap[i]; this.netVol += cap[i] - sur[i]; if (!p.terminal) this.vol.sur += sur[i]; this.vCap[i] += cap[i]; this.vSur[i] += p.terminal ? 0 : sur[i];
+        if (cp > this.pkCap[i]) this.pkCap[i] = cp; if (!p.terminal && sp > this.pkSur[i]) this.pkSur[i] = sp; this.pitHGL[i] = H[i]; if (H[i] > this.pkHGL[i]) this.pkHGL[i] = H[i];
+        this.pitFull[i] = p.out >= 0 && H[i] > Q[p.out].usIL + Q[p.out].D ? 1 : 0; if (c >= 0 && h[c] > this.maxH[c]) this.maxH[c] = h[c]; let qi = 0; for (const k of p.inn) if (Qd[k] > 0) qi += Qd[k]; this.pitIn[i] = qi; }
+      for (const q of Q) { const v = Qd[q.k]; this.pipeQ[q.k] = v; this.pipeCap[q.k] = q.Qfull; if (Math.abs(v) > this.pkPipe[q.k]) this.pkPipe[q.k] = Math.abs(v); }
+    }
     netStep(dt) {
+      if (this.dyn) return this.netStepDyn(dt);
       const N = this.net, h = this.h, A = this.A, pits = N.pits, pipes = N.pipes, F = this.F, Ku = this.Ku, zb = this.zb; this.pitIn.fill(0);
       for (const i of N.order) {
         const p = pits[i], c = p.cell, d = c >= 0 ? h[c] : 0, inflow = this.pitIn[i]; let cap = 0, sur = 0;
@@ -1156,8 +1266,8 @@ function GriddyCoreFactory() {
     }
     stats() {
       const v = this.vol, s = { t: this.t, tEnd: this.tEnd, tRain: this.tRain, steps: this.steps, dt: this.dt, rainMm: this.rainCum * 1000, rainI: this.t >= this.tRain ? 0 : this.rainI, store: this.store, wetArea: this.wet * this.A, hmax: this.hmax, vmax: this.vNow, dvmax: this.dvNow,
-        rain: v.rain, loss: v.loss, out: v.out, cap: v.cap, sur: v.sur, toSurf: v.toSurf, left: v.left, clip: v.clip };
-      s.err = v.rain - v.loss - v.out - v.left - s.store + v.clip; return s;
+        rain: v.rain, loss: v.loss, out: v.out, cap: v.cap, sur: v.sur, toSurf: v.toSurf, left: v.left, clip: v.clip, netStore: this.netVol || 0 };
+      s.err = v.rain - v.loss - v.out - v.left - s.store - s.netStore + v.clip; return s;
     }
     netState() { if (!this.net) return null; return { pipeQ: this.pipeQ.slice(), pipeCap: this.pipeCap.slice(), pitCap: this.pitCap.slice(), pitSur: this.pitSur.slice() }; }
     netPeaks() { if (!this.net) return null; return { pkPipe: this.pkPipe.slice(), pkCap: this.pkCap.slice(), pkSur: this.pkSur.slice(), vCap: Array.from(this.vCap), vSur: Array.from(this.vSur) }; }
@@ -1210,9 +1320,9 @@ function GriddyCoreFactory() {
       if (al && ar) { if (hl <= uHmin && hr <= uHmin) return 0.0;
         float el = zl + hl, er = zr + hr, zm = max(zl, zr); bool wr = false; if (crest > zm) { zm = crest; wr = true; }   /* a check dam (or a wall, a crest out of reach) on the face */
         float hf = min(max(el, er) - zm, soff - zm); if (!(hf > uHmin)) return 0.0;   /* under an undercroft the opening stops at the soffit */
-        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * 0.5 * (rl + rr) * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
+        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * 0.5 * (abs(rl) + abs(rr)) * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
       if (!(uKb > 0.0)) return 0.0;   /* an open edge: out at normal depth */
-      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb / sqrt(rl) : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb / sqrt(rr) : 0.0; return 0.0; }
+      if (al) return hl > uHmin && rl > 0.0 ? hl * pow(hl, 0.6666667) * uKb / sqrt(rl) : 0.0; if (ar) return hr > uHmin && rr > 0.0 ? -hr * pow(hr, 0.6666667) * uKb / sqrt(rr) : 0.0; return 0.0; }
     void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs, rc, rw, rs; bool ac, aw, asf; cell(p, hc, zc, ac, rc); cell(p - ivec2(1, 0), hw, zw, aw, rw); cell(p - ivec2(0, 1), hs, zs, asf, rs);
       vec2 q0 = texelFetch(uQ, p, 0).rg; float qxn = (p.x > 0 ? texelFetch(uQ, p - ivec2(1, 0), 0).r : 0.0) + (p.x < uSize.x ? texelFetch(uQ, p + ivec2(1, 0), 0).r : 0.0), qyn = (p.y > 0 ? texelFetch(uQ, p - ivec2(0, 1), 0).g : 0.0) + (p.y < uSize.y ? texelFetch(uQ, p + ivec2(0, 1), 0).g : 0.0);
       #ifdef FACES
@@ -1226,13 +1336,13 @@ function GriddyCoreFactory() {
     void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (p.x >= uSize.x || p.y >= uSize.y || texelFetch(uZ, p, 0).g < 0.5) { o = vec4(1.0); return; }
       vec2 q = texelFetch(uQ, p, 0).rg; float qe = texelFetch(uQ, p + ivec2(1, 0), 0).r, qn = texelFetch(uQ, p + ivec2(0, 1), 0).g, w = max(-q.r, 0.0) + max(qe, 0.0) + max(-q.g, 0.0) + max(qn, 0.0), a = texelFetch(uH, p, 0).r * uAv; o = vec4(w > a ? a / w : 1.0); }`,
     // the new depths, the face flows as held back, the highest depth so far and what has left at the edges
-    update: GS_HEAD + `uniform sampler2D uH, uZ, uQ, uG, uM; uniform ivec2 uSize; uniform float uK1, uEx, uKeep; layout(location=0) out vec4 oH; layout(location=1) out vec4 oQ; layout(location=2) out vec4 oM;
+    update: GS_HEAD + `uniform sampler2D uH, uZ, uQ, uG, uM; uniform ivec2 uSize; uniform float uK1, uEx, uExD, uKeep; layout(location=0) out vec4 oH; layout(location=1) out vec4 oQ; layout(location=2) out vec4 oM;
     float hold(ivec2 p) { return p.x < 0 || p.y < 0 ? 1.0 : texelFetch(uG, p, 0).r; }
     void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec2 q = texelFetch(uQ, p, 0).rg; float g = hold(p), qw = q.r * (q.r > 0.0 ? hold(p - ivec2(1, 0)) : g), qs = q.g * (q.g > 0.0 ? hold(p - ivec2(0, 1)) : g); oQ = vec4(qw, qs, 0.0, 1.0);
       vec4 z = texelFetch(uZ, p, 0); if (z.g < 0.5) { oH = vec4(0.0); oM = vec4(0.0); return; }
       float qe = texelFetch(uQ, p + ivec2(1, 0), 0).r, qn = texelFetch(uQ, p + ivec2(0, 1), 0).g; qe *= qe > 0.0 ? g : hold(p + ivec2(1, 0)); qn *= qn > 0.0 ? g : hold(p + ivec2(0, 1));
       float h0 = texelFetch(uH, p, 0).r; vec2 m = texelFetch(uM, p, 0).rg; int b = int(z.b + 0.5); float bo = 0.0; if ((b & 1) != 0) bo -= qw; if ((b & 2) != 0) bo += qe; if ((b & 4) != 0) bo -= qs; if ((b & 8) != 0) bo += qn;
-      oH = vec4(max(h0 + uK1 * (qw - qe + qs - qn) + uEx, 0.0)); oM = vec4(max(m.r, h0), m.g * uKeep + bo * uK1, 0.0, 1.0); }`,
+      oH = vec4(max(h0 + uK1 * (qw - qe + qs - qn) + uEx + (z.g - 1.0) * uExD, 0.0)); oM = vec4(max(m.r, h0), m.g * uKeep + bo * uK1, 0.0, 1.0); }`,
     // the deepest water, block by block
     peak: GS_HEAD + `uniform sampler2D uT; uniform ivec2 uSrc; out vec4 o; void main() { ivec2 p = ivec2(gl_FragCoord.xy) * 8; float m = 0.0; for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) { ivec2 s = p + ivec2(i, j); if (s.x < uSrc.x && s.y < uSrc.y) m = max(m, texelFetch(uT, s, 0).r); } o = vec4(m); }`,
     // the depth at each pit, a point apiece, and new depths put back at the pits
@@ -1262,7 +1372,7 @@ function GriddyCoreFactory() {
       const fbo = (...ts) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)); gl.drawBuffers(ts.map((t, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('the graphics card cannot draw into the textures the solver needs'); F.push(f); return f; };
       // the ground (less its lowest level, to keep what a 32-bit number can hold for the water), which cells are in, and which of their faces are open edges
       let zr = Infinity; for (let k = 0; k < N; k++) if (c.act[k] && c.zb[k] < zr) zr = c.zb[k]; if (!(zr < Infinity)) zr = 0; this.zr = zr;
-      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0; Z[o + 3] = a && this.nr ? this.nr[k] : 1;   // (alpha: the cell's roughness against the surface's)
+      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 + (this.fiC ? this.fiC[k] : 0) : 0; Z[o + 3] = (a && this.nr ? this.nr[k] : 1) * (a && this.bcMask && !this.bcMask[k] ? -1 : 1);   /* (negative: an edge cell whose edge is closed) */   // (alpha: the cell's roughness against the surface's)
         if (a) Z[o + 2] = (i > 0 && c.act[k - 1] ? 0 : 1) + (i < W - 1 && c.act[k + 1] ? 0 : 2) + (j > 0 && c.act[k - W] ? 0 : 4) + (j < H - 1 && c.act[k + W] ? 0 : 8); }
       this.tZ = tex(gl.RGBA32F, gl.RGBA, Z);
       // what stands on the faces: a wall (a crest out of reach), a check dam's crest, the soffit of an undercroft
@@ -1308,7 +1418,7 @@ function GriddyCoreFactory() {
       u = this.pass(this.pFlux, this.fFlux, TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[0], uS: this.tS }); gl.uniform1f(u.uGdt, G * dt / dx); gl.uniform1f(u.uGf, G * dt * this.n * this.n); gl.uniform1f(u.uTh, this.theta); gl.uniform1f(u.uThc, (1 - this.theta) * 0.5); gl.uniform1f(u.uHmin, this.hmin); gl.uniform1f(u.uCf, cf); gl.uniform1f(u.uCw, Math.min(cf, 1.7)); gl.uniform1f(u.uKb, this.bcOpen ? this.sqS / this.n : 0); this.tri();
       u = this.pass(this.pHold, this.fHold, TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[1] }); gl.uniform1f(u.uAv, dx / dt * 0.999); this.tri();
       const ex = this.rainStep(dt);
-      u = this.pass(this.pUpd, this.fUpd[a], TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[1], uG: this.tG, uM: this.tM[a] }); gl.uniform1f(u.uK1, dt / dx); gl.uniform1f(u.uEx, ex); gl.uniform1f(u.uKeep, this.counted ? 0 : 1); this.tri(); this.counted = false; this.cur = b;
+      u = this.pass(this.pUpd, this.fUpd[a], TW, TH, { uH: hA, uZ: this.tZ, uQ: this.tQ[1], uG: this.tG, uM: this.tM[a] }); gl.uniform1f(u.uK1, dt / dx); gl.uniform1f(u.uEx, ex); gl.uniform1f(u.uExD, this.fiC ? this.exD || 0 : 0); gl.uniform1f(u.uKeep, this.counted ? 0 : 1); this.tri(); this.counted = false; this.cur = b;
       // the deepest water and the depth at each pit, back to the processor
       let src = hB, sw = TW, sh = TH; for (const L of this.lv) { u = this.pass(this.pPeak, L.f, L.w, L.h, { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri(); src = L.t; sw = L.w; sh = L.h; }
       u = this.pass(this.pPeak, this.fB, this.top[0], this.top[1], { uT: src }); gl.uniform2i(u.uSrc, sw, sh); this.tri();
@@ -1422,7 +1532,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { faceLevels, mergeFaces, lowEdge, G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrEnvelope, arrMedianPattern, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
