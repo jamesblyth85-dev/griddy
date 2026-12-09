@@ -237,6 +237,7 @@ canvas#gl.drag{cursor:grabbing}
 #hero{position:absolute;inset:0;z-index:8;background:#f5f3ef;overflow:hidden}
 #hero.noMap{display:grid;place-items:center;padding:16px;background:rgba(40,40,40,.55)}
 #heroMap{position:absolute;inset:0}
+#smWrap #mapBox #heroMap{inset:0}
 #hero.noMap #heroMap,#hero.noMap #hmCtl,#hero.noMap #hmHint,#hero.noMap #hmAttr{display:none}
 #hero .hBox{position:absolute;top:14px;left:14px;width:min(440px,calc(100% - 28px));max-height:calc(100% - 28px);overflow:auto;background:#1e1e1e;border:1px solid #5a5a5a;border-radius:12px;box-shadow:0 10px 36px rgba(0,0,0,.35);padding:16px 18px}
 #hero.noMap .hBox{position:relative;top:auto;left:auto;width:min(620px,100%);max-height:none}
@@ -369,6 +370,35 @@ canvas#gl.drag{cursor:grabbing}
 #smScale i{display:block;height:7px;border:2px solid #fff;border-top:0;box-shadow:0 1px 0 rgba(0,0,0,.6)}
 #smNote{position:absolute;right:14px;bottom:10px;z-index:2;font-size:11px;color:#e6e6e6;background:rgba(20,20,20,.72);padding:3px 9px;border-radius:10px;max-width:calc(100% - 180px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #smN{position:absolute;right:16px;top:14px;z-index:2;width:40px;height:40px;pointer-events:none}
+#mapBox{position:absolute;inset:0;z-index:0}
+#hero.noMap #mapBox{display:none}
+#hmLay{position:absolute;top:14px;right:14px;z-index:3;display:flex;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#hmLay button{height:36px;padding:0 14px;border:0;border-right:1px solid #e4e4e4;background:#fff;color:#444;font-size:13px;font-weight:600;cursor:pointer}
+#hmLay button:last-child{border-right:0}#hmLay button:hover{background:#f2f2f2}#hmLay button.on{background:#a4532c;color:#fff}
+#smWrap #hmHint,#smWrap #hmPick{display:none}
+#siteMap.ml #smCv{pointer-events:none;cursor:default}
+#siteMap.ml #smZoom,#siteMap.ml #smN,#siteMap.ml #smNote{display:none}
+#siteMap.ml #hmCtl{bottom:36px}
+#smTools{flex:none;display:flex;justify-content:center;background:var(--c0);border-top:2px solid var(--ac);padding:12px 14px;box-shadow:0 -3px 12px rgba(0,0,0,.4);z-index:2}
+.smtG{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+.smtG[hidden]{display:none}
+.smt{display:flex;align-items:center;gap:11px;min-height:60px;padding:8px 18px 8px 14px;border-radius:10px;border:1px solid #5c5c5c;background:#2a2a2a;color:#fff;cursor:pointer;text-align:left;font:inherit}
+.smt svg{width:28px;height:28px;flex:none}
+.smt b{display:block;font-size:15.5px;font-weight:700;white-space:nowrap}
+.smt small{display:block;font-size:11.5px;color:#bdbdbd;white-space:nowrap;margin-top:2px}
+.smt:hover:not(:disabled){border-color:#fff;background:#333}
+.smt.pri{background:var(--ac);border-color:#c8754a}.smt.pri small{color:#f6e0d2}.smt.pri:hover:not(:disabled){background:#b65e33}
+.smt.cat svg{color:#4fb3ff}
+.smt:disabled{opacity:.45;cursor:default}
+.smt[hidden]{display:none}
+#smtWhat{font-size:15px;font-weight:700;color:var(--cream);margin-right:6px}
+#smAsk{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;z-index:5;width:min(560px,calc(100% - 24px));background:rgba(22,22,22,.97);border:1px solid #6a6a6a;border-left:5px solid #4fb3ff;border-radius:12px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.55);color:#eee}
+#smAsk[hidden]{display:none}
+#smAsk .saT b{display:block;font-size:16px;color:#fff}#smAsk .saT small{display:block;font-size:13.5px;color:#d6d6d6;margin-top:4px;line-height:1.4}
+#smAsk .saB{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}#smAsk .saB .btn{height:40px;font-size:14px;padding:0 16px}
+#siteMap.ml #smScale{bottom:26px}
+@media (max-width:760px){ #smtWhat{display:none} .smt{min-height:46px;padding:6px 10px;gap:8px} .smt small{display:none} .smt b{font-size:13.5px} .smt svg{width:22px;height:22px} #smTools{padding:8px} .smtG{gap:6px} #hmLay button{padding:0 10px;height:32px} }
+
 @media (max-width:760px){ #smBar{padding:7px 8px;gap:6px} #smBar .gwMark{display:none} #smBar .btn{height:38px;padding:0 10px} #smT{flex-basis:100%} #smNote{display:none} }
 #srcRow{display:flex;align-items:center;gap:10px;margin:2px 4px 4px;font-size:13px;color:var(--t1)}
 #srcRow .seg{flex:0 1 330px}
@@ -544,10 +574,11 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div id="bldBox" hidden></div><div id="wallBar" hidden><span id="wallN">Wall: click along its line</span><button type="button" class="btn small" id="wallUndo">Undo</button><button type="button" class="btn small pri" id="wallDone">Finish</button><button type="button" class="btn small" id="wallCancel">Cancel</button></div>
       <div id="wsZoomBox"><button class="ib" type="button" data-z="out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button><b id="zoomPct" title="Zoom: 100% shows the whole surface">100%</b><button class="ib" type="button" data-z="in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button><button class="ib" type="button" data-z="fit" title="Fit the surface (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></svg></button></div>
       <div id="hero">
-        <div id="heroMap"></div>
+        <div id="mapBox"><div id="heroMap"></div>
+        <div id="hmLay" role="group" aria-label="Map layers"><button type="button" data-l="map">Map</button><button type="button" data-l="aer" class="on">Aerial</button><button type="button" data-l="cont" title="The State's contours (from street level)">Contours</button></div>
         <div id="hmCtl"><button type="button" id="hmIn" title="Zoom in">+</button><button type="button" id="hmOut" title="Zoom out">−</button><button type="button" id="hmHome" title="Back to Brisbane"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/></svg></button></div>
         <div id="hmHint">Zoom in to a site, then click its lot – or search for its address</div><div id="hmPick" hidden></div>
-        <div id="hmAttr">© OpenStreetMap contributors © OpenMapTiles, OpenFreeMap</div>
+        <div id="hmAttr">© OpenStreetMap contributors · OpenFreeMap · lots, contours and aerial © State of Queensland</div></div>
         <div class="hBox">
           <button class="ib" type="button" id="heroX" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           <div class="hTop"><span class="gwMark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#a4532c"/><g fill="#f6ead2"><rect x="17" y="17" width="7" height="7" rx="1.2"/><rect x="28.5" y="28.5" width="7" height="7" rx="1.2"/><rect x="40" y="40" width="7" height="7" rx="1.2"/></g><g fill="none" stroke="#f6ead2" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36" rx="3.5"/><path d="M26 14v36M38 14v36M14 26h36M14 38h36"/></g></svg></span><div><h1>Start with a site</h1><p class="hLead">Griddy rains a storm onto a ground surface and shows where the runoff goes: it fills the low points, spills, and runs across the site, in 3D. Search for a Queensland address, or bring your own surface.</p></div></div>
@@ -576,29 +607,19 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 34 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 35 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
     <span class="gwMark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="#a4532c"/><g fill="#f6ead2"><rect x="17" y="17" width="7" height="7" rx="1.2"/><rect x="28.5" y="28.5" width="7" height="7" rx="1.2"/><rect x="40" y="40" width="7" height="7" rx="1.2"/></g><g fill="none" stroke="#f6ead2" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="14" width="36" height="36" rx="3.5"/><path d="M26 14v36M38 14v36M14 26h36M14 38h36"/></g></svg></span>
     <div id="smT"><b id="smAddr"></b><span id="smHint"></span></div>
-    <button type="button" class="btn primary" id="smDraw" title="Then click round the edge of the area to simulate">Draw the simulation area</button>
-    <button type="button" class="btn" id="smCatch" title="Work the simulation area out from the ground model: the land draining to the lot, a point or a line, with a 20 m band round it">Catchment &#9662;</button>
-    <button type="button" class="btn" id="smLot" title="Simulate the lot that was searched for, and nothing else">Use the lot</button>
-    <button type="button" class="btn" id="smView" title="Simulate everything that is on the screen now">Use the view</button>
-    <button type="button" class="btn" id="smUndo" title="Take off the last point (Backspace)" hidden>Undo</button>
-    <button type="button" class="btn primary" id="smDone" title="Close the area, trim the map to it and show it in 3D (Enter, or double-click)" hidden>Finish</button>
     <button type="button" class="btn" id="smBack" title="Leave the map (Escape)">Back</button>
-  </div>
-  <div id="smCatchMenu" hidden>
-    <button type="button" data-k="lot"><b>Catchment to the lot</b><small>The land that drains onto the lot that was searched for</small></button>
-    <button type="button" data-k="point"><b>Catchment to a point</b><small>Click where the water drains to: a pit, culvert, low corner or creek</small></button>
-    <button type="button" data-k="line"><b>Catchment to a line</b><small>Draw a line across the flow: a boundary, kerb, swale or fence</small></button>
-    <p>Each is simulated with a 20 m band round it, worked out from the State's ground model.</p>
   </div>
   <div id="smWrap">
     <canvas id="smCv" tabindex="0"></canvas>
     <div class="busy" id="smBusy" hidden></div>
+    <div id="smAsk" hidden><div class="saT"><b></b><small></small></div><div class="saB"><button type="button" class="btn primary" id="smAskYes">Yes, simulate this area</button><button type="button" class="btn" id="smAskNo">No, keep looking</button></div></div>
+
     <svg id="smN" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="rgba(27,27,27,.85)" stroke="#555"/><path d="M22 6l6 18h-12z" fill="#f6ead2"/><path d="M22 38l6-14h-12z" fill="#666"/><text x="22" y="20.500" text-anchor="middle" font-size="8" font-weight="700" fill="#1b1b1b" font-family="Arial">N</text></svg>
     <div id="smZoom">
       <button class="ib" type="button" data-z="in" title="Zoom in (+)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -608,6 +629,23 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
     </div>
     <div id="smScale"><i></i><span></span></div>
     <div id="smNote">Aerial imagery, contours and lot boundaries &copy; State of Queensland (Department of Resources), CC BY</div>
+  </div>
+  <div id="smTools">
+    <div class="smtG" id="smtMain">
+      <button type="button" class="smt pri" id="smDraw" title="Click round the edge of the area to simulate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l3-12 10 3 3 9z"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="7" cy="6" r="1.6" fill="currentColor"/><circle cx="17" cy="9" r="1.6" fill="currentColor"/></svg><span><b>Draw the area</b><small>Click round the area to simulate</small></span></button>
+      <button type="button" class="smt cat" id="smCatLot" title="The land that drains onto the lot, from the State's ground model"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 5 6.5 5 9a5 5 0 01-10 0c0-2.5 2-5 5-9z"/><rect x="3" y="15" width="18" height="6" rx="1"/></svg><span><b>Catchment to the lot</b><small>The land draining onto the lot</small></span></button>
+      <button type="button" class="smt cat" id="smCatPt" title="Click where the water drains to: a pit, a culvert, a low corner or a creek"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span><b>Catchment to a point</b><small>Click where the water drains to</small></span></button>
+      <button type="button" class="smt cat" id="smCatLn" title="Click along a boundary, kerb, swale or fence across the flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c4-1 6-8 10-8s5 5 8 4"/><circle cx="3" cy="17" r="1.6" fill="currentColor"/><circle cx="21" cy="13" r="1.6" fill="currentColor"/></svg><span><b>Catchment to a line</b><small>Draw a line across the flow</small></span></button>
+      <button type="button" class="smt" id="smLot" title="Simulate the lot that was searched for, and nothing else"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l9-2 7 4-2 11-12 1z"/></svg><span><b>Use the lot</b><small>Just the lot itself</small></span></button>
+      <button type="button" class="smt" id="smView" title="Simulate everything that is on the screen now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg><span><b>Use the view</b><small>Everything on the screen</small></span></button>
+      <button type="button" class="smt" id="smClear" title="Take the catchments worked out so far off the map" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span><b>Clear catchments</b><small>Take them off the map</small></span></button>
+    </div>
+    <div class="smtG" id="smtDraw" hidden>
+      <span id="smtWhat"></span>
+      <button type="button" class="smt" id="smUndo" title="Take off the last point (Backspace)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><span><b>Undo</b><small>The last point</small></span></button>
+      <button type="button" class="smt pri" id="smDone" title="Enter, or double-click"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg><span><b>Finish the area</b><small>Or double-click</small></span></button>
+      <button type="button" class="smt" id="smCancel" title="Stop drawing (Escape)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span><b>Cancel</b><small>Escape</small></span></button>
+    </div>
   </div>
 </div>
 <input type="file" id="fileIn" multiple hidden>
@@ -3081,7 +3119,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 34;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 35;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -3113,7 +3151,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // settings of this computer rather than of the model, kept between visits
   const PREF = { get: (k, d) => { try { const v = localStorage.getItem('griddy.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('griddy.' + k, JSON.stringify(v)); } catch (e) { /* storage not allowed here: the setting lasts this visit */ } } };
   S.useGpu = PREF.get('useGpu', true) !== false;
-  const SM = { on: false, draw: false, pts: [], hover: null, showCont: true, pics: {}, asked: {}, load: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
+  const SM = { on: false, ml: false, cats: [], ask: null, draw: false, pts: [], hover: null, showCont: true, pics: {}, asked: {}, load: {}, lots: [], rect: { l: 0, t: 0, w: 2, h: 2 }, cx: 0, cy: 0, mpp: 1 }, OV = { lines: [] };   // the full-screen map of a searched site, and its drawing; the boundary lines laid over the 3D view
   const RUN = { ev: null, state: 'idle', queue: [], eng: null };
   const DISP = { live: true, pos: 0, playing: false, dirty: true, h: null, s: null, t: 0, stats: null, net: null, zero: null };
   const cur = () => S.events[S.cur] || null;
@@ -3957,7 +3995,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   /* ---------- the start: a clean street map of Brisbane (OpenFreeMap vector tiles of OpenStreetMap, drawn by MapLibre in a Google-like palette, as Groundwork's
      locality plan). Pan and zoom to find a site and click its lot, or search: the map flies down to the address, as Google Earth does, then the site map opens. */
-  const HMP = { map: null, failed: false, reg: false, pick: null };
+  const HMP = { map: null, failed: false, reg: false, pick: null, aer: true, cont: false };   // (aer: the map opens on the aerial, as Groundwork's)
   async function ofmFetch(params) {
     const url = 'https://tiles.openfreemap.org/' + params.url.slice('ofm://'.length), json = params.type === 'json'; let last;
     for (let k = 0; k < 3; k++) { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 10000 + k * 4000);
@@ -3966,37 +4004,74 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       catch (e) { last = e; await new Promise(r => setTimeout(r, 400 * (k + 1))); } finally { clearTimeout(to); } }
     if (url.indexOf('/fonts/') > 0) return { data: new ArrayBuffer(0) }; throw last || new Error('the map could not be reached');
   }
+  // the style is Groundwork's start map (its gsLive): a Google-like street map of OpenFreeMap's vector tiles, the State's latest aerial basemap under the roads (ready-made
+  // tiles, so it is quick; on by default, as in Groundwork), the lot boundaries from street level, and the State's contours when they are asked for
   function heroStyle() {
-    const F = ['Noto Sans Regular'], FB = ['Noto Sans Bold'], FI = ['Noto Sans Italic'], nm = ['coalesce', ['get', 'name:latin'], ['get', 'name']], cls = (...c) => ['in', ['get', 'class'], ['literal', c]], isL = ['==', ['geometry-type'], 'LineString'];
-    const zw = (a, b) => ['interpolate', ['exponential', 1.6], ['zoom'], 10, a, 19, b];
-    const road = (id, classes, a, b, col, minz) => ({ id, type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: minz || 0, filter: ['all', isL, cls(...classes), ['!=', ['get', 'brunnel'], 'tunnel']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': col, 'line-width': zw(a, b) } });
-    const halo = { 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 };
-    return { version: 8, glyphs: 'ofm://fonts/{fontstack}/{range}.pbf', sources: { omt: { type: 'vector', url: 'ofm://planet' } }, layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#f5f3ef' } },
-      { id: 'lc', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: cls('grass', 'wood'), paint: { 'fill-color': '#dcefe1' } },
-      { id: 'lu_green', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: cls('pitch', 'playground', 'cemetery', 'recreation_ground'), paint: { 'fill-color': '#cfeed9' } },
-      { id: 'lu_inst', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: cls('school', 'college', 'university', 'hospital', 'stadium'), paint: { 'fill-color': '#ececf0' } },
-      { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': '#c9eed3' } },
-      { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#a4daf0' } },
-      { id: 'waterway', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#a4daf0', 'line-width': zw(0.6, 6) } },
-      { id: 'bldg', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 14, paint: { 'fill-color': '#e4e2df', 'fill-outline-color': '#d4d1cc' } },
-      road('path', ['path', 'track'], 0.3, 2, '#dfe5eb', 14), road('service', ['service'], 0.3, 6, '#ffffff', 13), road('minor', ['minor'], 0.5, 11, '#ffffff', 11), road('tertiary', ['tertiary'], 0.7, 13, '#ffffff'),
-      road('secondary', ['secondary'], 0.9, 15, '#fdf2c4'), road('primary', ['primary'], 1.1, 17, '#fde6a0'), road('trunk', ['trunk', 'motorway'], 1.4, 19, '#f8c86a'),
-      { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls('rail', 'transit'), paint: { 'line-color': '#c3c8ce', 'line-width': zw(0.4, 2.5), 'line-dasharray': [3, 3] } },
-      { id: 'water_name', type: 'symbol', source: 'omt', 'source-layer': 'water_name', layout: { 'text-field': nm, 'text-font': FI, 'text-size': 12, 'text-max-width': 8 }, paint: { 'text-color': '#4f8fb8', 'text-halo-color': '#a4daf0', 'text-halo-width': 1 } },
-      { id: 'road_name', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 13, filter: cls('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'), layout: { 'symbol-placement': 'line', 'text-field': nm, 'text-font': F, 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 18, 13.5], 'text-max-angle': 35, 'text-padding': 2 }, paint: Object.assign({ 'text-color': '#4a5563' }, halo) },
-      { id: 'housenum', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 17, layout: { 'text-field': ['get', 'housenumber'], 'text-font': F, 'text-size': 10.5 }, paint: { 'text-color': '#8a8f96', 'text-halo-color': '#ffffff', 'text-halo-width': 1 } },
-      { id: 'poi_green', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 13, filter: cls('park', 'cemetery', 'golf'), layout: { 'text-field': nm, 'text-font': F, 'text-size': 11.5, 'text-max-width': 7 }, paint: Object.assign({ 'text-color': '#2f8f55' }, halo) },
-      { id: 'poi_inst', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 14, filter: cls('school', 'college', 'hospital'), layout: { 'text-field': nm, 'text-font': F, 'text-size': 11, 'text-max-width': 7 }, paint: Object.assign({ 'text-color': '#66707c' }, halo) },
-      { id: 'place', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: cls('suburb', 'neighbourhood', 'quarter', 'town', 'village', 'city', 'hamlet'), layout: { 'text-field': nm, 'text-font': FB, 'text-size': ['match', ['get', 'class'], 'city', 16, 'town', 13.5, 12], 'text-max-width': 8, 'text-letter-spacing': 0.04 }, paint: Object.assign({ 'text-color': '#5f6b78' }, halo) },
-      { id: 'pick_fill', type: 'fill', source: 'pick', paint: { 'fill-color': '#ff6a2b', 'fill-opacity': 0.18 } }, { id: 'pick_line', type: 'line', source: 'pick', paint: { 'line-color': '#e2541d', 'line-width': 2.6 } }] };
+    const FONT = ['Noto Sans Regular'], FB = ['Noto Sans Bold'], FI = ['Noto Sans Italic'], nm = ['coalesce', ['get', 'name:latin'], ['get', 'name']], isL = ['==', ['geometry-type'], 'LineString'];
+    const cls = (...c) => ['in', ['get', 'class'], ['literal', c]], zi = (...a) => ['interpolate', ['exponential', 1.6], ['zoom'], ...a], zl = (...a) => ['interpolate', ['linear'], ['zoom'], ...a];
+    const R = (id, classes, w, col, cas, minz) => { const f = ['all', isL, cls(...classes), ['!=', ['get', 'brunnel'], 'tunnel']], wc = w.map((v, i) => i % 2 ? +(v * 1.0 + Math.min(2, 0.6 + v * 0.12)).toFixed(2) : v);
+      return [{ id: id + '_c', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: f, minzoom: minz || 0, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': cas, 'line-width': zi(...wc) } },
+        { id, type: 'line', source: 'omt', 'source-layer': 'transportation', filter: f, minzoom: minz || 0, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': col, 'line-width': zi(...w) } }]; };
+    const halo = { 'text-halo-color': '#ffffff', 'text-halo-width': 1.4, 'text-halo-blur': 0.2 }, exp = (svc, lyr) => svc + '/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&dpi=96' + (lyr ? '&layers=' + lyr : '') + '&f=image';
+    return { version: 8, glyphs: 'ofm://fonts/{fontstack}/{range}.pbf',
+      sources: { omt: { type: 'vector', url: 'ofm://planet' },
+        aer: { type: 'raster', tileSize: 256, minzoom: 0, maxzoom: 20, tiles: ['https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer/tile/{z}/{y}/{x}'] },
+        lots: { type: 'raster', tileSize: 512, minzoom: 15, maxzoom: 21, tiles: [exp(Site.SVC.cad, 'show:120')] },
+        cont: { type: 'raster', tileSize: 512, minzoom: 14, maxzoom: 21, tiles: ['qcont://' + exp(Site.SVC.cont).replace(/^https:\/\//, '')] },   // (through contTile: redrawn white to read over the photo)
+        pick: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+      layers: [
+        { id: 'bg', type: 'background', paint: { 'background-color': '#f1f3f4' } },
+        { id: 'lc', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: cls('grass', 'wood'), paint: { 'fill-color': '#d3ecd1' } },
+        { id: 'lu_green', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: cls('pitch', 'playground', 'cemetery', 'recreation_ground'), paint: { 'fill-color': '#c4e5c2' } },
+        { id: 'lu_inst', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: cls('school', 'college', 'university', 'hospital', 'stadium'), paint: { 'fill-color': '#e8eaed' } },
+        { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': '#bfe3bd' } },
+        { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': '#90d1f4' } },
+        { id: 'waterway', type: 'line', source: 'omt', 'source-layer': 'waterway', paint: { 'line-color': '#90d1f4', 'line-width': zi(10, 0.6, 14, 2, 18, 6) } },
+        { id: 'aer', type: 'raster', source: 'aer', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 150 } },
+        { id: 'bldg', type: 'fill', source: 'omt', 'source-layer': 'building', minzoom: 14, paint: { 'fill-color': '#e8e9ed', 'fill-outline-color': '#d9dbe0' } },
+        ...R('path', ['path', 'track'], [14, 0.5, 18, 2, 20, 4], '#ffffff', '#dcdcdc', 14),
+        ...R('service', ['service'], [13, 0.5, 16, 2, 18, 6, 20, 16], '#ffffff', '#d8d8d8', 13),
+        ...R('minor', ['minor'], [11, 0.5, 14, 1.6, 16, 4, 18, 12, 20, 36], '#ffffff', '#d3d3d3', 11),
+        ...R('tertiary', ['tertiary'], [9, 0.6, 12, 1.6, 14, 3, 16, 6, 18, 16, 20, 44], '#ffffff', '#cccccc'),
+        ...R('secondary', ['secondary'], [8, 0.6, 12, 2, 14, 3.6, 16, 7, 18, 18, 20, 48], '#ffffff', '#c3cad6'),
+        ...R('primary', ['primary'], [6, 0.8, 10, 1.8, 12, 3, 14, 5, 16, 9, 18, 22, 20, 54], '#aebbd1', '#97a7c2'),
+        ...R('trunk', ['trunk', 'motorway'], [5, 0.8, 10, 2.2, 12, 3.6, 14, 6, 16, 10, 18, 24, 20, 58], '#8da0c2', '#7487ab'),
+        { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: cls('rail', 'transit'), minzoom: 10, paint: { 'line-color': '#c3c3c3', 'line-width': zl(10, 0.8, 16, 2), 'line-dasharray': [3, 3] } },
+        { id: 'cont', type: 'raster', source: 'cont', minzoom: 14, layout: { visibility: 'none' }, paint: { 'raster-opacity': zl(14, 0, 15, 0.95), 'raster-fade-duration': 150 } },
+        { id: 'lots', type: 'raster', source: 'lots', minzoom: 15, paint: { 'raster-opacity': zl(15, 0, 16, 0.75), 'raster-fade-duration': 150 } },
+        { id: 'pick_fill', type: 'fill', source: 'pick', paint: { 'fill-color': '#a4532c', 'fill-opacity': 0.16 } },
+        { id: 'pick_line', type: 'line', source: 'pick', paint: { 'line-color': '#a4532c', 'line-width': 3 } },
+        { id: 'water_name', type: 'symbol', source: 'omt', 'source-layer': 'water_name', layout: { 'text-field': nm, 'text-font': FI, 'text-size': 12, 'text-max-width': 8 }, paint: { 'text-color': '#3f84bd', 'text-halo-color': '#90d1f4', 'text-halo-width': 1 } },
+        { id: 'road_name', type: 'symbol', source: 'omt', 'source-layer': 'transportation_name', minzoom: 12, filter: cls('motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'),
+          layout: { 'symbol-placement': 'line', 'text-field': nm, 'text-font': FONT, 'text-size': zl(12, 10, 17, 13, 20, 15), 'symbol-spacing': 320, 'text-max-angle': 35, 'text-padding': 2 }, paint: Object.assign({ 'text-color': '#5f6368' }, halo) },
+        { id: 'hnum', type: 'symbol', source: 'omt', 'source-layer': 'housenumber', minzoom: 17, layout: { 'text-field': ['get', 'housenumber'], 'text-font': FONT, 'text-size': 10.5, 'text-padding': 2 }, paint: Object.assign({ 'text-color': '#7c8085' }, halo) },
+        { id: 'poi_green', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 13, filter: cls('park', 'cemetery', 'golf'), layout: { 'text-field': nm, 'text-font': FONT, 'text-size': 12, 'text-max-width': 7, 'text-padding': 4 }, paint: Object.assign({ 'text-color': '#2e7d4b' }, halo) },
+        { id: 'place_sub', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 10, filter: cls('suburb', 'neighbourhood', 'quarter', 'village', 'hamlet'), layout: { 'text-field': nm, 'text-font': FB, 'text-size': zl(10, 11.5, 15, 15), 'text-max-width': 8, 'text-padding': 4 }, paint: Object.assign({ 'text-color': '#2b2d30' }, halo) },
+        { id: 'place_city', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: cls('city', 'town'), layout: { 'text-field': nm, 'text-font': FB, 'text-size': zl(6, 12, 12, 18), 'text-max-width': 8 }, paint: Object.assign({ 'text-color': '#202124' }, halo) }
+      ] };
   }
+  // a tile of the State's contours, redrawn as on the picture map: each line white with a dark edge (every fifth pale gold), the levels dark on white, so they read on the aerial and the map alike
+  async function contTile(params) { const url = 'https://' + params.url.slice('qcont://'.length); let r;
+    try { r = await fetch(url); } catch (e) { if (!HMP.contRaw) { HMP.contRaw = true; setTimeout(() => { try { const src = HMP.map.getSource('cont'); if (src && src.setTiles) src.setTiles([url.replace(/bbox=[^&]*/, 'bbox={bbox-epsg-3857}')]); } catch (e2) { /* (the contours stay off) */ } }, 0); } throw e; }   // (a service that will not be read back: its own pictures, as they are)
+    if (!r.ok) throw new Error('HTTP ' + r.status); const raw = await r.arrayBuffer();
+    try { const bm = await createImageBitmap(new Blob([raw])), lit = contourLit(bm); if (!lit.lit) return { data: raw }; const cv = document.createElement('canvas'); cv.width = bm.width; cv.height = bm.height; const x = cv.getContext('2d');
+      if ('filter' in x) { x.save(); x.filter = 'brightness(0) blur(1.5px)'; x.globalAlpha = 0.9; x.drawImage(lit, 0, 0); x.drawImage(lit, 0, 0); x.restore(); } x.drawImage(lit, 0, 0); HMP.contN = (HMP.contN || 0) + 1;
+      const b = await new Promise(res => cv.toBlob(res, 'image/png')); return { data: await b.arrayBuffer() }; } catch (e) { return { data: raw }; } }
+  // Map or Aerial (as Groundwork: the photo in place of the map's fills, the roads and names over it), and the contours on or off
+  function mapLayers() { const m = HMP.map; if (!m) return; const set = (id, on) => { try { m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); } catch (e) { /* (not loaded yet: applied on load) */ } };
+    set('aer', HMP.aer); for (const id of ['lc', 'lu_green', 'lu_inst', 'park', 'water', 'bldg']) set(id, !HMP.aer); set('cont', HMP.cont);
+    document.querySelectorAll('#hmLay [data-l]').forEach(b => b.classList.toggle('on', b.dataset.l === 'cont' ? HMP.cont : (b.dataset.l === 'aer') === HMP.aer)); }
   function heroMapInit() {
     if (HMP.map || HMP.failed || !$('heroMap')) return;
     try { if (!window.maplibregl) { const sc = document.createElement('script'); sc.textContent = $('mlsrc').textContent; document.head.appendChild(sc); } if (!window.maplibregl) throw new Error('no map engine');
-      if (!HMP.reg) { maplibregl.addProtocol('ofm', ofmFetch); HMP.reg = true; } const st = heroStyle(); st.sources.pick = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
-      const m = HMP.map = new maplibregl.Map({ container: 'heroMap', style: st, center: [153.0251, -27.4698], zoom: 10.3, minZoom: 4, maxZoom: 19.5, attributionControl: false, dragRotate: false, pitchWithRotate: false, maxPitch: 0, fadeDuration: 120 });
-      m.touchZoomRotate.disableRotation(); m.on('error', () => { /* a tile that did not come: the map carries on without it */ }); m.on('click', ev => heroPickAt(ev.lngLat.lng, ev.lngLat.lat)); m.on('zoomend', heroHint); m.on('mousemove', () => { m.getCanvas().style.cursor = m.getZoom() >= 15.5 ? 'pointer' : ''; });
+      if (!HMP.reg) { maplibregl.addProtocol('ofm', ofmFetch); maplibregl.addProtocol('qcont', contTile); HMP.reg = true; } const st = heroStyle();
+      const m = HMP.map = new maplibregl.Map({ container: 'heroMap', style: st, center: [153.0251, -27.4698], zoom: 10.6, minZoom: 4, maxZoom: 20.5, attributionControl: false, dragRotate: false, pitchWithRotate: false, maxPitch: 0, fadeDuration: 120 });
+      m.touchZoomRotate.disableRotation(); m.on('error', () => { /* a tile that did not come: the map carries on without it */ }); m.once('load', mapLayers);
+      // the same map carries on under the site: clicks there draw the area, a line or a point, or pick a catchment already worked out
+      m.on('click', ev => { if (SM.on) return smMapClick(ev.point.x, ev.point.y); heroPickAt(ev.lngLat.lng, ev.lngLat.lat); }); m.on('zoomend', heroHint);
+      m.on('dblclick', ev => { if (SM.on && SM.draw) { ev.preventDefault(); smFinish(); } });
+      m.on('mousemove', ev => { if (SM.on) { if (SM.draw && SM.pts.length) { SM.hover = smS2W(ev.point.x, ev.point.y); SM.dirty = true; } m.getCanvas().style.cursor = SM.draw ? 'crosshair' : catAt(ev.point.x, ev.point.y) ? 'pointer' : ''; return; } m.getCanvas().style.cursor = m.getZoom() >= 15.5 ? 'pointer' : ''; });
+      m.on('move', () => { if (SM.on && SM.ml) { smSync(); smSettle(); } }); m.on('resize', () => { if (SM.on && SM.ml) smSync(); });
     } catch (e) { HMP.failed = true; $('hero').classList.add('noMap'); }
   }
   const heroHint = () => { const m = HMP.map, h = $('hmHint'); if (!h || !m) return; h.textContent = HMP.pick ? '' : m.getZoom() >= 15.5 ? 'Click a lot to use it' : 'Zoom in to a site, then click its lot – or search for its address'; h.hidden = !!HMP.pick; };
@@ -4009,31 +4084,40 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const box = $('hmPick'); box.hidden = false; box.textContent = 'Finding the lot…'; let subj;
     try { subj = await Site.getSubject({ lon, lat, address: '' }); } catch (e) { box.textContent = String(e && e.message || e).replace('The address was found but no lot', 'No lot'); return; }
     const z = subj.wkid >= 28300 ? subj.wkid - 28300 : subj.wkid - 7800, gj = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: subj.rings.map(r => r.map(p => { const q = Core.tmInv(p[0], p[1], z); return [q[1], q[0]]; })) } }] };
-    m.getSource('pick') && m.getSource('pick').setData(gj); HMP.pick = { subj, lon, lat }; heroHint();
+    m.getSource('pick') && m.getSource('pick').setData(gj); HMP.pick = { subj, lon, lat }; heroHint();   // (the lot picked, as in Groundwork)
     const name = 'Lot ' + subj.lotplan + (subj.locality ? ', ' + subj.locality : '');
     box.textContent = ''; box.append(el('div', { class: 'hpT' }, [el('b', { text: name }), el('small', { text: (subj.area ? haNum(+subj.area) + ' · ' : '') + (subj.lga || '') })]), el('button', { type: 'button', class: 'btn primary', id: 'hmUse', text: 'Use this lot', onclick: () => { const rec = { address: name, lotplan: subj.lotplan, lon, lat, locality: subj.locality }; box.hidden = true; HMP.pick = null; smOpen(rec, subj); } }), el('button', { type: 'button', class: 'bbX', text: '×', title: 'Clear', onclick: () => { HMP.pick = null; box.hidden = true; m.getSource('pick') && m.getSource('pick').setData({ type: 'FeatureCollection', features: [] }); heroHint(); } }));
   }
 
   /* ---------- the map: pictures of the view from the State's services (the aerial, and its drawing of the contours), with the lot boundaries over them */
   const smRect = () => { const r = $('smCv').getBoundingClientRect(); return { l: r.left, t: r.top, w: Math.max(2, r.width), h: Math.max(2, r.height) }; };
-  const smW2S = (E, N) => { const r = SM.rect; return [(E - SM.cx) / SM.mpp + r.w / 2, r.h / 2 - (N - SM.cy) / SM.mpp]; }, smS2W = (x, y) => { const r = SM.rect; return [SM.cx + (x - r.w / 2) * SM.mpp, SM.cy - (y - r.h / 2) * SM.mpp]; };
+  // on the live map (SM.ml) a point of the site (MGA) goes to the screen through longitude and latitude; without it (no graphics for the map) the site map is a picture in metres
+  const smW2S = (E, N) => { if (SM.ml) { const q = Core.tmInv(E, N, SM.zone), p = HMP.map.project([q[1], q[0]]); return [p.x, p.y]; } const r = SM.rect; return [(E - SM.cx) / SM.mpp + r.w / 2, r.h / 2 - (N - SM.cy) / SM.mpp]; },
+    smS2W = (x, y) => { if (SM.ml) { const ll = HMP.map.unproject([x, y]), q = Core.tmFwd(ll.lat, ll.lng, SM.zone); return [q[0], q[1]]; } const r = SM.rect; return [SM.cx + (x - r.w / 2) * SM.mpp, SM.cy - (y - r.h / 2) * SM.mpp]; };
+  function smSync() { if (!SM.ml) return; const r = SM.rect = smRect(), a = smS2W(r.w / 2, r.h / 2), b = smS2W(r.w / 2 + 50, r.h / 2); SM.cx = a[0]; SM.cy = a[1]; SM.mpp = Math.hypot(b[0] - a[0], b[1] - a[1]) / 50; SM.dirty = true; }
+  function smSetView(cx, cy, mpp, ms) { const q = Core.tmInv(cx, cy, SM.zone), z = Math.log2(78271.517 * Math.cos(q[0] * Math.PI / 180) / Math.max(0.02, mpp)); HMP.map[ms ? 'easeTo' : 'jumpTo']({ center: [q[1], q[0]], zoom: clamp(z, 4, 20.5), duration: ms || 0 }); smSync(); }
+  window.smToScreen = (E, N) => { const p = smW2S(E, N), r = smRect(); return [r.l + p[0], r.t + p[1]]; };   // (for the tests: a point of the site in the window)
   const smViewBox = k => { const r = SM.rect, hw = r.w / 2 * SM.mpp * (1 + (k || 0)), hh = r.h / 2 * SM.mpp * (1 + (k || 0)); return [SM.cx - hw, SM.cy - hh, SM.cx + hw, SM.cy + hh]; };
   const smBusy = t => { const b = $('smBusy'); b.hidden = !t; if (t) b.textContent = t; };
   const smSay = (t, cls) => { const h = $('smHint'); h.textContent = t; h.className = cls || ''; };
   function smHint() {
-    const n = SM.pts.length; if (!SM.draw) return smSay('Drag to move the map, scroll or pinch to zoom. When the catchment is in view, draw the area to simulate.');
+    const n = SM.pts.length; if (!SM.draw) return smSay('Drag to move the map, scroll or pinch to zoom. Then set the simulation area with the tools along the bottom: draw it, or work out a catchment.');
     if (SM.kind === 'point') return smSay('Click where the water drains to: a pit, a culvert, a low corner or a creek. The click is moved onto the flow line within a few metres of it.');
     if (SM.kind === 'line') return smSay(!n ? 'Click along the line the water is to drain to: a boundary, a kerb, a swale or a fence. Dragging still moves the map.' : n < 2 ? '1 point so far: it takes at least two.' : n + ' points. Click on along the line, or double-click to work the catchment out.');
     smSay(!n ? 'Click round the edge of the area to simulate. Dragging still moves the map.' : n < 3 ? n + ' point' + (n > 1 ? 's' : '') + ' so far: it takes at least three.' : n + ' points, ' + haNum(Site.ringArea(SM.pts)) + '. Click on round the edge, or Finish.');
   }
-  function smUi() { const d = SM.draw, kd = SM.kind || 'area'; $('siteMap').classList.toggle('drawing', d); $('smDraw').hidden = d; $('smLot').hidden = d; $('smView').hidden = d; $('smCatch').hidden = d; $('smUndo').hidden = !d || kd === 'point'; $('smDone').hidden = !d || kd === 'point'; $('smUndo').disabled = !SM.pts.length; $('smDone').disabled = SM.pts.length < (kd === 'line' ? 2 : 3); $('smDone').textContent = kd === 'line' ? 'Work out the catchment' : 'Finish'; if (!d || SM.busyWork) smCatchMenu(false); $('smBack').textContent = d ? 'Cancel' : 'Back'; $('smBack').title = d ? 'Stop drawing (Escape)' : 'Leave the map (Escape)'; document.querySelector('#smZoom [data-z=cont]').classList.toggle('off', !SM.showCont); smHint(); SM.dirty = true; }
-  function smHome() { const bb = Site.bboxOf(SM.subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]), half = size / 2 + clamp(size * 1.5, 110, 320), r = SM.rect; SM.cx = (bb[0] + bb[2]) / 2; SM.cy = (bb[1] + bb[3]) / 2; SM.mpp = 2 * half / Math.max(120, Math.min(r.w, r.h)); }
+  function smUi() { const d = SM.draw, kd = SM.kind || 'area', busy = !!SM.busyWork; $('siteMap').classList.toggle('drawing', d); $('smtMain').hidden = d; $('smtDraw').hidden = !d; $('smUndo').hidden = kd === 'point'; $('smDone').hidden = kd === 'point'; $('smUndo').disabled = !SM.pts.length; $('smDone').disabled = SM.pts.length < (kd === 'line' ? 2 : 3);
+    $('smDone').querySelector('b').textContent = kd === 'line' ? 'Work out the catchment' : 'Finish the area'; $('smtWhat').textContent = kd === 'line' ? 'Catchment to a line' : kd === 'point' ? 'Catchment to a point' : 'Drawing the simulation area'; $('smClear').hidden = !(SM.cats && SM.cats.length);
+    document.querySelectorAll('#smtMain .smt').forEach(b => { b.disabled = busy; }); $('smBack').textContent = d ? 'Cancel' : 'Back'; $('smBack').title = d ? 'Stop drawing (Escape)' : 'Leave the map (Escape)'; document.querySelector('#smZoom [data-z=cont]').classList.toggle('off', !SM.showCont); smHint(); SM.dirty = true; }
+  function smHome(ms) { const bb = Site.bboxOf(SM.subj.rings), size = Math.max(bb[2] - bb[0], bb[3] - bb[1]), half = size / 2 + clamp(size * 1.5, 110, 320), r = SM.rect = smRect(), mpp = 2 * half / Math.max(120, Math.min(r.w, r.h)); if (SM.ml) return smSetView((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, mpp, ms); SM.cx = (bb[0] + bb[2]) / 2; SM.cy = (bb[1] + bb[3]) / 2; SM.mpp = mpp; }
   function smOpen(rec, subj, o) {
-    o = o || {}; if (HM.on) hmSet(false); closeMenu(); Object.assign(SM, { on: true, rec, subj, wk: subj.wkid, draw: false, pts: [], hover: null, lots: [], lotsBox: null, lotsSeq: 0, pics: { aerial: null, cont: null }, asked: {}, load: {}, eps: o.eps || [], epoch: o.epoch || null, epAt: null, prev: o.prev || null, seq: 0, pend: 0, busyWork: false });
-    $('siteMap').hidden = false; $('hero').hidden = true; $('smAddr').textContent = rec.address + (subj.lotplan && !rec.lotOnly ? '  ·  ' + subj.lotplan : ''); SM.rect = smRect();
-    if (o.view) { SM.cx = o.view[0]; SM.cy = o.view[1]; SM.mpp = o.view[2]; } else smHome(); smBusy(''); smUi(); smSettle(0); $('smCv').focus({ preventScroll: true });
+    o = o || {}; if (HM.on) hmSet(false); closeMenu(); const ml = !!(HMP.map && !HMP.failed), wk = subj.wkid;
+    Object.assign(SM, { on: true, ml, zone: wk >= 28300 && wk < 28400 ? wk - 28300 : wk - 7800, rec, subj, wk, draw: false, kind: 'area', pts: [], hover: null, lots: [], lotsBox: null, lotsSeq: 0, pics: { aerial: null, cont: null }, asked: {}, load: {}, eps: o.eps || [], epoch: o.epoch || null, epAt: null, prev: o.prev || null, seq: 0, pend: 0, busyWork: false, cats: [], ask: null, tgt: null });
+    $('siteMap').hidden = false; $('hero').hidden = true; $('siteMap').classList.toggle('ml', ml); $('smAsk').hidden = true; $('smAddr').textContent = rec.address + (subj.lotplan && !rec.lotOnly ? '  ·  ' + subj.lotplan : '');
+    if (ml) { $('smWrap').prepend($('mapBox')); HMP.map.resize(); if (HMP.pin) HMP.pin.remove(); HMP.pick = null; const sp = HMP.map.getSource('pick'); if (sp) sp.setData({ type: 'FeatureCollection', features: [] }); $('hmPick').hidden = true; HMP.cont = SM.showCont; mapLayers(); }   // (the map the site was found on carries on under it)
+    SM.rect = smRect(); if (o.view) { if (ml) smSetView(o.view[0], o.view[1], o.view[2]); else { SM.cx = o.view[0]; SM.cy = o.view[1]; SM.mpp = o.view[2]; } } else smHome(ml ? 700 : 0); smBusy(''); smUi(); smSettle(0); $('smCv').focus({ preventScroll: true });
   }
-  function smClose() { if (!SM.on) return; SM.on = false; clearTimeout(SM.timer); SM.seq++; SM.pics = { aerial: null, cont: null }; SM.lots = []; $('siteMap').hidden = true; if (!S.sg) { $('hero').hidden = false; $('heroX').hidden = true; siteMsg(SEARCH_HINT, ''); } }
+  function smClose() { if (!SM.on) return; SM.on = false; clearTimeout(SM.timer); SM.seq++; SM.pics = { aerial: null, cont: null }; SM.lots = []; SM.cats = []; SM.ask = null; $('smAsk').hidden = true; $('siteMap').hidden = true; if (SM.ml) { SM.ml = false; $('hero').prepend($('mapBox')); $('siteMap').classList.remove('ml'); if (HMP.map) setTimeout(() => HMP.map.resize(), 0); } if (!S.sg) { $('hero').hidden = false; $('heroX').hidden = true; siteMsg(SEARCH_HINT, ''); } }
   const smSettle = ms => { clearTimeout(SM.timer); SM.timer = setTimeout(smFetch, ms == null ? 260 : ms); SM.dirty = true; };
   // fetch what the view needs: a picture is asked for wider than the screen, so that a short drag needs nothing new; the one already there stays (stretched) until the new one arrives
   const smLoading = () => { if (SM.busyWork) return; const k = ['aerial', 'cont'].filter(x => SM.load[x] > 0); smBusy(k.length ? 'Loading the ' + k.map(x => x === 'cont' ? 'contours' : 'aerial photo').join(' and the ') + '…' : ''); };
@@ -4044,20 +4128,20 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const pic = (key, url) => { if (have(key)) return; const tag = SM.asked[key] = { box, mpp: SM.mpp, ep: key === 'aerial' && SM.epoch ? SM.epoch.id : 0 }, im = new Image(), cors = key === 'cont' && !SM.noCors; SM.pend++; SM.load[key] = (SM.load[key] || 0) + 1;
       const done = ok => { SM.pend--; SM.load[key]--; if (SM.on && SM.asked[key] === tag) { if (ok) { SM.pics[key] = { img: key === 'cont' ? contourLit(im) : im, box }; SM.dirty = true; } else SM.asked[key] = null; } smLoading(); };
       im.onload = () => done(true); im.onerror = () => { if (cors) SM.noCors = true; done(false); }; if (cors) im.crossOrigin = 'anonymous'; im.src = url; smLoading(); };
-    const aerial = () => pic('aerial', Site.aerialUrl(box, SM.wk, SM.epoch, pw, ph));
+    const aerial = () => { if (!SM.ml) pic('aerial', Site.aerialUrl(box, SM.wk, SM.epoch, pw, ph)); };   // (on the live map the aerial and the contours are its own layers)
     // which aerial survey: the newest sharp one over the middle of the view, looked up again when the view has moved well away from where it was last asked
     if (!SM.epAt || Math.hypot(SM.cx - SM.epAt[0], SM.cy - SM.epAt[1]) > Math.max(400, wm * 0.5)) { const first = !SM.epoch; SM.epAt = [SM.cx, SM.cy];
       Site.getEpochs(SM.cx, SM.cy, SM.wk).then(eps => { if (!SM.on) return; SM.eps = eps; if (SM.epoch && eps.find(e => e.id === SM.epoch.id)) return; SM.epoch = Site.defaultEpoch(eps); smSettle(0); }).catch(() => { if (first && SM.on) { SM.epoch = SM.epoch || { id: null }; smSettle(0); } });
       if (!first) aerial(); }
     else aerial();
-    if (SM.showCont) pic('cont', Site.contourPicUrl(box, SM.wk, pw, ph, 96 * pw / (r.w * (1 + M))));
+    if (SM.showCont && !SM.ml) pic('cont', Site.contourPicUrl(box, SM.wk, pw, ph, 96 * pw / (r.w * (1 + M))));
     // the lot boundaries, as lines, while the view is no wider than a couple of kilometres
     if (wm <= 2600) { const L = SM.lotsBox; if (!L || view[0] < L[0] || view[1] < L[1] || view[2] > L[2] || view[3] > L[3]) { const b = smViewBox(0.45), q = ++SM.lotsSeq; Site.getLots(b, SM.wk).then(lots => { if (SM.on && q === SM.lotsSeq) { SM.lots = lots.map(l => ({ lotplan: l.lotplan, rings: l.rings, bb: Site.bboxOf(l.rings) })); SM.lotsBox = b; SM.dirty = true; } }).catch(() => {}); } }
   }
   // the State draws its contours in pale orange (every fifth in deeper orange) with brown levels on a white ground: redrawn here as white lines (every fifth pale gold)
   // with the levels dark on white, so that with a dark edge round them they read on any photograph. Where the picture cannot be read back, it is used as it came.
   function contourLit(im) {
-    try { const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.drawImage(im, 0, 0); const D = x.getImageData(0, 0, w, h), d = D.data;
+    try { const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.drawImage(im, 0, 0); const D = x.getImageData(0, 0, w, h), d = D.data;
       for (let i = 0; i < d.length; i += 4) { const a = d[i + 3]; if (!a) continue; const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
         if (r >= 190 && mx - mn > 50 && b < 190) { const idx = g < 190; d[i] = 255; d[i + 1] = idx ? 228 : 255; d[i + 2] = idx ? 120 : 246; d[i + 3] = Math.min(255, a * 1.8 + 30); }   // a line
         else if (lum < 0.62) { d[i] = 22; d[i + 1] = 18; d[i + 2] = 10; }   // a level written on it
@@ -4066,28 +4150,32 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   function smPaint() {
     SM.dirty = false; const cv = $('smCv'), r = SM.rect = smRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.w * dpr), H = Math.round(r.h * dpr); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; smSettle(); }
-    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#3a3a3a'; c.fillRect(0, 0, r.w, r.h); c.imageSmoothingQuality = 'high';
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); if (SM.ml) c.clearRect(0, 0, r.w, r.h); else { c.fillStyle = '#3a3a3a'; c.fillRect(0, 0, r.w, r.h); } c.imageSmoothingQuality = 'high';
     // the aerial, then the State's contours over it: the photo dimmed a little under them, and each line (and its level) drawn white with a dark edge, so they read on light ground and dark alike
-    for (const key of ['aerial', 'cont']) { const p = SM.pics[key]; if (!p || (key === 'cont' && !SM.showCont)) continue; const a = smW2S(p.box[0], p.box[3]), b = smW2S(p.box[2], p.box[1]), at = () => c.drawImage(p.img, a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    for (const key of SM.ml ? [] : ['aerial', 'cont']) { const p = SM.pics[key]; if (!p || (key === 'cont' && !SM.showCont)) continue; const a = smW2S(p.box[0], p.box[3]), b = smW2S(p.box[2], p.box[1]), at = () => c.drawImage(p.img, a[0], a[1], b[0] - a[0], b[1] - a[1]);
       try { if (key === 'aerial') { at(); continue; } if (SM.pics.aerial) { c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(0, 0, r.w, r.h); }
         if ('filter' in c) { c.save(); c.filter = 'brightness(0) blur(1.5px)'; c.globalAlpha = 0.9; at(); at(); c.restore(); } at(); } catch (e) { /* a picture that did not decode */ } }
     const v = smViewBox(0), ring = (R, close) => { for (let i = 0; i < R.length; i++) { const q = smW2S(R[i][0], R[i][1]); if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); } if (close) c.closePath(); }, two = (dark, wd, light, wl, dash) => { c.lineJoin = 'round'; c.setLineDash([]); c.strokeStyle = dark; c.lineWidth = wd; c.stroke(); c.setLineDash(dash || []); c.strokeStyle = light; c.lineWidth = wl; c.stroke(); c.setLineDash([]); };
-    if (SM.lots.length && v[2] - v[0] <= 2600) { c.beginPath(); for (const l of SM.lots) { if (l.bb[2] < v[0] || l.bb[0] > v[2] || l.bb[3] < v[1] || l.bb[1] > v[3]) continue; for (const R of l.rings) ring(R, true); } two('rgba(0,0,0,.55)', 2.6, '#fff', 1); }
+    if (!SM.ml && SM.lots.length && v[2] - v[0] <= 2600) { c.beginPath(); for (const l of SM.lots) { if (l.bb[2] < v[0] || l.bb[0] > v[2] || l.bb[3] < v[1] || l.bb[1] > v[3]) continue; for (const R of l.rings) ring(R, true); } two('rgba(0,0,0,.55)', 2.6, '#fff', 1); }
     if (SM.prev) { c.beginPath(); ring(SM.prev, true); two('rgba(0,0,0,.6)', 4, '#f6ead2', 1.8, [7, 4]); }
     c.beginPath(); for (const R of SM.subj.rings) ring(R, true); two('rgba(0,0,0,.65)', 4.6, '#ffd400', 2.4);
+    // the catchments worked out so far: the land draining (blue), the band round it (dashed), what it drains to, and its area; the one being asked about stands out
+    for (const C of SM.cats || []) { const on = C === SM.ask; if (C.poly) { c.beginPath(); ring(C.poly, true); two('rgba(0,0,0,.55)', on ? 4 : 3, '#e9f6ff', on ? 2 : 1.4, [9, 6]); }
+      if (C.ring) { c.beginPath(); ring(C.ring, true); c.fillStyle = on ? 'rgba(79,179,255,.30)' : 'rgba(79,179,255,.16)'; c.fill(); two('rgba(0,0,0,.6)', on ? 5.2 : 4, '#4fb3ff', on ? 3 : 2.2); }
+      if (C.pts) { c.beginPath(); ring(C.pts, false); if (C.to === 'line') two('rgba(0,0,0,.65)', 5, '#ffd84a', 2.8); for (const q of C.to === 'point' ? C.pts : []) { const s2 = smW2S(q[0], q[1]); c.beginPath(); c.arc(s2[0], s2[1], 7, 0, 6.2832); c.fillStyle = '#ffd84a'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 1.6; c.stroke(); } }
+      if (C.ring) { let x = 0, y = 0; for (const q of C.ring) { x += q[0]; y += q[1]; } const s2 = smW2S(x / C.ring.length, y / C.ring.length), t = haNum(C.area); c.font = '700 ' + (on ? 15 : 13) + 'px Helvetica,Arial,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(t, s2[0], s2[1]); c.fillStyle = '#fff'; c.fillText(t, s2[0], s2[1]); } }
     if (SM.tgt) { const T = SM.tgt.pts; c.beginPath(); ring(T, false); two('rgba(0,0,0,.65)', 5, '#4fb3ff', 2.6); for (const q of SM.tgt.kind === 'point' ? T : []) { const s2 = smW2S(q[0], q[1]); c.beginPath(); c.arc(s2[0], s2[1], 7, 0, 6.2832); c.fillStyle = '#4fb3ff'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 1.6; c.stroke(); } }
     if (SM.draw && SM.pts.length) { const P = SM.hover ? SM.pts.concat([SM.hover]) : SM.pts, cl = P.length >= 3 && SM.kind !== 'line'; c.beginPath(); ring(P, cl); if (cl) { c.fillStyle = 'rgba(217,137,79,.25)'; c.fill(); } two('rgba(0,0,0,.65)', 4.4, '#f6ead2', 2.2);
       SM.pts.forEach((q, i) => { const s = smW2S(q[0], q[1]); c.beginPath(); c.arc(s[0], s[1], i ? 4.5 : 7, 0, 6.2832); c.fillStyle = i ? '#f6ead2' : '#a4532c'; c.fill(); c.strokeStyle = '#000'; c.lineWidth = 1.4; c.stroke(); }); }
     const want = 110 * SM.mpp, nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].reduce((a, b) => b <= want ? b : a, 1), sb = $('smScale'); sb.firstElementChild.style.width = Math.round(nice / SM.mpp) + 'px'; sb.lastElementChild.textContent = nice >= 1000 ? nice / 1000 + ' km' : nice + ' m';
   }
-  function smZoomAt(f, x, y) { const r = SM.rect; if (x == null) { x = r.w / 2; y = r.h / 2; } const w0 = smS2W(x, y); SM.mpp = clamp(SM.mpp * f, 0.03, 30); SM.cx = w0[0] - (x - r.w / 2) * SM.mpp; SM.cy = w0[1] + (y - r.h / 2) * SM.mpp; smSettle(); }
+  function smZoomAt(f, x, y) { if (SM.ml) { const m = HMP.map, r0 = SM.rect; return m.easeTo({ zoom: m.getZoom() - Math.log2(f), around: x == null ? undefined : m.unproject([x, y]), duration: 250 }); } const r = SM.rect; if (x == null) { x = r.w / 2; y = r.h / 2; } const w0 = smS2W(x, y); SM.mpp = clamp(SM.mpp * f, 0.03, 30); SM.cx = w0[0] - (x - r.w / 2) * SM.mpp; SM.cy = w0[1] + (y - r.h / 2) * SM.mpp; smSettle(); }
   function smClick(x, y) {   // (x, y on the canvas) a point of the area, while drawing
     if (!SM.draw || SM.busyWork) return; const n = SM.pts.length, near = (q, d) => { const s = smW2S(q[0], q[1]); return Math.hypot(s[0] - x, s[1] - y) < d; };
     if (SM.kind === 'point') { const q = smS2W(x, y); smDrawing(false); return smCatchment({ kind: 'point', pts: [q] }); }
     if (n && near(SM.pts[n - 1], 6)) return; if (SM.kind !== 'line' && n >= 3 && near(SM.pts[0], 13)) return smFinish(); SM.pts.push(smS2W(x, y)); smUi();
   }
-  function smCatchMenu(on) { const m = $('smCatchMenu'), b = $('smCatch'); if (!m) return; if (on == null) on = m.hidden; if (on) { const r = b.getBoundingClientRect(); m.style.left = Math.max(6, Math.min(r.left, innerWidth - 330)) + 'px'; m.style.top = (r.bottom + 6) + 'px'; } m.hidden = !on; b.classList.toggle('on', on); }
-  function smDrawing(on, kind) { SM.draw = on; SM.kind = on ? kind || 'area' : 'area'; SM.pts = []; SM.hover = null; smUi(); }
+  function smDrawing(on, kind) { if (on) smAskClose(); SM.draw = on; SM.kind = on ? kind || 'area' : 'area'; SM.pts = []; SM.hover = null; smUi(); }
   function smFinish() { if (!SM.draw) return; if (SM.kind === 'line') { if (SM.pts.length < 2) return smSay('Click at least two points along the line.', 'err'); const L = SM.pts.slice(); smDrawing(false); return smCatchment({ kind: 'line', pts: L }); } if (SM.kind === 'point') return; if (SM.pts.length < 3) return smSay('Click at least three points round the area to simulate.', 'err'); smBuild(SM.pts.slice()); }
   async function smBuild(poly, extra) {
     if (SM.busyWork) return; SM.busyWork = true; const r = SM.rect; let ok = false;
@@ -4095,12 +4183,23 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     catch (e) { smBusy(''); smSay(String(e && e.message || e), 'err'); }
     SM.busyWork = false; if (SM.on && !SM.pend) smBusy(''); if (ok) askRain();
   }
+  // a catchment on the map: simulate it (with its band), or keep it there to look at, and carry on
+  function smAskCat(C) { SM.ask = C; SM.dirty = true; const k = $('smAsk'), t = C.to === 'point' ? 'a point' : C.to === 'line' ? 'a line' : 'the lot';
+    k.querySelector('b').textContent = 'Catchment to ' + t + ': ' + haNum(C.area); k.querySelector('small').textContent = 'With a ' + C.band + ' m band round it, the simulation area would be ' + haNum(C.aP) + '. Use this extent as the simulation area?'; k.hidden = false;
+    smSay('The catchment is drawn in blue, its ' + C.band + ' m band dashed. Use it, or say No to look about, work out another or draw the area yourself.'); }
+  function smFit(R) { const bb = Site.bboxOf([R]), r = SM.rect = smRect(), mpp = Math.max((bb[2] - bb[0]) / Math.max(120, r.w - 120), (bb[3] - bb[1]) / Math.max(120, r.h - 230)), cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2 - 55 * mpp;   // (room below for the question)
+    if (SM.ml) smSetView(cx, cy, mpp, 600); else { SM.cx = cx; SM.cy = cy; SM.mpp = clamp(mpp, 0.03, 30); smSettle(); } }
+  function smAskClose() { if (!SM.ask) return; SM.ask = null; $('smAsk').hidden = true; SM.dirty = true; }
+  function smAskYes() { const C = SM.ask; if (!C || SM.busyWork) return; smAskClose(); SM.cats = []; smBuild(C.poly, { catch: C.ring ? { ring: C.ring, area: C.area, band: C.band, cell: C.cell, to: C.to, pts: C.pts } : null }); }
+  function smAskNo() { smAskClose(); smUi(); smSay('The catchment stays on the map: click it to use it after all, work out another, or draw the area yourself.'); }
+  const catAt = (x, y) => { if (!SM.on || !SM.cats || !SM.cats.length) return null; const w = smS2W(x, y); for (let i = SM.cats.length - 1; i >= 0; i--) { const C = SM.cats[i]; if (Site.inRing(C.ring || C.poly, w[0], w[1])) return C; } return null; };
+  function smMapClick(x, y) { if (SM.busyWork) return; if (SM.draw) return smClick(x, y); const C = catAt(x, y); if (C) smAskCat(C); }
   // the simulation area worked out for the site: the land that drains onto the lot (from the State's ground model, its pits filled so every cell drains somewhere),
   // with a band of 20 m round it. The window is widened until the catchment stops short of its edge (up to 3 km out from the lot).
   // to: { kind: 'lot' } (the land draining onto the lot), { kind: 'point', pts: [[x, y]] } (to where the water is to be followed to: a pit, a culvert, a low corner; snapped onto the
   // flow line within a few metres of the click) or { kind: 'line', pts } (to a line drawn across the flow: a boundary, a kerb, a swale, a fence), as in Groundwork
   async function smCatchment(to) {
-    to = to && to.kind ? to : { kind: 'lot' }; if (SM.busyWork || !SM.subj) return; SM.busyWork = true; const R = SM.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0], wk = SM.subj.wkid, BAND = 20, lot = to.kind === 'lot';
+    to = to && to.kind ? to : { kind: 'lot' }; if (SM.busyWork || !SM.subj) return; SM.busyWork = true; smAskClose(); smUi(); const R = SM.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0], wk = SM.subj.wkid, BAND = 20, lot = to.kind === 'lot';
     const bb = lot ? Site.bboxOf([R]) : (q => [Math.min(...q.map(v => v[0])), Math.min(...q.map(v => v[1])), Math.max(...q.map(v => v[0])), Math.max(...q.map(v => v[1]))])(to.pts), what = lot ? 'the lot' : to.kind === 'point' ? 'that point' : 'that line';
     SM.tgt = lot ? null : to; SM.dirty = true;
     try {
@@ -4119,14 +4218,14 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         res = { g, M, n, edge, m }; if (!edge) break; if (m >= 3000) break; m = Math.min(3000, m * 2);
       }
       const { g, M, n, edge } = res, W = g.W, H = g.H, r = Math.ceil(BAND / g.cx), B = new Uint8Array(W * H), disc = []; for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (di * di + dj * dj <= (BAND / g.cx) ** 2 + 0.25) disc.push([di, dj]);
-      if (edge) { smBusy(''); smSay('The land draining to ' + what + ' runs on past 3 km from it (a creek or river catchment): draw the simulation area by hand instead.', 'err'); SM.busyWork = false; SM.tgt = null; SM.dirty = true; return; }
+      if (edge) { smBusy(''); SM.busyWork = false; SM.tgt = null; smUi(); smSay('The land draining to ' + what + ' runs on past 3 km from it (a creek or river catchment): draw the simulation area by hand instead.', 'err'); return; }
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (!M[k]) continue; B[k] = 1; const inner = i > 0 && j > 0 && i < W - 1 && j < H - 1 && M[k - 1] && M[k + 1] && M[k - W] && M[k + W]; if (inner) continue; for (const [di, dj] of disc) { const a = i + di, b2 = j + dj; if (a >= 0 && b2 >= 0 && a < W && b2 < H) B[b2 * W + a] = 1; } }
       const toW = q => [g.x0 - g.cx / 2 + q[0] * g.cx, g.y0 - g.cy / 2 + q[1] * g.cy], big = rs => rs.sort((a, b) => Math.abs(Core.ovAreaS(b)) - Math.abs(Core.ovAreaS(a)))[0];
       const ring = big(Core.maskRings(B, W, H)), cr = big(Core.maskRings(M, W, H)); if (!ring) throw new Error('no catchment could be traced for ' + what);
       const poly = Core.simplifyRing(ring.map(toW), g.cx * 0.8), catchRing = cr ? Core.simplifyRing(cr.map(toW), g.cx * 0.8) : null, aC = n * g.cx * g.cy;
-      SM.busyWork = false; smBusy(''); smSay('Catchment to ' + what + ': ' + haNum(aC) + ', with a ' + BAND + ' m band round it: ' + haNum(Site.ringArea(poly)) + '. Building it…', '');
-      await smBuild(poly, { catch: catchRing ? { ring: catchRing, area: aC, band: BAND, cell: g.cx, to: lot ? 'lot' : to.kind, pts: lot ? null : to.kind === 'point' ? [to.snap || to.pts[0]] : to.pts.slice() } : null }); SM.tgt = null; SM.dirty = true;
-    } catch (e) { smBusy(''); smSay(String(e && e.message || e), 'err'); SM.busyWork = false; SM.tgt = null; SM.dirty = true; }
+      SM.busyWork = false; smBusy(''); SM.tgt = null; const cat = { ring: catchRing, poly, area: aC, band: BAND, cell: g.cx, to: lot ? 'lot' : to.kind, pts: lot ? null : to.kind === 'point' ? [to.snap || to.pts[0]] : to.pts.slice(), what, aP: Site.ringArea(poly) };
+      SM.cats.push(cat); smFit(poly); smUi(); smAskCat(cat);   // (drawn on the map, the view brought round it, and the question whether to simulate it)
+    } catch (e) { smBusy(''); SM.busyWork = false; SM.tgt = null; smUi(); smSay(String(e && e.message || e), 'err'); }
     SM.busyWork = false;
   }
   // after a new simulation area: where the rainfall is to come from
@@ -4190,7 +4289,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const cv = $('smCv'), pts = new Map(); let moved = 0, pinch = 0, mid = null;
     const at = e => { const r = SM.rect; return [e.clientX - r.l, e.clientY - r.t]; };
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('pointerdown', e => { SM.rect = smRect(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
+    cv.addEventListener('pointerdown', e => { if (SM.ml) return; SM.rect = smRect(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; if (pts.size === 2) { const p = [...pts.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); mid = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]; moved = 99; } cv.classList.add('drag'); });
     cv.addEventListener('pointermove', e => {
       const p0 = pts.get(e.pointerId); if (!p0) { if (SM.draw && SM.pts.length) { const q = at(e); SM.hover = smS2W(q[0], q[1]); SM.dirty = true; } return; }
       const dx = e.clientX - p0[0], dy = e.clientY - p0[1]; pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -4199,18 +4298,19 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     });
     const up = e => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (!pts.size) { cv.classList.remove('drag'); if (moved < 5 && e.type === 'pointerup' && e.button === 0) { const q = at(e); smClick(q[0], q[1]); } } };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { if (SM.hover) { SM.hover = null; SM.dirty = true; } });
-    cv.addEventListener('wheel', e => { e.preventDefault(); SM.rect = smRect(); const q = at(e); smZoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0016), q[0], q[1]); }, { passive: false });
-    cv.addEventListener('dblclick', e => { e.preventDefault(); if (SM.draw) smFinish(); else { const q = at(e); smZoomAt(0.5, q[0], q[1]); } });
+    cv.addEventListener('wheel', e => { if (SM.ml) return; e.preventDefault(); SM.rect = smRect(); const q = at(e); smZoomAt(Math.exp(clamp(e.deltaY, -300, 300) * 0.0016), q[0], q[1]); }, { passive: false });
+    cv.addEventListener('dblclick', e => { if (SM.ml) return; e.preventDefault(); if (SM.draw) smFinish(); else { const q = at(e); smZoomAt(0.5, q[0], q[1]); } });
     document.querySelectorAll('#smZoom .ib').forEach(b => b.addEventListener('click', () => { const z = b.dataset.z; if (z === 'in') smZoomAt(0.6); else if (z === 'out') smZoomAt(1 / 0.6); else if (z === 'home') { smHome(); smSettle(0); } else { SM.showCont = !SM.showCont; SM.asked.cont = null; smUi(); smSettle(0); } }));
-    $('smDraw').addEventListener('click', () => smDrawing(true)); $('smUndo').addEventListener('click', () => { SM.pts.pop(); smUi(); }); $('smDone').addEventListener('click', smFinish);
+    $('smDraw').addEventListener('click', () => smDrawing(true)); $('smUndo').addEventListener('click', () => { SM.pts.pop(); smUi(); }); $('smDone').addEventListener('click', smFinish); $('smCancel').addEventListener('click', () => smDrawing(false));
     $('smBack').addEventListener('click', () => { if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); });
-    $('smCatch').addEventListener('click', e => { e.stopPropagation(); smCatchMenu(); }); document.querySelectorAll('#smCatchMenu button').forEach(b => b.addEventListener('click', () => { smCatchMenu(false); const k = b.dataset.k; if (k === 'lot') smCatchment({ kind: 'lot' }); else smDrawing(true, k); }));
-    document.addEventListener('pointerdown', e => { const m = $('smCatchMenu'); if (m && !m.hidden && !m.contains(e.target) && e.target !== $('smCatch')) smCatchMenu(false); });
+    $('smCatLot').addEventListener('click', () => { smAskClose(); smCatchment({ kind: 'lot' }); }); $('smCatPt').addEventListener('click', () => smDrawing(true, 'point')); $('smCatLn').addEventListener('click', () => smDrawing(true, 'line'));
+    $('smClear').addEventListener('click', () => { smAskClose(); SM.cats = []; smUi(); }); $('smAskYes').addEventListener('click', smAskYes); $('smAskNo').addEventListener('click', smAskNo);
+    document.querySelectorAll('#hmLay [data-l]').forEach(b => b.addEventListener('click', () => { const l = b.dataset.l; if (l === 'cont') { HMP.cont = !HMP.cont; if (SM.on) SM.showCont = HMP.cont; } else HMP.aer = l === 'aer'; mapLayers(); }));
     $('smLot').addEventListener('click', () => { const R = SM.subj.rings.slice().sort((a, b) => Site.ringArea(b) - Site.ringArea(a))[0]; if (R) smBuild(R.slice(0, R.length > 3 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1] ? -1 : undefined)); });
     $('smView').addEventListener('click', () => { const v = smViewBox(0); smBuild([[v[0], v[1]], [v[2], v[1]], [v[2], v[3]], [v[0], v[3]]]); });
     window.addEventListener('resize', () => { if (SM.on) { SM.rect = smRect(); smSettle(); } });
   }
-  function smKey(e) { const k = e.key; if (k === 'Escape') { if (!$('smCatchMenu').hidden) return smCatchMenu(false); if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); } else if (k === 'Enter') smFinish(); else if (k === 'Backspace' && SM.draw) { SM.pts.pop(); smUi(); } else if (k === '+' || k === '=') smZoomAt(0.6); else if (k === '-' || k === '_') smZoomAt(1 / 0.6); else if (/^Arrow/.test(k)) { const d = 80 * SM.mpp; SM.cx += k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0; SM.cy += k === 'ArrowUp' ? d : k === 'ArrowDown' ? -d : 0; smSettle(); } else return; e.preventDefault(); }
+  function smKey(e) { const k = e.key; if (k === 'Escape') { if (SM.ask) return smAskNo(); if (SM.busyWork) return; if (SM.draw) smDrawing(false); else smClose(); } else if (k === 'Enter') smFinish(); else if (k === 'Backspace' && SM.draw) { SM.pts.pop(); smUi(); } else if (k === '+' || k === '=') smZoomAt(0.6); else if (k === '-' || k === '_') smZoomAt(1 / 0.6); else if (/^Arrow/.test(k)) { const d = 80 * SM.mpp; SM.cx += k === 'ArrowLeft' ? -d : k === 'ArrowRight' ? d : 0; SM.cy += k === 'ArrowUp' ? d : k === 'ArrowDown' ? -d : 0; smSettle(); } else return; e.preventDefault(); }
   // the lot boundaries and the edge of the simulation area, as lines lying on the ground in the 3D view
   function buildOverlay() {
     OV.lines = []; labelsDirty = true; const site = S.site, sg = S.sg; if (!site || !sg || !S.src || !S.src.fromSite) return; const step = Math.max(sg.dx * 1.5, 2), x0 = sg.x0 - sg.dx, y0 = sg.y0 - sg.dx, x1 = sg.x0 + sg.W * sg.dx, y1 = sg.y0 + sg.H * sg.dx;
@@ -5164,7 +5264,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         + '<li><b>On the graphics card.</b> Where the browser can compute on the graphics card (WebGL2 with floating-point textures), the surface flow is worked there: every cell at once, three passes over the grid a step, the same equations and the same answers as on the processor to within the last millimetre (the card works in single precision). The pits and pipes stay on the processor, fed the depth at each pit every step. A few steps of each are timed at the start of a run and the faster one makes it; choose one or the other under Model. If the card drops a run part way, the run starts again on the processor.</li>'
         + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows, from 50 m to 0.1 m, up to ' + fN(maxCells(), 0) + ' cells on this device; sizes that would go over are greyed out. Auto takes the size nearest ' + fN(AUTO_CELLS(), 0) + ' cells. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
         + '<li><b>The start.</b> A street map of Brisbane: pan and zoom to find a site and click its lot (zoomed in to street level), or search for an address and the map flies down to it before the site map opens.</li>'
-        + '<li><b>Catchment to the lot.</b> On the map, after a search, <b>Catchment to the lot</b> works out the land that drains onto the lot from the State\'s ground model (its pits filled, so every cell drains somewhere) and simulates it with a 20 m band round it. The catchment is drawn as a blue dashed line. Pipes and kerbs that carry water across its edge are not in it.</li><li><b>Rainfall for a new area.</b> After a new simulation area Griddy asks where the rainfall should come from: all of it from the ARR Data Hub for the site (IFD, temporal patterns, losses and pre-burst), your own files, or the built-in Brisbane CBD table.</li>'
+        + '<li><b>Catchments.</b> Along the bottom of the site map, <b>Catchment to the lot</b>, <b>to a point</b> (click where the water drains to; the click is moved onto the flow line within a few metres) and <b>to a line</b> (click along a boundary, kerb, swale or fence) work out the land that drains there from the State\'s ground model (its pits filled, so every cell drains somewhere). The catchment is drawn on the map in blue, with a 20 m band round it dashed, and Griddy asks whether to use that extent as the simulation area. Say No to keep it on the map and look about, work out others, or draw the area yourself; click a catchment to be asked again. Pipes and kerbs that carry water across its edge are not in it.</li><li><b>Rainfall for a new area.</b> After a new simulation area Griddy asks where the rainfall should come from: all of it from the ARR Data Hub for the site (IFD, temporal patterns, losses and pre-burst), your own files, or the built-in Brisbane CBD table.</li>'
         + '<li><b>A survey or design surface on a searched site.</b> Import it (GeoTIFF, .asc, XYZ, LandXML, or DXF or DWG 3D faces) once the site is loaded. A DXF or DWG of 3D faces is asked first whether it is the existing surface or a design surface (a design surface goes under Earthworks, for the before and after). Griddy first settles its coordinates, as Groundwork does: what the file says, or the system that puts it on the site, converted exactly to the site\'s GDA2020 MGA (from GDA94 / MGA94, another zone, or latitude and longitude); or, for a survey in its own local datum, by fitting the lot boundary in it (or in the survey DXF or DWG you pick) to the property boundary and checking its levels against the LiDAR. Then it asks whether to merge it over the LiDAR: its levels replace the ground wherever the file has them, the ground around them, the buildings, the aerial and the council pits and pipes stay, and the step where they meet is reported. Several can be merged: under Surface they are listed top to bottom over the LiDAR, the higher one winning where they overlap; move them with ▲ ▼, untick one to leave it out for a while, or ✕ to remove it. Their extents are outlined in red on the model (Layers: Imported surface extents).</li><li><b>Your own aerial.</b> Under Surface, Aerial photo, import a GeoTIFF (RGB, grey or palette; uncompressed, LZW, Deflate or JPEG), or a TIFF picked together with its .tfw world file. It is laid over the State\'s aerial where it has a picture, converted from GDA94 or another zone where it says so.</li>'
         + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model (click the corners; it is flat on top, at the level where its cut and fill balance and at least 0.5 m above the ground at its lowest corner). Right-click a pad (press and hold on a phone) for everything about it: its name, its level up or down, a level at each corner, its batters, balancing its cut and fill, adjusting its outline corner by corner, and removing it. It shows as worked earth, whatever the ground around it wears, or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
         + '<li><b>Flow gauges.</b> Under Results, <i>Draw a flow gauge</i> across a flow path. Every step of the run, the flow across each cell face the line crosses is added up, with the flow in any pipe that passes under it, and kept as a hydrograph: peak, time of peak and volume, before and after any works. In 3D the gauge stands as a see-through screen with a depth marker giving the flow and depth as the storm plays. A gauge drawn after a run is worked out from the saved frames until the storm is run again.</li>'
@@ -5177,7 +5277,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         + '<li><b>Hazard.</b> H1 to H6 by the combined depth and velocity curves of ARR 2019 Book 6 Chapter 7.</li></ul>'
         + '<div class="wsSub">What it is not</div><p>Griddy is for seeing how a site behaves, quickly: where water ponds, where it spills, what the pits pick up. It is not a design model. It has no hydraulic grade line through the network, one roughness and one loss for the whole surface, and no kerbs or fences beyond what the surface shows and the walls you draw. A network built from council open data is only as good as that data, and is not a survey. Check anything that matters in DRAINS, TUFLOW or HEC-RAS.</p>'
         + '<div class="wsSub">Keys and mouse</div><p><kbd>Space</kbd> run, pause or play &nbsp; <kbd>F</kbd> fit &nbsp; <kbd>V</kbd> plan or 3D &nbsp; <kbd>1</kbd>–<kbd>9</kbd> storm event &nbsp; <kbd>M</kbd> maximum &nbsp; <kbd>H</kbd> heat maps<br>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom. Two fingers pan and pinch on a touch screen. Click the map to plot the depth at a point.</p>'
-        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, and opens a full-screen map of the place: the State’s aerial photo, its contours (with their levels written on) and the lot boundaries. Drag to move about and scroll or pinch to zoom; the pictures are fetched afresh for wherever you look. Press <i>Draw the simulation area</i> and click round its edge (or use the lot, or the whole view), then <i>Finish</i>: the ground for that area is fetched, trimmed to it, and shown in 3D with the aerial laid on it. The ground is the State’s LiDAR ground model where it has one (bare-earth levels 1 m apart; the 30 m SRTM model elsewhere). Or choose <i>Contours</i> to build it from the State’s contour lines as Groundwork fetches them (1 m, otherwise 5 m or 10 m): the level at each point is taken between the contours either side, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed, but nothing smaller than the contour interval shows and a hilltop or the floor of a hollow is flat at its last contour. The contours are a far bigger download, because the State sends each line whole. Everything outside the area is trimmed off: water reaching the edge leaves the model, and nothing runs on from outside.</p>'
+        + '<div class="wsSub">Searched sites</div><p>Search finds the address in the Queensland Government address points, as Groundwork does, and flies the start map in to it, as Groundwork does (or zoom in and click a lot yourself). The map is Groundwork’s: a street map or the State’s latest aerial (Map and Aerial at the top right), the lot boundaries from street level, and the State’s contours (Contours). Drag to move about and scroll or pinch to zoom. Along the bottom, press <i>Draw the area</i> and click round its edge (or use the lot, the whole view, or a catchment), then <i>Finish the area</i>: the ground for that area is fetched, trimmed to it, and shown in 3D with the aerial laid on it. The ground is the State’s LiDAR ground model where it has one (bare-earth levels 1 m apart; the 30 m SRTM model elsewhere). Or choose <i>Contours</i> to build it from the State’s contour lines as Groundwork fetches them (1 m, otherwise 5 m or 10 m): the level at each point is taken between the contours either side, with the steepest lines counting most, so a gully floor falls from one contour to the next and is not dammed, but nothing smaller than the contour interval shows and a hilltop or the floor of a hollow is flat at its last contour. The contours are a far bigger download, because the State sends each line whole. Everything outside the area is trimmed off: water reaching the edge leaves the model, and nothing runs on from outside.</p>'
         + '<div class="wsSub">Data</div><p>Addresses, lot boundaries, ground model and contours for a searched site: © State of Queensland (Department of Resources), CC BY; the ground model includes material © Commonwealth of Australia (Geoscience Australia). Built-in rainfall: Bureau of Meteorology 2016 design rainfall (IFD) for Brisbane CBD, 27.4698°S 153.0251°E. IFD tables for other places: ARR Data Hub (data.arr-software.org); BoM IFD (2016) © Commonwealth of Australia (Bureau of Meteorology), CC BY 4.0; the enveloped and rebaselined tables are the Data Hub’s adaptations, not endorsed by the Bureau. Aerial imagery: © State of Queensland (Department of Resources), CC BY.</p>'
         + '<p style="color:#9a9a9a">Created by James Blyth using Claude.</p>';
     }
@@ -5376,7 +5476,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     $('tbPlay').addEventListener('click', playClick); $('tbLive').addEventListener('click', () => { DISP.live = true; DISP.playing = false; DISP.dirty = true; });
     $('tbSlider').addEventListener('input', ev => { const r = cur() && cur().res; if (!r || r.frames.length < 2) return; DISP.live = false; DISP.playing = false; const t = +ev.target.value / 1000 * r.tEnd; let p = r.frames.length - 1; for (let i = 0; i < r.frames.length - 1; i++) if (t <= r.frames[i + 1].t) { p = i + (t - r.frames[i].t) / Math.max(1e-6, r.frames[i + 1].t - r.frames[i].t); break; } DISP.pos = clamp(p, 0, r.frames.length - 1); if (O.max) { O.max = false; uiTools(); } DISP.dirty = true; });
     $('tbSpeed').addEventListener('change', ev => { S.playSecs = +ev.target.value; if (RUN.eng && RUN.ev && RUN.ev.res) RUN.eng.post({ type: 'rate', rate: RUN.ev.res.tEnd / S.playSecs }); if (S.pane === 'model') uiPane(); });
-    $('hmIn').addEventListener('click', () => HMP.map && HMP.map.zoomIn()); $('hmOut').addEventListener('click', () => HMP.map && HMP.map.zoomOut()); $('hmHome').addEventListener('click', () => HMP.map && HMP.map.flyTo({ center: [153.0251, -27.4698], zoom: 10.3, essential: true })); if (!$('hero').hidden) setTimeout(heroMapInit, 0);
+    $('hmIn').addEventListener('click', () => HMP.map && HMP.map.zoomIn()); $('hmOut').addEventListener('click', () => HMP.map && HMP.map.zoomOut()); $('hmHome').addEventListener('click', () => { if (SM.on && SM.ml) return smHome(500); if (HMP.map) HMP.map.flyTo({ center: [153.0251, -27.4698], zoom: 10.6, essential: true }); }); if (!$('hero').hidden) setTimeout(heroMapInit, 0);
     $('heroImport').addEventListener('click', () => pickFiles('surface')); $('heroOpen').addEventListener('click', openProjectClick); $('heroDemo').addEventListener('click', loadDemo);
     $('lsX').addEventListener('click', closeLong); $('lsCv').addEventListener('click', lsClick);
     $('wallUndo').addEventListener('click', () => { WD.pts.pop(); wallUi(); }); $('bldBox').addEventListener('pointerdown', e => e.stopPropagation()); $('bldBox').addEventListener('contextmenu', e => e.preventDefault()); $('wallDone').addEventListener('click', wallFinish); $('wallCancel').addEventListener('click', () => wallCancel());
@@ -5390,7 +5490,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { OV, HMP, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { OV, HMP, smAskYes, smAskNo, mapLayers, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();
