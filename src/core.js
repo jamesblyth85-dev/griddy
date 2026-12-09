@@ -182,6 +182,25 @@ function GriddyCoreFactory() {
     while (st.length) { const k = st.pop(); for (let t = cnt[k]; t < cnt[k + 1]; t++) { const c = kids[t]; if (!M[c]) { M[c] = 1; st.push(c); } } } return M;
   }
   // the outlines of a mask, at cell corners (index units: x = column, y = row), each a closed ring, corners only
+  // contour lines of a grid (rows south to north, NaN for no level): marching squares, the pieces joined into lines; every level that is a whole number of iv
+  function isoLines(Z, W, H, x0, y0, c, iv, idx) {
+    const segs = new Map(); let lo = Infinity, hi = -Infinity; for (let k = 0; k < Z.length; k++) { const v = Z[k]; if (v === v) { if (v < lo) lo = v; if (v > hi) hi = v; } } if (!(hi > lo)) return [];
+    const put = (z, a, b) => { let S = segs.get(z); if (!S) segs.set(z, S = []); S.push(a, b); };
+    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+      const p = j * W + i, a = Z[p], b = Z[p + 1], d = Z[p + W], e = Z[p + W + 1]; if (a !== a || b !== b || d !== d || e !== e) continue; const l = Math.min(a, b, d, e), h = Math.max(a, b, d, e); if (h - l < 1e-9) continue;
+      for (let k = Math.ceil(l / iv); k * iv <= h; k++) { const z = Math.round(k * iv * 1000) / 1000; if (z <= l || z > h) continue; const E = [];   // (edge ids: 2p the edge east of node p, 2p+1 the edge north of it)
+        if ((a < z) !== (b < z)) E.push(2 * p); if ((b < z) !== (e < z)) E.push(2 * (p + 1) + 1); if ((d < z) !== (e < z)) E.push(2 * (p + W)); if ((a < z) !== (d < z)) E.push(2 * p + 1);
+        if (E.length === 2) put(z, E[0], E[1]); else if (E.length === 4) { if (((a + b + d + e) / 4 >= z) === (a >= z)) { put(z, E[0], E[1]); put(z, E[2], E[3]); } else { put(z, E[0], E[3]); put(z, E[1], E[2]); } } } }
+    const at = (z, id) => { const q = id >> 1, i = q % W, j = (q - i) / W; if (id & 1) { const A = Z[q], B = Z[q + W]; return [x0 + i * c, y0 + (j + (z - A) / (B - A)) * c]; } const A = Z[q], B = Z[q + 1]; return [x0 + (i + (z - A) / (B - A)) * c, y0 + j * c]; };
+    const out = [];
+    for (const [z, S] of segs) { const adj = new Map(), used = new Uint8Array(S.length / 2), add = (id, s) => { const L = adj.get(id); if (L) L.push(s); else adj.set(id, [s]); };
+      for (let s = 0; s < S.length / 2; s++) { add(S[2 * s], s); add(S[2 * s + 1], s); }
+      const walk = (s, from) => { const P = []; let id = from; for (;;) { used[s] = 1; const o = S[2 * s] === id ? S[2 * s + 1] : S[2 * s]; P.push(o); const L = adj.get(o), nx = L && L.find(t => !used[t]); if (nx == null) break; s = nx; id = o; } return P; };
+      for (let s = 0; s < S.length / 2; s++) { if (used[s]) continue; const A = S[2 * s], B = S[2 * s + 1]; used[s] = 1; const L1 = adj.get(B), n1 = L1 && L1.find(t => !used[t]), f = n1 != null ? walk(n1, B) : [];
+        const L0 = adj.get(A), n0 = L0 && L0.find(t => !used[t]), r = n0 != null ? walk(n0, A) : []; const ids = r.reverse().concat([A, B], f); if (ids.length < 3) continue;
+        out.push({ z, index: !!(idx && Math.abs(z / idx - Math.round(z / idx)) < 1e-6), pts: ids.map(id => at(z, id)) }); } }
+    return out;
+  }
   // the outlines of a mask (rings of cell corners, the mask on their left); where two cells meet only at a corner (a diagonal line of cells, as a line drawn across
   // the ground makes) the outline goes on through the corner, so the cells either side stay one shape: both of a corner's ways out are kept, and the one turning right taken
   function maskRings(M, w, h) {
@@ -195,6 +214,10 @@ function GriddyCoreFactory() {
       const Q = P.filter((p, t) => { const a = P[(t - 1 + P.length) % P.length], c = P[(t + 1) % P.length]; return !((a[0] === p[0] && p[0] === c[0]) || (a[1] === p[1] && p[1] === c[1])); }); if (Q.length >= 3) out.push(Q); } }
     return out;
   }
+  function simplifyLine(P, tol) {   // Douglas-Peucker along an open line
+    if (P.length < 3) return P; const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
+    while (st.length) { const [a, b] = st.pop(); let md = 0, mi = -1; const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); for (let i = a + 1; i < b; i++) { const d = L > 1e-12 ? Math.abs((P[i][0] - A[0]) * dy - (P[i][1] - A[1]) * dx) / L : Math.hypot(P[i][0] - A[0], P[i][1] - A[1]); if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
+    return P.filter((_, i) => keep[i]); }
   function simplifyRing(R, tol) {   // Douglas-Peucker round a closed ring
     if (R.length < 5) return R; const dp = (P) => { const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
       while (st.length) { const [a, b] = st.pop(); let md = 0, mi = -1; const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-12; for (let i = a + 1; i < b; i++) { const d = Math.abs((P[i][0] - A[0]) * dy - (P[i][1] - A[1]) * dx) / L; if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
@@ -1398,7 +1421,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
