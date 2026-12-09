@@ -331,6 +331,32 @@ function GriddyCoreFactory() {
   // Returns { z, mask (1 pad, 2 batter), cut, fill (m³), per: [{ area, cut, fill, lo, hi }] }
   // the earthworks as they are drawn: the same pads, worked on a fine lattice (about 0.25 m) from the ground read between the cells, so the top, its edge and the
   // batters show smooth; the water still runs on the grid (applyPads). Returns the lattice: levels Z, F (0 ground, 1 pad top, 2 batter) and the ground G
+  // the surface types, laid on the grid finer than its cells (up to 4 × 4 samples a cell, no finer than 1 m), so a cell can be part road and part lawn:
+  // feats [{ c (a type, 1–255), r (its rank: higher is laid over lower), t ('poly' | 'line'), w (a line's width, m), g (rings or lines, in the grid's metres) }]
+  function roughRaster(sg, feats) {
+    const W = sg.W, H = sg.H, dx = sg.dx; let f = Math.min(4, Math.max(1, Math.ceil(dx / 1 - 1e-9))); while (f > 1 && W * H * f * f > 3.2e7) f--;
+    const W2 = W * f, H2 = H * f, s = dx / f, X0 = sg.x0 - dx / 2 + s / 2, Y0 = sg.y0 - dx / 2 + s / 2, C = new Uint8Array(W2 * H2);
+    const L = feats.filter(q => q && q.c > 0 && q.g && q.g.length).map((q, i) => ({ q, i })).sort((a, b) => (a.q.r || 0) - (b.q.r || 0) || a.i - b.i);
+    for (const { q } of L) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const R of q.g) for (const p of R) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+      const hw = q.t === 'line' ? Math.max((q.w || 1) / 2, s * 0.5) : 0; x0 -= hw; y0 -= hw; x1 += hw; y1 += hw;
+      const i0 = Math.max(0, Math.ceil((x0 - X0) / s)), i1 = Math.min(W2 - 1, Math.floor((x1 - X0) / s)), j0 = Math.max(0, Math.ceil((y0 - Y0) / s)), j1 = Math.min(H2 - 1, Math.floor((y1 - Y0) / s)); if (i0 > i1 || j0 > j1) continue;
+      if (q.t === 'line') { const h2 = hw * hw;
+        for (const P of q.g) for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-12;
+          const ia = Math.max(i0, Math.ceil((Math.min(a[0], b[0]) - hw - X0) / s)), ib = Math.min(i1, Math.floor((Math.max(a[0], b[0]) + hw - X0) / s)), ja = Math.max(j0, Math.ceil((Math.min(a[1], b[1]) - hw - Y0) / s)), jb = Math.min(j1, Math.floor((Math.max(a[1], b[1]) + hw - Y0) / s));
+          for (let j = ja; j <= jb; j++) { const y = Y0 + j * s; for (let i = ia; i <= ib; i++) { const x = X0 + i * s, t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / L2)), ex = x - a[0] - t * vx, ey = y - a[1] - t * vy; if (ex * ex + ey * ey <= h2) C[j * W2 + i] = q.c; } } }
+        continue; }
+      const E = []; for (const R of q.g) for (let k = 0; k < R.length; k++) { const a = R[k], b = R[(k + 1) % R.length]; if (a[1] !== b[1]) E.push(a[0], a[1], b[0], b[1]); }   // (rings closed or not; holes and islands by even-odd)
+      const xs = []; for (let j = j0; j <= j1; j++) { const y = Y0 + j * s; xs.length = 0; for (let e = 0; e < E.length; e += 4) { const ay = E[e + 1], by = E[e + 3]; if ((ay > y) !== (by > y)) xs.push(E[e] + (y - ay) / (by - ay) * (E[e + 2] - E[e])); }
+        if (xs.length < 2) continue; xs.sort((a, b) => a - b); for (let m = 0; m + 1 < xs.length; m += 2) { const ia = Math.max(i0, Math.ceil((xs[m] - X0) / s)), ib = Math.min(i1, Math.floor((xs[m + 1] - X0) / s)); for (let i = ia; i <= ib; i++) C[j * W2 + i] = q.c; } }
+    }
+    return { f, W2, H2, s, C };
+  }
+  // each cell's n from the surface types under it: the mean of its samples' n (a type with no n, or none, takes n0); and how much of each type is in the model (m²)
+  function roughCells(sg, R, nOf, n0) { const W = sg.W, H = sg.H, f = R.f, W2 = R.W2, C = R.C, out = new Float32Array(W * H), area = {}, a1 = R.s * R.s, ff = f * f, nv = new Float32Array(256);
+    for (let c = 0; c < 256; c++) { const v = nOf(c); nv[c] = v > 0 ? v : n0; }
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (sg.act && !sg.act[k]) { out[k] = n0; continue; } let t = 0; for (let b = 0; b < f; b++) { const r0 = (j * f + b) * W2 + i * f; for (let a = 0; a < f; a++) { const c = C[r0 + a]; t += nv[c]; area[c] = (area[c] || 0) + a1; } } out[k] = t / ff; }
+    return { n: out, area }; }
   function padSurface(sg, base, pads, res) {
     const ps = (pads || []).filter(p => p.pts && p.pts.length >= 3); if (!ps.length) return null; const dx = sg.dx, W = sg.W, H = sg.H, act = sg.act;
     const gAt = (x, y) => { const fx = (x - sg.x0) / dx, fy = (y - sg.y0) / dx, i = Math.floor(fx), j = Math.floor(fy); if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) { const a = Math.round(fx), b = Math.round(fy); return a >= 0 && b >= 0 && a < W && b < H && act[b * W + a] ? base[b * W + a] : NaN; }
@@ -945,7 +971,8 @@ function GriddyCoreFactory() {
       this.h = new Float32Array(N);
       if (!c.lean) { this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N); this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1)); }   // (lean: the graphics card holds these)
       this.u = new Float32Array(N); this.v = new Float32Array(N); this.maxH = new Float32Array(N); this.maxV = new Float32Array(N); this.maxDV = new Float32Array(N); this.maxHz = new Uint8Array(N); this.vNow = 0; this.dvNow = 0;
-      this.n = c.n > 0 ? c.n : 0.04; this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
+      this.n = c.n > 0 ? c.n : 0.04; this.nr = null; if (c.nGrid && c.nGrid.length === N) { const r = this.nr = new Float32Array(N), n0 = this.n * this.n; let any = false; for (let k = 0; k < N; k++) { const v = c.nGrid[k] > 0 ? c.nGrid[k] : this.n; r[k] = v * v / n0; if (Math.abs(r[k] - 1) < 1e-5) r[k] = 1; else any = true; } if (!any) this.nr = null; }   // (nr: each cell's roughness, as (n / the n of the whole surface)², where the surface types set it)
+      this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
       this.dtMax = c.dtMax > 0 ? c.dtMax : Math.max(0.25, Math.min(5, c.dx / 1.5)); this.bcOpen = c.bcOpen !== false; this.sqS = Math.sqrt(c.bcSlope > 0 ? c.bcSlope : 0.01);
       this.fi = Math.min(1, Math.max(0, c.fi != null ? c.fi : 0.5)); this.ilP = (c.ilP != null ? c.ilP : 10) / 1000; this.clP = (c.clP != null ? c.clP : 2.5) / 1000 / 3600; this.ilI = (c.ilI != null ? c.ilI : 1) / 1000; this.remP = this.ilP; this.remI = this.ilI;
       // the storm: depth (m) in each step, and its running total
@@ -976,7 +1003,7 @@ function GriddyCoreFactory() {
     }
     step() {
       const W = this.W, H = this.H, dx = this.dx, zb = this.zb, h = this.h, act = this.act, W1 = W + 1;
-      const n2 = this.n * this.n, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
+      const n2 = this.n * this.n, nr = this.nr, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
       let dt = this.alpha * dx / Math.sqrt(G * Math.max(this.hmax, 0.005)); if (dt > this.dtMax) dt = this.dtMax; if (this.t + dt >= this.tEnd) { dt = this.tEnd - this.t; this.done = true; } if (!(dt > 0)) { this.done = true; return; }
       const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2, sx = this.sx, sy = this.sy, ux = this.ux, uy = this.uy, cf = fr * Math.sqrt(G), cf2 = cf * cf, cw = Math.min(cf, 1.7), cw2 = cw * cw;   // the most a face passes: critical flow (and over a check dam, the weir rate if that is less), as a multiple of depth^1.5
       // flows across the faces between cells: east–west …
@@ -986,7 +1013,7 @@ function GriddyCoreFactory() {
           const hl = h[c - 1], hr = h[c]; if (hl <= hmin && hr <= hmin) { nx[f] = 0; continue; }
           const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sx !== null && sx[f] > zm) { zm = sx[f]; wr = true; }   // a check dam on this face: water passes only over its crest, as over a weir
           let hf = (el > er ? el : er) - zm; if (ux !== null && hf > ux[f] - zm) hf = ux[f] - zm;   // under a building with an undercroft the opening stops at the soffit
-          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
+          if (hf > hmin) { const qo = qx[f], g2 = nr === null ? gf : gf * 0.5 * (nr[c - 1] + nr[c]); let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + g2 * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
           else nx[f] = 0;
         }
         nx[f] = 0;
@@ -999,15 +1026,15 @@ function GriddyCoreFactory() {
           const hl = h[f - W], hr = h[f]; if (hl <= hmin && hr <= hmin) { ny[f] = 0; continue; }
           const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sy !== null && sy[f] > zm) { zm = sy[f]; wr = true; }
           let hf = (el > er ? el : er) - zm; if (uy !== null && hf > uy[f] - zm) hf = uy[f] - zm;
-          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
+          if (hf > hmin) { const qo = qy[f], g2 = nr === null ? gf : gf * 0.5 * (nr[f - W] + nr[f]); let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + g2 * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
           else ny[f] = 0;
         }
       }
       if (this.wx) { const w = this.wx; for (let k = 0; k < w.length; k++) nx[w[k]] = 0; } if (this.wy) { const w = this.wy; for (let k = 0; k < w.length; k++) ny[w[k]] = 0; }
       // the open edges: out at normal depth
       const bx = this.bx, by = this.by, kb = this.bcOpen ? this.sqS / this.n : 0;
-      for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } nx[bx[k]] = q * bx[k + 2]; }
-      for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } ny[by[k]] = q * by[k + 2]; }
+      for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * (nr === null ? kb : kb / Math.sqrt(nr[bx[k + 1]])); } nx[bx[k]] = q * bx[k + 2]; }
+      for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * (nr === null ? kb : kb / Math.sqrt(nr[by[k + 1]])); } ny[by[k]] = q * by[k + 2]; }
       // new depths; if any cell would be drained below zero, hold its outflows back to what it has and work them again
       const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; this.update(nx, ny, h2, k1, ex, dx / dt * 0.999);
       if (this.gauges.length) for (let g = 0; g < this.gauges.length; g++) { const G_ = this.gauges[g]; let s = 0; for (let i = 0; i < G_.fx.length; i++) s += nx[G_.fx[i]] * G_.sx[i]; for (let i = 0; i < G_.fy.length; i++) s += ny[G_.fy[i]] * G_.sy[i]; this.gq[g] = s * dx; }
@@ -1148,22 +1175,22 @@ function GriddyCoreFactory() {
   const GS = {
     // the flow across the west and the south face of each cell (the edge of the grid has a column and a row of faces to itself)
     flux: fs => GS_HEAD + (fs ? '#define FACES\n' : '') + `uniform sampler2D uH, uZ, uQ, uS; uniform ivec2 uSize; uniform float uGdt, uGf, uTh, uThc, uHmin, uCf, uCw, uKb; out vec4 o;
-    void cell(ivec2 p, out float h, out float z, out bool a) { if (p.x < 0 || p.y < 0 || p.x >= uSize.x || p.y >= uSize.y) { h = 0.0; z = 1e30; a = false; return; } vec4 t = texelFetch(uZ, p, 0); z = t.r; a = t.g > 0.5; h = texelFetch(uH, p, 0).r; }
-    float face(float hl, float zl, bool al, float hr, float zr, bool ar, float qo, float qn, float crest, float soff) {
+    void cell(ivec2 p, out float h, out float z, out bool a, out float r) { if (p.x < 0 || p.y < 0 || p.x >= uSize.x || p.y >= uSize.y) { h = 0.0; z = 1e30; a = false; r = 1.0; return; } vec4 t = texelFetch(uZ, p, 0); z = t.r; a = t.g > 0.5; r = t.a; h = texelFetch(uH, p, 0).r; }
+    float face(float hl, float zl, bool al, float rl, float hr, float zr, bool ar, float rr, float qo, float qn, float crest, float soff) {
       if (al && ar) { if (hl <= uHmin && hr <= uHmin) return 0.0;
         float el = zl + hl, er = zr + hr, zm = max(zl, zr); bool wr = false; if (crest > zm) { zm = crest; wr = true; }   /* a check dam (or a wall, a crest out of reach) on the face */
         float hf = min(max(el, er) - zm, soff - zm); if (!(hf > uHmin)) return 0.0;   /* under an undercroft the opening stops at the soffit */
-        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
+        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * 0.5 * (rl + rr) * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
       if (!(uKb > 0.0)) return 0.0;   /* an open edge: out at normal depth */
-      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb : 0.0; return 0.0; }
-    void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs; bool ac, aw, asf; cell(p, hc, zc, ac); cell(p - ivec2(1, 0), hw, zw, aw); cell(p - ivec2(0, 1), hs, zs, asf);
+      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb / sqrt(rl) : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb / sqrt(rr) : 0.0; return 0.0; }
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs, rc, rw, rs; bool ac, aw, asf; cell(p, hc, zc, ac, rc); cell(p - ivec2(1, 0), hw, zw, aw, rw); cell(p - ivec2(0, 1), hs, zs, asf, rs);
       vec2 q0 = texelFetch(uQ, p, 0).rg; float qxn = (p.x > 0 ? texelFetch(uQ, p - ivec2(1, 0), 0).r : 0.0) + (p.x < uSize.x ? texelFetch(uQ, p + ivec2(1, 0), 0).r : 0.0), qyn = (p.y > 0 ? texelFetch(uQ, p - ivec2(0, 1), 0).g : 0.0) + (p.y < uSize.y ? texelFetch(uQ, p + ivec2(0, 1), 0).g : 0.0);
       #ifdef FACES
       vec4 s = texelFetch(uS, p, 0);
       #else
       vec4 s = vec4(-1e30, -1e30, 1e30, 1e30);
       #endif
-      o = vec4(p.y < uSize.y ? face(hw, zw, aw, hc, zc, ac, q0.r, qxn, s.r, s.b) : 0.0, p.x < uSize.x ? face(hs, zs, asf, hc, zc, ac, q0.g, qyn, s.g, s.a) : 0.0, 0.0, 1.0); }`,
+      o = vec4(p.y < uSize.y ? face(hw, zw, aw, rw, hc, zc, ac, rc, q0.r, qxn, s.r, s.b) : 0.0, p.x < uSize.x ? face(hs, zs, asf, rs, hc, zc, ac, rc, q0.g, qyn, s.g, s.a) : 0.0, 0.0, 1.0); }`,
     // how far a cell's outflows are held back: to what it holds, so no cell is drained below zero whatever its neighbours send it
     hold: GS_HEAD + `uniform sampler2D uH, uZ, uQ; uniform ivec2 uSize; uniform float uAv; out vec4 o;
     void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (p.x >= uSize.x || p.y >= uSize.y || texelFetch(uZ, p, 0).g < 0.5) { o = vec4(1.0); return; }
@@ -1205,7 +1232,7 @@ function GriddyCoreFactory() {
       const fbo = (...ts) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)); gl.drawBuffers(ts.map((t, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('the graphics card cannot draw into the textures the solver needs'); F.push(f); return f; };
       // the ground (less its lowest level, to keep what a 32-bit number can hold for the water), which cells are in, and which of their faces are open edges
       let zr = Infinity; for (let k = 0; k < N; k++) if (c.act[k] && c.zb[k] < zr) zr = c.zb[k]; if (!(zr < Infinity)) zr = 0; this.zr = zr;
-      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0;
+      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0; Z[o + 3] = a && this.nr ? this.nr[k] : 1;   // (alpha: the cell's roughness against the surface's)
         if (a) Z[o + 2] = (i > 0 && c.act[k - 1] ? 0 : 1) + (i < W - 1 && c.act[k + 1] ? 0 : 2) + (j > 0 && c.act[k - W] ? 0 : 4) + (j < H - 1 && c.act[k + W] ? 0 : 8); }
       this.tZ = tex(gl.RGBA32F, gl.RGBA, Z);
       // what stands on the faces: a wall (a crest out of reach), a check dam's crest, the soffit of an undercroft
@@ -1365,7 +1392,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;

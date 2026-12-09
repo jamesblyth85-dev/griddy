@@ -370,6 +370,8 @@ canvas#gl.drag{cursor:grabbing}
 #smScale i{display:block;height:7px;border:2px solid #fff;border-top:0;box-shadow:0 1px 0 rgba(0,0,0,.6)}
 #smNote{position:absolute;right:14px;bottom:10px;z-index:2;font-size:11px;color:#e6e6e6;background:rgba(20,20,20,.72);padding:3px 9px;border-radius:10px;max-width:calc(100% - 180px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #smN{position:absolute;right:16px;top:14px;z-index:2;width:40px;height:40px;pointer-events:none}
+#roughTbl{width:100%;border-collapse:collapse;margin-top:2px}#roughTbl td{padding:3px 4px;border-bottom:1px solid #353535;text-align:left;vertical-align:middle}#roughTbl td:nth-child(3){text-align:right;white-space:nowrap}
+#roughTbl input{width:74px;height:28px;background:var(--c0);color:var(--t0);border:1px solid var(--c4);border-radius:4px;padding:0 6px;font-size:13px}
 #mapBox{position:absolute;inset:0;z-index:0}
 #hero.noMap #mapBox{display:none}
 #hmLay{position:absolute;top:14px;right:14px;z-index:3;display:flex;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.3)}
@@ -607,7 +609,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 35 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 36 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -1047,6 +1049,32 @@ function GriddyCoreFactory() {
   // Returns { z, mask (1 pad, 2 batter), cut, fill (m³), per: [{ area, cut, fill, lo, hi }] }
   // the earthworks as they are drawn: the same pads, worked on a fine lattice (about 0.25 m) from the ground read between the cells, so the top, its edge and the
   // batters show smooth; the water still runs on the grid (applyPads). Returns the lattice: levels Z, F (0 ground, 1 pad top, 2 batter) and the ground G
+  // the surface types, laid on the grid finer than its cells (up to 4 × 4 samples a cell, no finer than 1 m), so a cell can be part road and part lawn:
+  // feats [{ c (a type, 1–255), r (its rank: higher is laid over lower), t ('poly' | 'line'), w (a line's width, m), g (rings or lines, in the grid's metres) }]
+  function roughRaster(sg, feats) {
+    const W = sg.W, H = sg.H, dx = sg.dx; let f = Math.min(4, Math.max(1, Math.ceil(dx / 1 - 1e-9))); while (f > 1 && W * H * f * f > 3.2e7) f--;
+    const W2 = W * f, H2 = H * f, s = dx / f, X0 = sg.x0 - dx / 2 + s / 2, Y0 = sg.y0 - dx / 2 + s / 2, C = new Uint8Array(W2 * H2);
+    const L = feats.filter(q => q && q.c > 0 && q.g && q.g.length).map((q, i) => ({ q, i })).sort((a, b) => (a.q.r || 0) - (b.q.r || 0) || a.i - b.i);
+    for (const { q } of L) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const R of q.g) for (const p of R) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+      const hw = q.t === 'line' ? Math.max((q.w || 1) / 2, s * 0.5) : 0; x0 -= hw; y0 -= hw; x1 += hw; y1 += hw;
+      const i0 = Math.max(0, Math.ceil((x0 - X0) / s)), i1 = Math.min(W2 - 1, Math.floor((x1 - X0) / s)), j0 = Math.max(0, Math.ceil((y0 - Y0) / s)), j1 = Math.min(H2 - 1, Math.floor((y1 - Y0) / s)); if (i0 > i1 || j0 > j1) continue;
+      if (q.t === 'line') { const h2 = hw * hw;
+        for (const P of q.g) for (let k = 0; k + 1 < P.length; k++) { const a = P[k], b = P[k + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1e-12;
+          const ia = Math.max(i0, Math.ceil((Math.min(a[0], b[0]) - hw - X0) / s)), ib = Math.min(i1, Math.floor((Math.max(a[0], b[0]) + hw - X0) / s)), ja = Math.max(j0, Math.ceil((Math.min(a[1], b[1]) - hw - Y0) / s)), jb = Math.min(j1, Math.floor((Math.max(a[1], b[1]) + hw - Y0) / s));
+          for (let j = ja; j <= jb; j++) { const y = Y0 + j * s; for (let i = ia; i <= ib; i++) { const x = X0 + i * s, t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / L2)), ex = x - a[0] - t * vx, ey = y - a[1] - t * vy; if (ex * ex + ey * ey <= h2) C[j * W2 + i] = q.c; } } }
+        continue; }
+      const E = []; for (const R of q.g) for (let k = 0; k < R.length; k++) { const a = R[k], b = R[(k + 1) % R.length]; if (a[1] !== b[1]) E.push(a[0], a[1], b[0], b[1]); }   // (rings closed or not; holes and islands by even-odd)
+      const xs = []; for (let j = j0; j <= j1; j++) { const y = Y0 + j * s; xs.length = 0; for (let e = 0; e < E.length; e += 4) { const ay = E[e + 1], by = E[e + 3]; if ((ay > y) !== (by > y)) xs.push(E[e] + (y - ay) / (by - ay) * (E[e + 2] - E[e])); }
+        if (xs.length < 2) continue; xs.sort((a, b) => a - b); for (let m = 0; m + 1 < xs.length; m += 2) { const ia = Math.max(i0, Math.ceil((xs[m] - X0) / s)), ib = Math.min(i1, Math.floor((xs[m + 1] - X0) / s)); for (let i = ia; i <= ib; i++) C[j * W2 + i] = q.c; } }
+    }
+    return { f, W2, H2, s, C };
+  }
+  // each cell's n from the surface types under it: the mean of its samples' n (a type with no n, or none, takes n0); and how much of each type is in the model (m²)
+  function roughCells(sg, R, nOf, n0) { const W = sg.W, H = sg.H, f = R.f, W2 = R.W2, C = R.C, out = new Float32Array(W * H), area = {}, a1 = R.s * R.s, ff = f * f, nv = new Float32Array(256);
+    for (let c = 0; c < 256; c++) { const v = nOf(c); nv[c] = v > 0 ? v : n0; }
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = j * W + i; if (sg.act && !sg.act[k]) { out[k] = n0; continue; } let t = 0; for (let b = 0; b < f; b++) { const r0 = (j * f + b) * W2 + i * f; for (let a = 0; a < f; a++) { const c = C[r0 + a]; t += nv[c]; area[c] = (area[c] || 0) + a1; } } out[k] = t / ff; }
+    return { n: out, area }; }
   function padSurface(sg, base, pads, res) {
     const ps = (pads || []).filter(p => p.pts && p.pts.length >= 3); if (!ps.length) return null; const dx = sg.dx, W = sg.W, H = sg.H, act = sg.act;
     const gAt = (x, y) => { const fx = (x - sg.x0) / dx, fy = (y - sg.y0) / dx, i = Math.floor(fx), j = Math.floor(fy); if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) { const a = Math.round(fx), b = Math.round(fy); return a >= 0 && b >= 0 && a < W && b < H && act[b * W + a] ? base[b * W + a] : NaN; }
@@ -1661,7 +1689,8 @@ function GriddyCoreFactory() {
       this.h = new Float32Array(N);
       if (!c.lean) { this.h2 = new Float32Array(N); this.fixQ = new Int32Array(2 * N + 8); this.fixS = new Uint8Array(N); this.qx = new Float32Array((W + 1) * H); this.qx2 = new Float32Array((W + 1) * H); this.qy = new Float32Array(W * (H + 1)); this.qy2 = new Float32Array(W * (H + 1)); }   // (lean: the graphics card holds these)
       this.u = new Float32Array(N); this.v = new Float32Array(N); this.maxH = new Float32Array(N); this.maxV = new Float32Array(N); this.maxDV = new Float32Array(N); this.maxHz = new Uint8Array(N); this.vNow = 0; this.dvNow = 0;
-      this.n = c.n > 0 ? c.n : 0.04; this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
+      this.n = c.n > 0 ? c.n : 0.04; this.nr = null; if (c.nGrid && c.nGrid.length === N) { const r = this.nr = new Float32Array(N), n0 = this.n * this.n; let any = false; for (let k = 0; k < N; k++) { const v = c.nGrid[k] > 0 ? c.nGrid[k] : this.n; r[k] = v * v / n0; if (Math.abs(r[k] - 1) < 1e-5) r[k] = 1; else any = true; } if (!any) this.nr = null; }   // (nr: each cell's roughness, as (n / the n of the whole surface)², where the surface types set it)
+      this.hmin = c.hmin > 0 ? c.hmin : 0.001; this.alpha = c.alpha > 0 ? c.alpha : 0.55; this.theta = c.theta != null ? c.theta : 0.9; this.frMax = c.frMax > 0 ? c.frMax : 1;
       this.dtMax = c.dtMax > 0 ? c.dtMax : Math.max(0.25, Math.min(5, c.dx / 1.5)); this.bcOpen = c.bcOpen !== false; this.sqS = Math.sqrt(c.bcSlope > 0 ? c.bcSlope : 0.01);
       this.fi = Math.min(1, Math.max(0, c.fi != null ? c.fi : 0.5)); this.ilP = (c.ilP != null ? c.ilP : 10) / 1000; this.clP = (c.clP != null ? c.clP : 2.5) / 1000 / 3600; this.ilI = (c.ilI != null ? c.ilI : 1) / 1000; this.remP = this.ilP; this.remI = this.ilI;
       // the storm: depth (m) in each step, and its running total
@@ -1692,7 +1721,7 @@ function GriddyCoreFactory() {
     }
     step() {
       const W = this.W, H = this.H, dx = this.dx, zb = this.zb, h = this.h, act = this.act, W1 = W + 1;
-      const n2 = this.n * this.n, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
+      const n2 = this.n * this.n, nr = this.nr, hmin = this.hmin, th = this.theta, thc = (1 - th) * 0.5, fr = this.frMax;
       let dt = this.alpha * dx / Math.sqrt(G * Math.max(this.hmax, 0.005)); if (dt > this.dtMax) dt = this.dtMax; if (this.t + dt >= this.tEnd) { dt = this.tEnd - this.t; this.done = true; } if (!(dt > 0)) { this.done = true; return; }
       const qx = this.qx, qy = this.qy, nx = this.qx2, ny = this.qy2, gdt = G * dt / dx, gf = G * dt * n2, sx = this.sx, sy = this.sy, ux = this.ux, uy = this.uy, cf = fr * Math.sqrt(G), cf2 = cf * cf, cw = Math.min(cf, 1.7), cw2 = cw * cw;   // the most a face passes: critical flow (and over a check dam, the weir rate if that is less), as a multiple of depth^1.5
       // flows across the faces between cells: east–west …
@@ -1702,7 +1731,7 @@ function GriddyCoreFactory() {
           const hl = h[c - 1], hr = h[c]; if (hl <= hmin && hr <= hmin) { nx[f] = 0; continue; }
           const zl = zb[c - 1], zr = zb[c], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sx !== null && sx[f] > zm) { zm = sx[f]; wr = true; }   // a check dam on this face: water passes only over its crest, as over a weir
           let hf = (el > er ? el : er) - zm; if (ux !== null && hf > ux[f] - zm) hf = ux[f] - zm;   // under a building with an undercroft the opening stops at the soffit
-          if (hf > hmin) { const qo = qx[f]; let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
+          if (hf > hmin) { const qo = qx[f], g2 = nr === null ? gf : gf * 0.5 * (nr[c - 1] + nr[c]); let q = (th * qo + thc * (qx[f - 1] + qx[f + 1]) - gdt * hf * (er - el)) / (1 + g2 * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } nx[f] = q; }
           else nx[f] = 0;
         }
         nx[f] = 0;
@@ -1715,15 +1744,15 @@ function GriddyCoreFactory() {
           const hl = h[f - W], hr = h[f]; if (hl <= hmin && hr <= hmin) { ny[f] = 0; continue; }
           const zl = zb[f - W], zr = zb[f], el = zl + hl, er = zr + hr; let zm = zl > zr ? zl : zr, wr = false; if (sy !== null && sy[f] > zm) { zm = sy[f]; wr = true; }
           let hf = (el > er ? el : er) - zm; if (uy !== null && hf > uy[f] - zm) hf = uy[f] - zm;
-          if (hf > hmin) { const qo = qy[f]; let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + gf * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
+          if (hf > hmin) { const qo = qy[f], g2 = nr === null ? gf : gf * 0.5 * (nr[f - W] + nr[f]); let q = (th * qo + thc * (qy[f - W] + qy[f + W]) - gdt * hf * (er - el)) / (1 + g2 * (qo < 0 ? -qo : qo) / (hf * hf * Math.cbrt(hf))); const h3 = hf * hf * hf; if (q * q > (wr ? cw2 : cf2) * h3) { const qm = (wr ? cw : cf) * Math.sqrt(h3); q = q > 0 ? qm : -qm; } ny[f] = q; }
           else ny[f] = 0;
         }
       }
       if (this.wx) { const w = this.wx; for (let k = 0; k < w.length; k++) nx[w[k]] = 0; } if (this.wy) { const w = this.wy; for (let k = 0; k < w.length; k++) ny[w[k]] = 0; }
       // the open edges: out at normal depth
       const bx = this.bx, by = this.by, kb = this.bcOpen ? this.sqS / this.n : 0;
-      for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } nx[bx[k]] = q * bx[k + 2]; }
-      for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * kb; } ny[by[k]] = q * by[k + 2]; }
+      for (let k = 0; k < bx.length; k += 3) { const hc = h[bx[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * (nr === null ? kb : kb / Math.sqrt(nr[bx[k + 1]])); } nx[bx[k]] = q * bx[k + 2]; }
+      for (let k = 0; k < by.length; k += 3) { const hc = h[by[k + 1]]; let q = 0; if (hc > hmin && kb > 0) { const cb = Math.cbrt(hc); q = hc * cb * cb * (nr === null ? kb : kb / Math.sqrt(nr[by[k + 1]])); } ny[by[k]] = q * by[k + 2]; }
       // new depths; if any cell would be drained below zero, hold its outflows back to what it has and work them again
       const ex = this.rainStep(dt), k1 = dt / dx, h2 = this.h2; this.update(nx, ny, h2, k1, ex, dx / dt * 0.999);
       if (this.gauges.length) for (let g = 0; g < this.gauges.length; g++) { const G_ = this.gauges[g]; let s = 0; for (let i = 0; i < G_.fx.length; i++) s += nx[G_.fx[i]] * G_.sx[i]; for (let i = 0; i < G_.fy.length; i++) s += ny[G_.fy[i]] * G_.sy[i]; this.gq[g] = s * dx; }
@@ -1864,22 +1893,22 @@ function GriddyCoreFactory() {
   const GS = {
     // the flow across the west and the south face of each cell (the edge of the grid has a column and a row of faces to itself)
     flux: fs => GS_HEAD + (fs ? '#define FACES\n' : '') + `uniform sampler2D uH, uZ, uQ, uS; uniform ivec2 uSize; uniform float uGdt, uGf, uTh, uThc, uHmin, uCf, uCw, uKb; out vec4 o;
-    void cell(ivec2 p, out float h, out float z, out bool a) { if (p.x < 0 || p.y < 0 || p.x >= uSize.x || p.y >= uSize.y) { h = 0.0; z = 1e30; a = false; return; } vec4 t = texelFetch(uZ, p, 0); z = t.r; a = t.g > 0.5; h = texelFetch(uH, p, 0).r; }
-    float face(float hl, float zl, bool al, float hr, float zr, bool ar, float qo, float qn, float crest, float soff) {
+    void cell(ivec2 p, out float h, out float z, out bool a, out float r) { if (p.x < 0 || p.y < 0 || p.x >= uSize.x || p.y >= uSize.y) { h = 0.0; z = 1e30; a = false; r = 1.0; return; } vec4 t = texelFetch(uZ, p, 0); z = t.r; a = t.g > 0.5; r = t.a; h = texelFetch(uH, p, 0).r; }
+    float face(float hl, float zl, bool al, float rl, float hr, float zr, bool ar, float rr, float qo, float qn, float crest, float soff) {
       if (al && ar) { if (hl <= uHmin && hr <= uHmin) return 0.0;
         float el = zl + hl, er = zr + hr, zm = max(zl, zr); bool wr = false; if (crest > zm) { zm = crest; wr = true; }   /* a check dam (or a wall, a crest out of reach) on the face */
         float hf = min(max(el, er) - zm, soff - zm); if (!(hf > uHmin)) return 0.0;   /* under an undercroft the opening stops at the soffit */
-        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
+        float q = (uTh * qo + uThc * qn - uGdt * hf * (er - el)) / (1.0 + uGf * 0.5 * (rl + rr) * abs(qo) / (hf * hf * pow(hf, 0.33333334))), qm = (wr ? uCw : uCf) * hf * sqrt(hf); return clamp(q, -qm, qm); }
       if (!(uKb > 0.0)) return 0.0;   /* an open edge: out at normal depth */
-      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb : 0.0; return 0.0; }
-    void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs; bool ac, aw, asf; cell(p, hc, zc, ac); cell(p - ivec2(1, 0), hw, zw, aw); cell(p - ivec2(0, 1), hs, zs, asf);
+      if (al) return hl > uHmin ? hl * pow(hl, 0.6666667) * uKb / sqrt(rl) : 0.0; if (ar) return hr > uHmin ? -hr * pow(hr, 0.6666667) * uKb / sqrt(rr) : 0.0; return 0.0; }
+    void main() { ivec2 p = ivec2(gl_FragCoord.xy); float hc, zc, hw, zw, hs, zs, rc, rw, rs; bool ac, aw, asf; cell(p, hc, zc, ac, rc); cell(p - ivec2(1, 0), hw, zw, aw, rw); cell(p - ivec2(0, 1), hs, zs, asf, rs);
       vec2 q0 = texelFetch(uQ, p, 0).rg; float qxn = (p.x > 0 ? texelFetch(uQ, p - ivec2(1, 0), 0).r : 0.0) + (p.x < uSize.x ? texelFetch(uQ, p + ivec2(1, 0), 0).r : 0.0), qyn = (p.y > 0 ? texelFetch(uQ, p - ivec2(0, 1), 0).g : 0.0) + (p.y < uSize.y ? texelFetch(uQ, p + ivec2(0, 1), 0).g : 0.0);
       #ifdef FACES
       vec4 s = texelFetch(uS, p, 0);
       #else
       vec4 s = vec4(-1e30, -1e30, 1e30, 1e30);
       #endif
-      o = vec4(p.y < uSize.y ? face(hw, zw, aw, hc, zc, ac, q0.r, qxn, s.r, s.b) : 0.0, p.x < uSize.x ? face(hs, zs, asf, hc, zc, ac, q0.g, qyn, s.g, s.a) : 0.0, 0.0, 1.0); }`,
+      o = vec4(p.y < uSize.y ? face(hw, zw, aw, rw, hc, zc, ac, rc, q0.r, qxn, s.r, s.b) : 0.0, p.x < uSize.x ? face(hs, zs, asf, rs, hc, zc, ac, rc, q0.g, qyn, s.g, s.a) : 0.0, 0.0, 1.0); }`,
     // how far a cell's outflows are held back: to what it holds, so no cell is drained below zero whatever its neighbours send it
     hold: GS_HEAD + `uniform sampler2D uH, uZ, uQ; uniform ivec2 uSize; uniform float uAv; out vec4 o;
     void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (p.x >= uSize.x || p.y >= uSize.y || texelFetch(uZ, p, 0).g < 0.5) { o = vec4(1.0); return; }
@@ -1921,7 +1950,7 @@ function GriddyCoreFactory() {
       const fbo = (...ts) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); ts.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)); gl.drawBuffers(ts.map((t, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('the graphics card cannot draw into the textures the solver needs'); F.push(f); return f; };
       // the ground (less its lowest level, to keep what a 32-bit number can hold for the water), which cells are in, and which of their faces are open edges
       let zr = Infinity; for (let k = 0; k < N; k++) if (c.act[k] && c.zb[k] < zr) zr = c.zb[k]; if (!(zr < Infinity)) zr = 0; this.zr = zr;
-      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0;
+      const Z = new Float32Array(TW * TH * 4); for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) { const o = (j * TW + i) * 4, k = j * W + i, a = i < W && j < H && c.act[k]; Z[o] = a ? c.zb[k] - zr : 1e30; Z[o + 1] = a ? 1 : 0; Z[o + 3] = a && this.nr ? this.nr[k] : 1;   // (alpha: the cell's roughness against the surface's)
         if (a) Z[o + 2] = (i > 0 && c.act[k - 1] ? 0 : 1) + (i < W - 1 && c.act[k + 1] ? 0 : 2) + (j > 0 && c.act[k - W] ? 0 : 4) + (j < H - 1 && c.act[k + W] ? 0 : 8); }
       this.tZ = tex(gl.RGBA32F, gl.RGBA, Z);
       // what stands on the faces: a wall (a crest out of reach), a check dam's crest, the soffit of an undercroft
@@ -2081,7 +2110,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
@@ -2677,6 +2706,76 @@ function GriddySite(Core) {
   }
   const envelope = (b, wkid, pad) => ({ xmin: b[0] - (pad || 0), ymin: b[1] - (pad || 0), xmax: b[2] + (pad || 0), ymax: b[3] + (pad || 0), spatialReference: { wkid } });
 
+  /* ---------- the surface types, for the roughness: the State's land use mapping (QLUMP) under OpenStreetMap's roads, paths, parks, bush, water and buildings */
+  const LANDUSE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandUse/MapServer/0';
+  function luType(a) {   // a QLUMP land use (its primary, secondary and tertiary names, ALUM classes) as one of Griddy's surface types
+    const t = [a.tertiary, a.secondary, a.primary_].map(v => String(v || '').toLowerCase()).join(' | ');
+    if (/marsh|wetland|swamp|mangrove|saltpan|estuar|lake|reservoir|river|channel|aqueduct|water/.test(t)) return /marsh|wetland|swamp|saltpan/.test(t) ? 'scrub' : /mangrove/.test(t) ? 'bush' : 'water';
+    if (/residential|farm buildings|rural living/.test(t)) return 'res';
+    if (/road|railway|airport|transport|navigation/.test(t)) return /rail/.test(t) ? 'bare' : 'paved';
+    if (/commercial|manufactur|industr|utilit|service|mining|mine|quarr|waste|sewage/.test(t)) return /mining|mine|quarr/.test(t) ? 'bare' : 'paved';
+    if (/grazing|pasture/.test(t)) return 'pasture';
+    if (/crop|horticult|orchard|vine|sugar|cotton|cereal|irrigat|plantation|nursery|tree fruit/.test(t)) return /plantation/.test(t) ? 'bush' : 'crop';
+    if (/forest|conservation|nature|national park|protected|native|remnant|managed resource|minimal use|other minimal/.test(t)) return 'bush';
+    if (/recreation|park|sport|cemeter|turf|grass/.test(t)) return 'grass';
+    return '';
+  }
+  async function getLandUse(box, wkid, cell) {
+    const feats = await queryAll(LANDUSE, { where: '1=1', geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'primary_,secondary,tertiary,alum_code', outSR: wkid, geometryPrecision: 2, maxAllowableOffset: Math.max(0.25, (cell || 1) / 2) }, 10);
+    const out = []; for (const f of feats) { const a = f.attributes || {}, k = luType(a), g = ((f.geometry && f.geometry.rings) || []).filter(r => r.length >= 3); if (k && g.length) out.push({ k, src: 'lu', r: 1, t: 'poly', g, what: a.tertiary || a.secondary || a.primary_ || '' }); }
+    return out;
+  }
+  // a Mapbox vector tile (OpenFreeMap's OpenStreetMap tiles), read: its layers, each with its features' tags and geometry in tile units
+  function mvtRead(buf) {
+    const b = new Uint8Array(buf), td = new TextDecoder(), layers = {}; let p = 0;
+    const vi = () => { let r = 0, m = 1, x; do { x = b[p++]; r += (x & 0x7f) * m; m *= 128; } while (x & 0x80); return r; };
+    const skip = w => { if (w === 0) vi(); else if (w === 1) p += 8; else if (w === 2) { const l = vi(); p += l; } else if (w === 5) p += 4; else throw new Error('a vector tile that could not be read'); };
+    const str = () => { const l = vi(), v = td.decode(b.subarray(p, p + l)); p += l; return v; }, packed = () => { const l = vi(), e = p + l, a = []; while (p < e) a.push(vi()); return a; };
+    while (p < b.length) { const k = vi(); if (k >> 3 !== 3 || (k & 7) !== 2) { skip(k & 7); continue; }
+      const end = p + vi(), L = { name: '', extent: 4096, keys: [], vals: [], feats: [] };
+      while (p < end) { const k2 = vi(), f2 = k2 >> 3, w2 = k2 & 7;
+        if (f2 === 1) L.name = str(); else if (f2 === 3) L.keys.push(str()); else if (f2 === 5) L.extent = vi();
+        else if (f2 === 4) { const e = p + vi(); let v = null; while (p < e) { const k3 = vi(), f3 = k3 >> 3; if (f3 === 1) v = str(); else if (f3 === 2) { v = new DataView(b.buffer, b.byteOffset + p, 4).getFloat32(0, true); p += 4; } else if (f3 === 3) { v = new DataView(b.buffer, b.byteOffset + p, 8).getFloat64(0, true); p += 8; } else if (f3 === 4 || f3 === 5) v = vi(); else if (f3 === 6) { const z = vi(); v = z % 2 ? -(z + 1) / 2 : z / 2; } else if (f3 === 7) v = !!vi(); else skip(k3 & 7); } L.vals.push(v); }
+        else if (f2 === 2) { const e = p + vi(), F = { type: 0, tags: [], cmd: [] }; while (p < e) { const k3 = vi(), f3 = k3 >> 3, w3 = k3 & 7; if (f3 === 2 && w3 === 2) F.tags = packed(); else if (f3 === 3) F.type = vi(); else if (f3 === 4 && w3 === 2) F.cmd = packed(); else skip(w3); } L.feats.push(F); }
+        else skip(w2); }
+      layers[L.name] = L; }
+    return layers;
+  }
+  function mvtGeom(cmd) { const out = []; let x = 0, y = 0, cur = null, i = 0; const zz = v => v % 2 ? -(v + 1) / 2 : v / 2;
+    while (i < cmd.length) { const c = cmd[i++], id = c & 7, n = Math.floor(c / 8); if (id === 1 || id === 2) for (let k = 0; k < n; k++) { x += zz(cmd[i++]); y += zz(cmd[i++]); if (id === 1) { cur = [[x, y]]; out.push(cur); } else if (cur) cur.push([x, y]); } } return out; }
+  // OpenStreetMap's surface types: [layer, class] -> a surface type, its rank (laid over the lower) and a width for lines
+  const RW = { motorway: 24, trunk: 20, primary: 16, secondary: 13, tertiary: 11, minor: 8, service: 5, raceway: 10, busway: 8, track: 3, path: 2.2 }, WW = { river: 12, canal: 8, stream: 3, ditch: 1.5, drain: 1.5 };
+  function osmType(lay, tg) {
+    const c = tg.class, sc = tg.subclass || '';
+    if (lay === 'transportation') { if (tg.brunnel === 'tunnel' || tg.brunnel === 'bridge') return null; if (c === 'rail' || c === 'transit') return { k: 'bare', r: 5, w: 4 }; const w = RW[c]; if (!w) return null; const un = tg.surface === 'unpaved';
+      return { k: c === 'path' ? (un ? 'track' : 'path') : c === 'track' || un ? 'track' : 'road', r: 5, w }; }
+    if (lay === 'building') return { k: 'roof', r: 6 };
+    if (lay === 'water') return tg.brunnel === 'tunnel' ? null : { k: 'water', r: 4 };
+    if (lay === 'waterway') { const w = WW[c]; return w && tg.brunnel !== 'tunnel' ? { k: 'water', r: 4, w } : null; }
+    if (lay === 'landcover') { if (c === 'wood') return { k: 'bush', r: 3 }; if (c === 'farmland') return { k: 'crop', r: 3 }; if (c === 'wetland') return { k: sc === 'mangrove' ? 'bush' : 'scrub', r: 3 }; if (c === 'sand' || c === 'rock') return { k: 'bare', r: 3 };
+      if (c === 'grass') return { k: /scrub|heath|shrub|fell/.test(sc) ? 'scrub' : sc === 'farmland' ? 'pasture' : 'grass', r: 3 }; return null; }
+    if (lay === 'landuse') { if (/^(residential|garages|suburb|neighbourhood)$/.test(c)) return { k: 'res', r: 2 }; if (/^(commercial|retail|industrial|railway)$/.test(c)) return { k: 'paved', r: 2 }; if (/^(quarry)$/.test(c)) return { k: 'bare', r: 2 };
+      if (/^(cemetery|pitch|playground|stadium|zoo|theme_park)$/.test(c)) return { k: 'grass', r: 2 }; if (/^(school|university|college|hospital|kindergarten|library)$/.test(c)) return { k: 'res', r: 2 }; if (c === 'dam') return { k: 'water', r: 2 }; return null; }
+    return null;
+  }
+  async function getOsm(box, wkid) {
+    const zone = wkid >= 28300 && wkid < 28400 ? wkid - 28300 : wkid - 7800, Z = 14, n = 2 ** Z, ll = (E, N) => Core.tmInv(E, N, zone);
+    const cs = [ll(box[0], box[1]), ll(box[2], box[1]), ll(box[0], box[3]), ll(box[2], box[3])], lat0 = Math.min(...cs.map(q => q[0])), lat1 = Math.max(...cs.map(q => q[0])), lon0 = Math.min(...cs.map(q => q[1])), lon1 = Math.max(...cs.map(q => q[1]));
+    const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    const X0 = tx(lon0), X1 = tx(lon1), Y0 = ty(lat1), Y1 = ty(lat0); if ((X1 - X0 + 1) * (Y1 - Y0 + 1) > 64) throw new Error('the area is too big to fetch OpenStreetMap for');
+    const tj = await (await _fetch('https://tiles.openfreemap.org/planet')).json(), tpl = (tj.tiles || [])[0]; if (!tpl) throw new Error('OpenFreeMap gave no tiles');
+    const out = [], tiles = []; for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) tiles.push([x, y]);
+    await Promise.all(tiles.map(async ([x, y]) => { const r = await _fetch(tpl.replace('{z}', Z).replace('{x}', x).replace('{y}', y)); if (r.status === 404 || r.status === 204) return; if (!r.ok) throw new Error('OpenFreeMap tile ' + x + '/' + y + ': HTTP ' + r.status);
+      const T = mvtRead(await r.arrayBuffer());
+      for (const lay of ['landuse', 'landcover', 'water', 'waterway', 'transportation', 'building']) { const L = T[lay]; if (!L) continue; const ext = L.extent || 4096;
+        const toM = q => { const lon = (x + q[0] / ext) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + q[1] / ext) / n))) * 180 / Math.PI, m = Core.tmFwd(lat, lon, zone); return [m[0], m[1]]; };
+        for (const F of L.feats) { const tg = {}; for (let i = 0; i + 1 < F.tags.length; i += 2) tg[L.keys[F.tags[i]]] = L.vals[F.tags[i + 1]]; const ty2 = osmType(lay, tg); if (!ty2) continue;
+          const isLine = F.type === 2, isPoly = F.type === 3; if (!(isLine || isPoly) || (isLine && !ty2.w) || (isPoly && ty2.w && lay !== 'water')) { if (!(isPoly && lay === 'transportation')) continue; }
+          const g = mvtGeom(F.cmd).map(R => R.map(toM)).filter(R => R.length >= (isPoly ? 3 : 2)); if (!g.length) continue;
+          out.push({ k: ty2.k, src: 'osm', r: ty2.r, t: isLine ? 'line' : 'poly', w: isLine ? ty2.w : 0, g }); } } }));
+    return { feats: out, tiles: tiles.length };
+  }
+
   /* ---------- address search */
   function parseAddress(raw) {
     let s = String(raw || '').trim().replace(/\s+/g, ' ');
@@ -3112,14 +3211,14 @@ function GriddySite(Core) {
     return { net: { pits, pipes: outPipes }, info };
   }
 
-  return { SVC, SW, SWB, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, getBuildings, getDrainage, buildDrainage, lgaAt, swSources, swKind, SW, setFetch(f) { _fetch = f; } };
+  return { getLandUse, getOsm, mvtRead, mvtGeom, luType, osmType, SVC, SW, SWB, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, getBuildings, getDrainage, buildDrainage, lgaAt, swSources, swKind, SW, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 35;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 36;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -3198,7 +3297,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     e.res = { status: 'running', frames: [], live: null, gaugeIds: S.gauges.map(g => g.id), tEnd, outDt, maxH: null, maxV: null, maxHz: null, peaks: null, stats: null, t: 0, hold: {}, wall: performance.now(), pre: !!pre };
     const est = estSecs(sg.dx, N, tEnd), slow = est === est ? est > 90 : N > 300000 && (S.solver === 'cpu' || !S.useGpu), sg0 = pre && sg.pad ? Object.assign({}, sg, { zb: sg.z0 }) : null, bed = sg0 ? preBed() : (sg.zs || sg.zb), netRun = !S.netUse ? null : sg0 && S.net ? Core.prepNet(S.net, sg0, { outlets: M.outlets }) : S.netPrep; RUN.bed = pre ? bed : null;
     const uf = sg0 && sg.uc ? Core.underFaces(sg, sg.z0, sg.uc) : sg;
-    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, sx: pre ? null : sg.sx, sy: pre ? null : sg.sy, ux: uf.ux, uy: uf.uy, act: sg.act, n: M.n, fi: M.fi / 100, ilP: ilFor(e), clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, gauges: gaugeCfg(), blockage: M.blockage, ku: M.ku, gpu: S.gpuBad || !S.useGpu ? 'cpu' : S.solver };
+    const cfg = { W: sg.W, H: sg.H, dx: sg.dx, zb: bed, wx: sg.wx, wy: sg.wy, sx: pre ? null : sg.sx, sy: pre ? null : sg.sy, ux: uf.ux, uy: uf.uy, act: sg.act, n: M.n, nGrid: roughN(), fi: M.fi / 100, ilP: ilFor(e), clP: M.clP, ilI: M.ilI, bcOpen: M.bcOpen, bcSlope: M.bcSlope / 100, storm: { stepMin: e.storm.stepMin, mm: e.storm.mm }, tEnd, net: netRun, gauges: gaugeCfg(), blockage: M.blockage, ku: M.ku, gpu: S.gpuBad || !S.useGpu ? 'cpu' : S.solver };
     RUN.ev = e; RUN.state = 'running'; RUN.eng = spawnEngine(onEngine); RUN.last = { type: 'init', cfg, outDt, budget: RUN.eng.shim ? 20 : 28, gap: RUN.eng.shim ? 1 : 0, rate: fast ? 0 : tEnd / S.playSecs };
     RUN.eng.post(RUN.last); RUN.eng.post({ type: 'run' });
     if (e === cur()) { DISP.live = true; DISP.playing = false; } setStatus((pre ? 'Before: simulating ' : RUN.impact ? 'After: simulating ' : 'Simulating ') + e.name + ', ' + e.sub + (pre ? ' without ' + worksName() + ', ' : RUN.impact ? ' with ' + worksName() + ', ' : ' on ') + fN(sg.nAct, 0) + ' cells of ' + sg.dx + ' m…' + (slow ? ' At this cell size it takes a while. The run is kept as it goes: when it is done, Replay plays it at normal speed.' : '')); uiAll();
@@ -3295,7 +3394,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   function setSurface(g, name, keepNet) {
     if (!(g.n > 8)) throw new Error('that surface has no levels'); if (!g.fromSite) S.site = null; S.aerialBlob = null; S.aerialQld = null; S.aerialImp = null; PJ.handle = null; PJ.name = ''; S.src = g; S.srcName = name; S.epsg = g.epsg || null; S.cell = 'auto'; S.exAuto = true; S.probes = []; S.loc = null;
     if (!keepNet && S.net && (S.netInfo || !netFits(S.net, g))) { S.net = null; S.netName = ''; S.netInfo = null; }
-    if (!keepNet) { S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; S.dams = []; S.gauges = []; bldMenuClose(); beStop(); bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
+    if (!keepNet) { S.rough = null; roughSeq++; S.bld = null; S.bldMsg = ''; S.netMsg = ''; S.walls = []; S.pads = []; S.dsurf = null; S.dams = []; S.gauges = []; bldMenuClose(); beStop(); bldSeq++; netSeq++; S.bldBusy = S.netBusy = false; wallCancel(true); }
     rebuildGrid(); $('hero').hidden = true; setStatus(name + ': ' + fN(g.W, 0) + ' × ' + fN(g.H, 0) + ' levels at ' + +g.cx.toFixed(3) + ' m, ' + fN(g.zmin, 2) + ' to ' + fN(g.zmax, 2) + ' m. Simulation grid ' + S.sg.dx + ' m (' + fN(S.sg.nAct, 0) + ' cells).');
   }
   // a choice put to the user in a box over the page: resolves with the id of the button pressed (null for Esc or the ×)
@@ -3461,6 +3560,66 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   }
   let bldSeq = 0, netSeq = 0;
   // the State's building outlines over the model (the layer Groundwork draws)
+  /* ---------- the roughness of the surface: one Manning's n for all of it, or an n for each type of surface, from the State's land use mapping (QLUMP) with OpenStreetMap's
+     roads, paths, parks, bush, water and buildings over it (and any areas brought in from a file over those), laid on the grid finer than its cells */
+  const RT = [   // the surface types: [key, name, n, colour]; their order is their code (0: not mapped, which takes the n of the whole surface)
+    ['none', 'Not mapped (takes the whole-surface n)', 0, '#3b3b3b'], ['res', 'Residential lots (lawns, gardens, driveways)', 0.05, '#cdb88f'], ['paved', 'Commercial and industrial (mostly paved)', 0.025, '#9b90aa'],
+    ['grass', 'Grass, parks and sports fields', 0.035, '#9ccc65'], ['pasture', 'Pasture and grazing', 0.04, '#cfdc85'], ['crop', 'Crops and horticulture', 0.05, '#e6cd6e'], ['scrub', 'Scrub, heath and wetland', 0.07, '#6fae74'],
+    ['bush', 'Bushland and forest', 0.1, '#2f7d3a'], ['bare', 'Bare earth, sand, rock and rail', 0.025, '#b38463'], ['water', 'Water (creeks, ponds, channels)', 0.03, '#4fb3ff'], ['track', 'Tracks and unsealed roads', 0.025, '#a1887f'],
+    ['path', 'Paths and footways', 0.018, '#ececec'], ['road', 'Roads (sealed)', 0.016, '#5f5f5f'], ['roof', 'Roofs (buildings)', 0.016, '#d4572a']];
+  const UCOL = ['#ff8a65', '#ba68c8', '#4dd0e1', '#fff176', '#f06292', '#aed581', '#90a4ae', '#ffb74d'];
+  let roughSeq = 0;
+  const roughKeys = () => RT.map(r => r[0]).concat((S.rough && S.rough.user || []).map(u => 'u:' + u.name));
+  const roughCode = k => { const i = roughKeys().indexOf(k); return i > 0 && i < 256 ? i : 0; };
+  const roughNOf = k => { const R = S.rough, v = R && R.n && R.n[k]; if (v > 0) return v; const t = RT.find(r => r[0] === k); if (t) return t[2]; const u = R && (R.user || []).find(q => 'u:' + q.name === k); return u && u.n > 0 ? u.n : 0; };
+  const roughName = k => { const t = RT.find(r => r[0] === k); return t ? t[1] : String(k).replace(/^u:/, '') + ' (imported)'; };
+  const roughCol = k => { const t = RT.find(r => r[0] === k); if (t) return t[3]; const i = (S.rough.user || []).findIndex(q => 'u:' + q.name === k); return UCOL[(i < 0 ? 0 : i) % UCOL.length]; };
+  // the types laid on this grid (worked out again when the grid, the types or the buildings change), and each cell's n
+  function roughLaid() {
+    const R = S.rough, sg = S.sg; if (!R || !sg) return null; const key = [sg.W, sg.H, sg.dx, sg.x0, sg.y0, R.ver || 0, S.bld ? S.bld.list.length : 0].join();
+    if (R.cache && R.cache.key === key) return R.cache;
+    const F = R.feats.map(q => ({ c: roughCode(q.k), r: q.r, t: q.t, w: q.w, g: q.g })); if (S.bld && S.bld.list) for (const b of S.bld.list) F.push({ c: roughCode('roof'), r: 6.5, t: 'poly', g: b.rings || [b.ring] });   // (the State's LiDAR building outlines as well)
+    R.cache = { key, R: Core.roughRaster(sg, F), cells: null, nkey: '' }; return R.cache;
+  }
+  function roughN() {
+    const R = S.rough, sg = S.sg; if (!R || !R.on || !sg || !R.feats.length) return null; const L = roughLaid(), keys = roughKeys(), nk = JSON.stringify(R.n || {}) + S.model.n + keys.length + JSON.stringify((R.user || []).map(u => u.n));
+    if (!L.cells || L.nkey !== nk) { L.cells = Core.roughCells(sg, L.R, c => keys[c] ? roughNOf(keys[c]) : 0, S.model.n); L.nkey = nk; } return L.cells.n;
+  }
+  const roughStats = () => { const R = S.rough; if (!R || !S.sg || !R.feats.length) return null; const L = roughLaid(); if (!L.cells) L.cells = Core.roughCells(S.sg, L.R, c => { const k = roughKeys()[c]; return k ? roughNOf(k) : 0; }, S.model.n); return L.cells.area; };
+  function roughChanged(why) { const R = S.rough; if (R) { R.ver = (R.ver || 0) + 1; R.cache = null; } if (R && R.on) clearResults(why || 'The surface roughness changed'); uiAll(); }
+  async function fetchRough(quiet) {
+    const wk = surfWkid(), src = S.src; if (!S.sg) return null; if (!wk) { if (!quiet) setStatus('The surface types need a surface in MGA coordinates: a searched site, or a file that says its zone.', 'warn'); return null; }
+    const seq = ++roughSeq, box = surfBox(), pad = 5, b2 = [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad]; S.roughBusy = true; S.roughMsg = ''; if (S.pane === 'model') uiPane(); if (!quiet) busy('Fetching the surface types: the State\'s land use and OpenStreetMap…');
+    const [lu, osm] = await Promise.allSettled([Site.getLandUse(b2, wk, S.sg.dx), Site.getOsm(b2, wk)]); if (seq !== roughSeq || S.src !== src) return null;
+    S.roughBusy = false; if (!quiet) busy('');
+    const feats = [], info = { when: Date.now(), lu: lu.status === 'fulfilled' ? lu.value.length : null, osm: osm.status === 'fulfilled' ? osm.value.feats.length : null, err: [lu, osm].filter(x => x.status === 'rejected').map(x => String(x.reason && x.reason.message || x.reason)) };
+    if (lu.status === 'fulfilled') feats.push(...lu.value); if (osm.status === 'fulfilled') feats.push(...osm.value.feats);
+    if (!feats.length) { S.roughMsg = 'No surface types could be fetched' + (info.err.length ? ' (' + info.err.join('; ') + ')' : '') + ': the whole surface keeps one n.'; if (!quiet) setStatus(S.roughMsg, 'warn'); uiAll(); return null; }
+    const old = S.rough; S.rough = { on: true, feats: feats.concat(old ? old.feats.filter(q => q.src === 'user') : []), info, n: old ? old.n || {} : {}, user: old ? old.user || [] : [], ver: 1, cache: null };
+    roughChanged('The surface roughness changed'); const line = roughLine(); S.roughMsg = ''; if (!quiet) setStatus(line); return line;
+  }
+  const roughLine = () => { const I = S.rough.info, a = roughStats() || {}, keys = roughKeys(); let tot = 0, top = []; for (const c in a) { if (S.sg) tot += a[c]; top.push([+c, a[c]]); } top = top.filter(q => q[0] > 0).sort((p, q) => q[1] - p[1]).slice(0, 3);
+    return 'Surface types for the roughness: ' + [I.lu != null ? fN(I.lu, 0) + ' land use areas (Queensland)' : '', I.osm != null ? fN(I.osm, 0) + ' OpenStreetMap features' : ''].filter(Boolean).join(' and ') + (top.length ? '; mostly ' + top.map(q => roughName(keys[q[0]]).replace(/ \(.*\)$/, '').toLowerCase() + ' ' + Math.round(100 * q[1] / Math.max(1, tot)) + '%').join(', ') : '') + '. Each type has its own Manning\'s n (Model pane).'; };
+  // areas of your own, from a DXF or DWG (closed outlines, by layer) or a GeoJSON (polygons, by a name, class, type or layer property, or the file's name): each layer a type, with its own n, laid over the open data
+  async function importRough(f) {
+    const name = f.name, ext = (name.split('.').pop() || '').toLowerCase(), wk = surfWkid(), zone = wk >= 28300 && wk < 28400 ? wk - 28300 : wk - 7800, groups = new Map(), add = (lay, ring) => { lay = String(lay || name.replace(/\.[^.]+$/, '')).trim().slice(0, 40) || 'Imported'; if (!groups.has(lay)) groups.set(lay, []); groups.get(lay).push(ring); };
+    if (ext === 'dxf' || ext === 'dwg') { const b = new Uint8Array(await f.arrayBuffer()); let txt; if (isDwg(b, name)) { busy('Reading the DWG ' + name + ' (LibreDWG)…'); await tickUI(); txt = await dwgToDxf(b); } else txt = new TextDecoder().decode(b); for (const o of Core.dxfRings(txt)) add(o.lay, o.ring); }
+    else if (ext === 'geojson' || ext === 'json') { const J = JSON.parse(await f.text()), fs = J.type === 'FeatureCollection' ? J.features : J.type === 'Feature' ? [J] : [{ geometry: J, properties: {} }];
+      for (const F of fs) { const g = F && F.geometry, pr = (F && F.properties) || {}, lay = pr.name || pr.class || pr.type || pr.layer || pr.Name || pr.LAYER || ''; if (!g) continue; const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+        for (const P of polys) for (const R of P) add(lay, R.map(q => Math.abs(q[0]) <= 180 && Math.abs(q[1]) <= 90 ? (m => [m[0], m[1]])(Core.tmFwd(q[1], q[0], zone)) : [q[0], q[1]])); } }
+    else throw new Error('surface areas come as a DXF or DWG (closed outlines, a layer for each type) or a GeoJSON of polygons');
+    busy(''); if (!groups.size) throw new Error('no closed outlines were found in ' + name);
+    if (!S.rough) S.rough = { on: true, feats: [], info: {}, n: {}, user: [], ver: 1, cache: null }; const R = S.rough;
+    for (const [lay, rings] of groups) { if (!R.user.find(u => u.name === lay)) R.user.push({ name: lay, n: 0.05 }); R.feats = R.feats.filter(q => !(q.src === 'user' && q.k === 'u:' + lay)); R.feats.push({ k: 'u:' + lay, src: 'user', r: 9, t: 'poly', g: rings }); }
+    R.on = true; roughChanged('Surface areas were imported'); S.pane = 'model'; uiAll(); setStatus(name + ': ' + groups.size + ' surface type' + (groups.size > 1 ? 's' : '') + ' (' + [...groups.keys()].join(', ') + '), laid over the open data. Set their Manning\'s n under Model.');
+  }
+  // the types as a little map, for the Model pane
+  function roughPic(cv) {
+    const sg = S.sg, L = roughLaid(); if (!sg || !L) return; const R = L.R, keys = roughKeys(), sc = Math.min(1, 900 / Math.max(R.W2, R.H2)), w = Math.max(1, Math.round(R.W2 * sc)), h = Math.max(1, Math.round(R.H2 * sc)); cv.width = w; cv.height = h;
+    const x = cv.getContext('2d'), im = x.createImageData(w, h), col = keys.map(k => { const c = roughCol(k); return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; });
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const sj = Math.min(R.H2 - 1, Math.floor((h - 1 - j) / sc)), si = Math.min(R.W2 - 1, Math.floor(i / sc)), k = Math.floor(sj / R.f) * sg.W + Math.floor(si / R.f), o = (j * w + i) * 4; if (!sg.act[k]) { im.data[o + 3] = 0; continue; } const c = col[R.C[sj * R.W2 + si]] || col[0]; im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; im.data[o + 3] = 255; }
+    x.putImageData(im, 0, 0);
+  }
   async function fetchBuildings(quiet) {
     const wk = surfWkid(), src = S.src; if (!S.sg) return null; if (!wk) { S.bldMsg = 'Building outlines need a surface in MGA coordinates: a searched site, or a file that says its zone.'; if (!quiet) setStatus(S.bldMsg, 'warn'); return null; }
     const seq = ++bldSeq; S.bldBusy = true; S.bldMsg = ''; if (S.pane === 'surface') uiPane();
@@ -3492,8 +3651,8 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   const netLine = () => { const I = S.netInfo; return 'A network of ' + fN(I.pits, 0) + ' pits (' + fN(I.inlets, 0) + ' inlets) and ' + fN(I.pipes, 0) + ' pipes was built from ' + I.by.join(' and ') + ' open data'; };
   // a searched site gets its buildings and the council's network without being asked (a network that was imported is left as it is)
   async function autoSite(lead) {
-    const src = S.src; busy('Fetching the buildings and the council\'s pits and pipes…'); const [b, n] = await Promise.all([fetchBuildings(true), S.net ? null : fetchCouncil(true)]); if (S.src !== src) return; busy('');
-    const bits = []; if (b && S.sg.nBld) bits.push(bldLine()); else if (S.bldMsg) bits.push(S.bldMsg.replace(/\.$/, '')); if (n) bits.push(netLine() + ' (what is not recorded was filled in: see Network)'); else if (S.netMsg) bits.push(S.netMsg.replace(/\.$/, ''));
+    const src = S.src; busy('Fetching the buildings, the council\'s pits and pipes and the surface types…'); const [b, n, ro] = await Promise.all([fetchBuildings(true), S.net ? null : fetchCouncil(true), fetchRough(true).catch(() => null)]); if (S.src !== src) return; busy('');
+    const bits = []; if (b && S.sg.nBld) bits.push(bldLine()); else if (S.bldMsg) bits.push(S.bldMsg.replace(/\.$/, '')); if (n) bits.push(netLine() + ' (what is not recorded was filled in: see Network)'); else if (S.netMsg) bits.push(S.netMsg.replace(/\.$/, '')); if (ro && S.rough) bits.push(roughLine().replace(/\.$/, '').replace(/\. Each type.*$/, '') + ' (Model pane)');
     setStatus((lead ? lead + ' ' : '') + bits.join('. ') + '. Press Run.'); uiAll();
   }
   /* ---------- the pit or pipe under the pointer: what it is, what was assumed about it, and what it is carrying */
@@ -3900,7 +4059,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     return setDesign(g, name);
   }
   async function importFile(f, hint) {
-    const name = f.name, ext = (name.split('.').pop() || '').toLowerCase();
+    const name = f.name, ext = (name.split('.').pop() || '').toLowerCase(); if (hint === 'rough') return importRough(f);
     if (ext === 'dwg' || ext === 'dxf' || hint === 'pad' && /^(dwg|dxf)$/.test(ext)) { const b = new Uint8Array(await f.arrayBuffer()); if (isDwg(b, name)) { busy('Reading the DWG ' + name + ' (LibreDWG)…'); await tickUI(); return importFaces(await dwgToDxf(b), name, hint, true); } if (ext === 'dxf') return importFaces(new TextDecoder('utf-8').decode(b), name, hint); }
     if (ext === 'griddy' || hint === 'project') { const P = await readProject(f); await openProject(P, name); PJ.handle = null; return; }
     if (hint === 'pad') {   // for the earthworks: a project's pads, or a design surface in any form a surface is read in
@@ -4694,7 +4853,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
       cell: S.cell, exAuto: S.exAuto, ex: S.ex, cintSet: S.cintSet || 0, model: S.model, playSecs: S.playSecs,
       ifd: S.ifd.builtIn ? { builtIn: true } : S.ifd, ifdName: S.ifdName, hub: S.hub, hubSel: S.hubSel, loc: S.loc, arr: S.arr, arrName: S.arrName, arrInfo: S.arrInfo, rx: S.rx,
       events: S.events.map(e => ({ id: e.id, kind: e.kind, aep: e.aep, dur: e.dur, pattern: e.pattern, arrId: e.arrId, uplift: e.uplift, fileName: e.fileName, storm: e.kind === 'file' ? e.storm : null })), cur: S.cur,
-      net: S.net, netName: S.netName, netInfo: S.netInfo, netUse: S.netUse, bld: S.bld, bldOn: S.bldOn, bldH: S.bldH, walls: S.walls, pads: S.pads, padsOn: S.padsOn, padBat: S.padBat, padSeq: S.padSeq, dsurf: S.dsurf ? { g: S.dsurf.g, name: S.dsurf.name } : null, dams: S.dams, damH: S.damH, gauges: S.gauges, probes: S.probes,
+      rough: S.rough ? { on: S.rough.on, feats: S.rough.feats, info: S.rough.info, n: S.rough.n, user: S.rough.user } : null, net: S.net, netName: S.netName, netInfo: S.netInfo, netUse: S.netUse, bld: S.bld, bldOn: S.bldOn, bldH: S.bldH, walls: S.walls, pads: S.pads, padsOn: S.padsOn, padBat: S.padBat, padSeq: S.padSeq, dsurf: S.dsurf ? { g: S.dsurf.g, name: S.dsurf.name } : null, dams: S.dams, damH: S.damH, gauges: S.gauges, probes: S.probes,
       view: { cam: { tx: c.tx, ty: c.ty, tz: c.tz, dist: c.dist, az: c.az, el: c.el, plan: c.plan }, opt: { terrain: O.terrain, terrOff: O.terrOff, contours: O.contours, water: O.water, flow: O.flow, rain: O.rain, net: O.net, layer: O.layer, minD: O.minD, lots: O.lots, area: O.area, bld: O.bld, walls: O.walls, dams: O.dams, pads: O.pads, gauges: O.gauges, probes: O.probes, labels: O.labels, arrows: O.arrows, ext: O.ext } },
       perf: S.perf, results: S.events.map(e => { const r = e.res; if (r && r.status !== 'done') skipped++; return { res: r && r.status === 'done' && r.frames.length ? resOut(r) : null, base: e.base ? { maxH: e.base.maxH, maxV: e.base.maxV, maxDV: e.base.maxDV, maxHz: e.base.maxHz, stats: e.base.stats, bed: e.base.bed, wall: e.base.wall, gauges: e.base.gauges || null, gaugeIds: e.base.gaugeIds || null } : null }; }),
       cells: sg.W * sg.H, dx: sg.dx, aerial: null };
@@ -4722,6 +4881,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     S.src = g; S.srcName = P.srcName; S.site = P.site || null; S.surfaces = []; S.epsg = P.epsg; S.zone = P.zone || S.zone; S.datum = P.datum || S.datum; S.loc = P.loc || null;
     S.cell = P.cell; S.exAuto = P.exAuto; S.ex = P.ex; S.cintSet = P.cintSet || 0; Object.assign(S.model, P.model || {}); if (P.playSecs) S.playSecs = P.playSecs;
     S.ifd = P.ifd && !P.ifd.builtIn ? P.ifd : Core.BRIS_IFD; S.ifdName = P.ifdName || ''; S.hub = P.hub || null; S.hubSel = P.hubSel || ''; S.hubErr = null; S.arr = P.arr || []; S.arrName = P.arrName || ''; S.arrInfo = P.arrInfo || null; S.rx = P.rx || null; S.rxNote = null; S.tpErr = null;
+    S.rough = P.rough && P.rough.feats ? Object.assign({ n: {}, user: [], info: {} }, P.rough, { cache: null }) : null; roughSeq++;
     S.net = P.net || null; S.netName = P.netName || ''; S.netInfo = P.netInfo || null; S.netUse = P.netUse !== false; S.netMsg = ''; S.bld = P.bld || null; S.bldOn = P.bldOn !== false; S.bldH = P.bldH || 3; S.bldMsg = '';
     S.walls = P.walls || []; S.pads = P.pads || []; S.padsOn = P.padsOn !== false; S.padBat = P.padBat || 2; S.padSeq = P.padSeq || S.pads.length + 1; S.dsurf = P.dsurf && P.dsurf.g ? { g: Core.gridStats(P.dsurf.g), name: P.dsurf.name } : null; S.dams = P.dams || []; S.damH = P.damH || 0.5; S.gauges = P.gauges || []; S.probes = P.probes || [];
     S.events = (P.events || []).map(o => { const e = Object.assign({ res: null, base: null }, o); if (e.kind === 'file') { e.name = e.fileName; e.sub = Core.durLabel(Math.round(e.storm.durMin)) + ' · ' + fN(e.storm.total, 0) + ' mm'; } else refreshStorm(e); return e; }); evSeq = Math.max(0, ...S.events.map(e => e.id || 0)); if (!S.events.length) addEvent({});
@@ -4869,7 +5029,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
       H3('What worked it out'), P((E ? (E.engine === 'gpu' ? 'The last run was made on the graphics card' + (E.name ? ' (' + E.name + ')' : '') + ': the same equations in single precision, every cell at once, with the pits and pipes worked on the processor.' : 'The last run was made on the processor' + (E.why ? ' (' + E.why + ')' : '') + '.') : 'No run has been made yet.') + ' The graphics card is ' + (S.useGpu ? 'turned on in the settings' : 'turned off in the settings') + '. The two give the same depths to within a millimetre or two.'),
       H3('References'), UL(['Bates, P.D., Horritt, M.S. and Fewtrell, T.J. (2010). A simple inertial formulation of the shallow water equations for efficient two-dimensional flood inundation modelling. Journal of Hydrology 387, 33–45. https://doi.org/10.1016/j.jhydrol.2010.03.027', 'de Almeida, G.A.M., Bates, P., Freer, J.E. and Souvignet, M. (2012). Improving the stability of a simple formulation of the shallow water equations for 2-D flood modeling. Water Resources Research 48, W05528. https://doi.org/10.1029/2011WR011570', 'Ball, J. and others (editors) (2019). Australian Rainfall and Runoff: A Guide to Flood Estimation. Commonwealth of Australia (Geoscience Australia). https://arr.ga.gov.au/']));
     // 4
-    out.push(H2('4. Settings of the model'), T(['Setting', 'Value'], [['Cell size', sg.dx + ' m' + (S.cell === 'auto' ? ' (Auto)' : '')], ['Cells', fN(sg.nAct, 0) + ' in the area (' + sg.W + ' × ' + sg.H + ' over the rectangle round it)'], ['Area', haNum(A)], ['Coordinates', crsName(S.epsg)], ["Manning's n", String(M.n)], ['Impervious share', M.fi + '%'], ['Pervious initial loss', M.ilP + ' mm' + (M.ilBurst && S.rx && S.rx.pre ? ' (storm loss: the median pre-burst is taken off it for each storm, as listed in the rainfall report)' : '')], ['Pervious continuing loss', M.clP + ' mm/h'], ['Impervious initial loss', M.ilI + ' mm'],
+    out.push(H2('4. Settings of the model'), T(['Setting', 'Value'], [['Cell size', sg.dx + ' m' + (S.cell === 'auto' ? ' (Auto)' : '')], ['Cells', fN(sg.nAct, 0) + ' in the area (' + sg.W + ' × ' + sg.H + ' over the rectangle round it)'], ['Area', haNum(A)], ['Coordinates', crsName(S.epsg)], ["Manning's n", S.rough && S.rough.on && S.rough.feats.length ? 'by surface type: ' + (() => { const a = roughStats() || {}, keys = roughKeys(); let t = 0; for (const c in a) t += a[c]; return Object.keys(a).map(Number).sort((p, q) => a[q] - a[p]).filter(c => a[c] / Math.max(1, t) >= 0.005).map(c => roughName(keys[c]).replace(/ \(.*\)$/, '') + ' ' + (c ? roughNOf(keys[c]) : M.n) + ' (' + Math.round(100 * a[c] / Math.max(1, t)) + '%)').join('; '); })() : String(M.n)], ['Impervious share', M.fi + '%'], ['Pervious initial loss', M.ilP + ' mm' + (M.ilBurst && S.rx && S.rx.pre ? ' (storm loss: the median pre-burst is taken off it for each storm, as listed in the rainfall report)' : '')], ['Pervious continuing loss', M.clP + ' mm/h'], ['Impervious initial loss', M.ilI + ' mm'],
       ['Edges of the surface', M.bcOpen ? 'open: water leaves at normal depth' : 'closed'], M.bcOpen ? ['Edge slope', M.bcSlope + '%'] : null, ['Run on after the rain', M.runOn + ' min'], ['Building height', S.bldH + ' m' + (S.bld && S.bld.list.length ? '' : ' (no buildings on the model)')], np ? ['Inlet blockage', M.blockage + '%'] : null, np ? ['Pit loss factor Ku', String(M.ku)] : null, np ? ['Outlets', M.outlets === 'surface' ? 'all onto the surface' : M.outlets === 'leave' ? 'all leave the model' : 'headwalls onto the surface, other ends leave the model'] : null, np ? ['Network in the simulation', S.netUse ? 'yes' : 'no'] : null,
       ['Graphics card', S.useGpu && !S.gpuBad ? 'used where it can be' + (S.gpu && S.gpu.name ? ' (' + S.gpu.name + ', ' + (KIND[S.gpu.kind] || S.gpu.kind) + ')' : '') : 'not used: runs are on the processor'], ['Time step', '0.55 Δx / √(g h), at most ' + Math.max(0.25, Math.min(5, sg.dx / 1.5)).toFixed(2) + ' s'], ['Flow weighting (θ)', '0.9'], ['Least depth that moves', '1 mm'], ['Froude limit at a face', '1']]));
     // 5
@@ -5189,9 +5349,24 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     },
     model(b) {
       const M = S.model;
-      b.append(sub('Ground'), el('div', { class: 'grid' }, [field("Manning's n", num(M.n, { min: 0.01, max: 0.3, step: 0.005 }, v => setModel('n', v))), field('Impervious (%)', num(M.fi, { min: 0, max: 100, step: 5 }, v => setModel('fi', v)))]),
+      const R = S.rough, byType = !!(R && R.on), wk = surfWkid();
+      b.append(sub('Ground'), el('div', { class: 'seg', style: 'margin-bottom:8px' }, [[false, 'One n for the whole surface'], [true, 'n by surface type']].map(o => el('button', { type: 'button', class: byType === o[0] ? 'on' : '', id: o[0] ? 'roughOn' : 'roughOff', text: o[1], onclick: () => { if (o[0] && !(R && R.feats.length)) { if (S.roughBusy) return; if (!wk) return setStatus('The surface types need a surface in MGA coordinates (a searched site, or a file that says its zone). Or import areas of your own below.', 'warn'); fetchRough(); return; } if (R) { R.on = o[0]; clearResults('The surface roughness changed'); uiAll(); } } }))),
+        el('div', { class: 'grid' }, [field(byType ? "Manning's n, not mapped" : "Manning's n", num(M.n, { min: 0.01, max: 0.3, step: 0.005 }, v => setModel('n', v))), field('Impervious (%)', num(M.fi, { min: 0, max: 100, step: 5 }, v => setModel('fi', v)))]));
+      if (S.roughBusy) b.append(el('p', { class: 'hint', text: 'Fetching the surface types: the State\'s land use mapping and OpenStreetMap…' }));
+      else if (S.roughMsg) b.append(el('p', { class: 'hint warn', text: S.roughMsg }));
+      if (R && R.on && R.feats.length && S.sg) { const a = roughStats() || {}, keys = roughKeys(); let tot = 0; for (const c in a) tot += a[c];
+        const cv = el('canvas', { id: 'roughCv', style: 'width:100%;max-height:260px;object-fit:contain;image-rendering:pixelated;background:#1a1a1a;border:1px solid #444;border-radius:4px;display:block;margin:4px 0 8px' }); b.append(cv); requestAnimationFrame(() => roughPic(cv));
+        const rows = keys.map((k, c) => ({ k, c, a: a[c] || 0 })).filter(q => q.a > 0 || q.k.startsWith('u:')).sort((p, q) => q.a - p.a);
+        b.append(el('table', { class: 'tbl', id: 'roughTbl' }, rows.map(q => el('tr', null, [el('td', null, [el('span', { style: 'display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:' + roughCol(q.k) })]), el('td', { text: roughName(q.k), style: 'font-size:12px' }), el('td', { text: (tot ? Math.round(100 * q.a / tot) : 0) + '%', style: 'text-align:right;color:var(--t2)' }),
+          el('td', null, [q.c === 0 ? el('span', { text: fN(M.n, 3), style: 'color:var(--t2)' }) : num(+roughNOf(q.k).toFixed(4), { min: 0.008, max: 0.5, step: 0.001, style: 'width:72px', 'data-k': q.k, title: "Manning's n for " + roughName(q.k) }, v => { if (q.k.startsWith('u:')) { const u = R.user.find(t => 'u:' + t.name === q.k); if (u) u.n = v; } else R.n[q.k] = v; clearResults('The surface roughness changed'); uiAll(); })]),
+          el('td', null, q.k.startsWith('u:') ? [el('button', { type: 'button', class: 'bbX', text: '×', title: 'Take these areas out', onclick: () => { R.user = R.user.filter(t => 'u:' + t.name !== q.k); R.feats = R.feats.filter(t => t.k !== q.k); roughChanged('Surface areas were taken out'); } })] : [])]))));
+        b.append(el('div', { class: 'row', style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px' }, [wk ? el('button', { type: 'button', class: 'btn', text: 'Fetch the types again', onclick: () => fetchRough() }) : null, el('button', { type: 'button', class: 'btn', id: 'roughImp', text: 'Import areas (DXF, DWG, GeoJSON)', onclick: () => pickFiles('rough', '.dxf,.dwg,.geojson,.json') }), el('button', { type: 'button', class: 'btn', text: 'Default n values', onclick: () => { R.n = {}; clearResults('The surface roughness changed'); uiAll(); } })].filter(Boolean)),
+          el('p', { class: 'hint', text: 'Each cell takes the mean n of the types under it (laid ' + (roughLaid().R.f > 1 ? roughLaid().R.f + ' × ' + roughLaid().R.f + ' to a cell' : 'a sample to a cell') + '). Underneath is the State\'s land use mapping (QLUMP), which says how land is used, not what covers it, so a residential area is lawns, gardens and driveways together; over it OpenStreetMap\'s roads (by class, at a typical width), paths, parks, bush, water and buildings, then the State\'s building outlines, then any areas you import (a DXF or DWG layer, or a GeoJSON name, for each type). Land use © State of Queensland, CC BY; map data © OpenStreetMap contributors, ODbL.' })); }
+      else if (!S.roughBusy) b.append(el('div', { class: 'row', style: 'display:flex;gap:6px;flex-wrap:wrap' }, [el('button', { type: 'button', class: 'btn', id: 'roughFetch', text: 'Fetch the surface types', disabled: !wk, title: wk ? 'The State\'s land use and OpenStreetMap for the model' : 'Needs a surface in MGA coordinates', onclick: () => fetchRough() }), el('button', { type: 'button', class: 'btn', text: 'Import areas (DXF, DWG, GeoJSON)', onclick: () => pickFiles('rough', '.dxf,.dwg,.geojson,.json') })]),
+        el('p', { class: 'hint', text: 'By surface type, each cell gets a Manning\'s n from what covers it: roads, paths, roofs, lawns and gardens, grass, crops, scrub, bush and water, from the State\'s land use mapping and OpenStreetMap, or from areas you import.' }));
+      b.append(
         sub('Losses'), el('div', { class: 'grid three' }, [field('Pervious IL (mm)', num(M.ilP, { min: 0, max: 200, step: 1 }, v => setModel('ilP', v))), field('Pervious CL (mm/h)', num(M.clP, { min: 0, max: 50, step: 0.5 }, v => setModel('clP', v))), field('Impervious IL (mm)', num(M.ilI, { min: 0, max: 20, step: 0.5 }, v => setModel('ilI', v)))]),
-        el('p', { class: 'hint', text: 'Initial loss then continuing loss, as in ARR and DRAINS, applied to the rain before it lands. One roughness and one mix of pervious and impervious ground cover the whole surface.' }),
+        el('p', { class: 'hint', text: 'Initial loss then continuing loss, as in ARR and DRAINS, applied to the rain before it lands. One mix of pervious and impervious ground covers the whole surface.' }),
         el('label', { class: 'chk', title: 'ARR: a design burst starts after rain that has already fallen (the pre-burst), so the initial loss for the burst is the storm initial loss less the median pre-burst depth' }, [el('input', { type: 'checkbox', id: 'ilBurst', checked: !!(M.ilBurst && S.rx && S.rx.pre), disabled: !(S.rx && S.rx.pre), onchange: ev => setModel('ilBurst', ev.target.checked, 'The losses changed') }), 'Burst initial loss: take the median pre-burst off the pervious IL for each storm']),
         el('p', { class: 'hint', id: 'ilBurstNote', text: !(S.rx && S.rx.pre) ? 'Needs the median pre-burst depths: get the rainfall from the ARR Data Hub (Rainfall pane).' : (() => { const e = cur(), p = preFor(e); return !e ? '' : p ? 'For the selected storm (' + e.name + ', ' + Core.durLabel(e.dur) + '): median pre-burst ' + fN(p.mm, 1) + ' mm (ratio ' + p.ratio.toFixed(3) + ' of ' + fN(e.storm.total, 1) + ' mm), so the pervious IL ' + (M.ilBurst ? 'it runs with is ' + fN(ilFor(e), 1) + ' mm.' : 'would be ' + fN(Math.max(0, M.ilP - p.mm), 1) + ' mm.') : 'The selected storm is from a file: its IL is ' + M.ilP + ' mm.'; })() }),
         sub('Edges of the surface'), el('div', { class: 'grid' }, [el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: M.bcOpen, onchange: ev => setModel('bcOpen', ev.target.checked) }), 'Water can leave']), field('Edge slope (%)', num(M.bcSlope, { min: 0.01, max: 20, step: 0.1 }, v => setModel('bcSlope', v)))]),
@@ -5264,7 +5439,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
         + '<li><b>On the graphics card.</b> Where the browser can compute on the graphics card (WebGL2 with floating-point textures), the surface flow is worked there: every cell at once, three passes over the grid a step, the same equations and the same answers as on the processor to within the last millimetre (the card works in single precision). The pits and pipes stay on the processor, fed the depth at each pit every step. A few steps of each are timed at the start of a run and the faster one makes it; choose one or the other under Model. If the card drops a run part way, the run starts again on the processor.</li>'
         + '<li><b>Cell size and speed.</b> Any model can be stepped down to the finest cell its size allows, from 50 m to 0.1 m, up to ' + fN(maxCells(), 0) + ' cells on this device; sizes that would go over are greyed out. Auto takes the size nearest ' + fN(AUTO_CELLS(), 0) + ' cells. Halving the cell takes about eight times as long, so a fine run can be slow: it only has to be made once. The frames are kept, and <i>Replay</i> plays them back at normal speed until something in the model changes or you press Reset.</li>'
         + '<li><b>The start.</b> A street map of Brisbane: pan and zoom to find a site and click its lot (zoomed in to street level), or search for an address and the map flies down to it before the site map opens.</li>'
-        + '<li><b>Catchments.</b> Along the bottom of the site map, <b>Catchment to the lot</b>, <b>to a point</b> (click where the water drains to; the click is moved onto the flow line within a few metres) and <b>to a line</b> (click along a boundary, kerb, swale or fence) work out the land that drains there from the State\'s ground model (its pits filled, so every cell drains somewhere). The catchment is drawn on the map in blue, with a 20 m band round it dashed, and Griddy asks whether to use that extent as the simulation area. Say No to keep it on the map and look about, work out others, or draw the area yourself; click a catchment to be asked again. Pipes and kerbs that carry water across its edge are not in it.</li><li><b>Rainfall for a new area.</b> After a new simulation area Griddy asks where the rainfall should come from: all of it from the ARR Data Hub for the site (IFD, temporal patterns, losses and pre-burst), your own files, or the built-in Brisbane CBD table.</li>'
+        + '<li><b>Roughness by surface type.</b> Under Model, <b>n by surface type</b> gives each cell a Manning\'s n from what covers it. A searched site fetches the types by itself: the State\'s land use mapping (QLUMP) underneath, then OpenStreetMap\'s roads (by class, at a typical width), paths, parks, bush, water and buildings over it, then the State\'s building outlines, then any areas you import (a DXF or DWG with a layer for each type, or a GeoJSON of polygons). The types are laid on the grid finer than its cells (up to 4 × 4 samples a cell) and each cell takes the mean n of its samples. The table shows each type\'s share of the model and its n, which you can change; the map above it shows where they lie. Land use says how land is used, not what covers it, so a residential area is lawns, gardens and driveways together. Both solvers take the n of each cell (the mean of the two cells either side of a face).</li><li><b>Catchments.</b> Along the bottom of the site map, <b>Catchment to the lot</b>, <b>to a point</b> (click where the water drains to; the click is moved onto the flow line within a few metres) and <b>to a line</b> (click along a boundary, kerb, swale or fence) work out the land that drains there from the State\'s ground model (its pits filled, so every cell drains somewhere). The catchment is drawn on the map in blue, with a 20 m band round it dashed, and Griddy asks whether to use that extent as the simulation area. Say No to keep it on the map and look about, work out others, or draw the area yourself; click a catchment to be asked again. Pipes and kerbs that carry water across its edge are not in it.</li><li><b>Rainfall for a new area.</b> After a new simulation area Griddy asks where the rainfall should come from: all of it from the ARR Data Hub for the site (IFD, temporal patterns, losses and pre-burst), your own files, or the built-in Brisbane CBD table.</li>'
         + '<li><b>A survey or design surface on a searched site.</b> Import it (GeoTIFF, .asc, XYZ, LandXML, or DXF or DWG 3D faces) once the site is loaded. A DXF or DWG of 3D faces is asked first whether it is the existing surface or a design surface (a design surface goes under Earthworks, for the before and after). Griddy first settles its coordinates, as Groundwork does: what the file says, or the system that puts it on the site, converted exactly to the site\'s GDA2020 MGA (from GDA94 / MGA94, another zone, or latitude and longitude); or, for a survey in its own local datum, by fitting the lot boundary in it (or in the survey DXF or DWG you pick) to the property boundary and checking its levels against the LiDAR. Then it asks whether to merge it over the LiDAR: its levels replace the ground wherever the file has them, the ground around them, the buildings, the aerial and the council pits and pipes stay, and the step where they meet is reported. Several can be merged: under Surface they are listed top to bottom over the LiDAR, the higher one winning where they overlap; move them with ▲ ▼, untick one to leave it out for a while, or ✕ to remove it. Their extents are outlined in red on the model (Layers: Imported surface extents).</li><li><b>Your own aerial.</b> Under Surface, Aerial photo, import a GeoTIFF (RGB, grey or palette; uncompressed, LZW, Deflate or JPEG), or a TIFF picked together with its .tfw world file. It is laid over the State\'s aerial where it has a picture, converted from GDA94 or another zone where it says so.</li>'
         + '<li><b>Earthworks, before and after.</b> Under Earthworks, draw a pad on the model (click the corners; it is flat on top, at the level where its cut and fill balance and at least 0.5 m above the ground at its lowest corner). Right-click a pad (press and hold on a phone) for everything about it: its name, its level up or down, a level at each corner, its batters, balancing its cut and fill, adjusting its outline corner by corner, and removing it. It shows as worked earth, whatever the ground around it wears, or import the pads of a Sandpit project or a design surface. The earthworks become the ground: water runs over and round them. <i>Run before and after</i> runs the storm on the existing ground and then with the earthworks, and the heat maps then show each of water level, depth, velocity and D × V before, after and as the change (the change in water level is the afflux). <i>Save the report</i> makes an A3 PDF of a summary and those four sheets.</li>'
         + '<li><b>Flow gauges.</b> Under Results, <i>Draw a flow gauge</i> across a flow path. Every step of the run, the flow across each cell face the line crosses is added up, with the flow in any pipe that passes under it, and kept as a hydrograph: peak, time of peak and volume, before and after any works. In 3D the gauge stands as a see-through screen with a depth marker giving the flow and depth as the storm plays. A gauge drawn after a run is worked out from the saved frames until the storm is run again.</li>'
@@ -5490,7 +5665,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { OV, HMP, smAskYes, smAskNo, mapLayers, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { roughN, fetchRough, roughStats, OV, HMP, smAskYes, smAskNo, mapLayers, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();

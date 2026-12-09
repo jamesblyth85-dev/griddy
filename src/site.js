@@ -32,6 +32,76 @@ function GriddySite(Core) {
   }
   const envelope = (b, wkid, pad) => ({ xmin: b[0] - (pad || 0), ymin: b[1] - (pad || 0), xmax: b[2] + (pad || 0), ymax: b[3] + (pad || 0), spatialReference: { wkid } });
 
+  /* ---------- the surface types, for the roughness: the State's land use mapping (QLUMP) under OpenStreetMap's roads, paths, parks, bush, water and buildings */
+  const LANDUSE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandUse/MapServer/0';
+  function luType(a) {   // a QLUMP land use (its primary, secondary and tertiary names, ALUM classes) as one of Griddy's surface types
+    const t = [a.tertiary, a.secondary, a.primary_].map(v => String(v || '').toLowerCase()).join(' | ');
+    if (/marsh|wetland|swamp|mangrove|saltpan|estuar|lake|reservoir|river|channel|aqueduct|water/.test(t)) return /marsh|wetland|swamp|saltpan/.test(t) ? 'scrub' : /mangrove/.test(t) ? 'bush' : 'water';
+    if (/residential|farm buildings|rural living/.test(t)) return 'res';
+    if (/road|railway|airport|transport|navigation/.test(t)) return /rail/.test(t) ? 'bare' : 'paved';
+    if (/commercial|manufactur|industr|utilit|service|mining|mine|quarr|waste|sewage/.test(t)) return /mining|mine|quarr/.test(t) ? 'bare' : 'paved';
+    if (/grazing|pasture/.test(t)) return 'pasture';
+    if (/crop|horticult|orchard|vine|sugar|cotton|cereal|irrigat|plantation|nursery|tree fruit/.test(t)) return /plantation/.test(t) ? 'bush' : 'crop';
+    if (/forest|conservation|nature|national park|protected|native|remnant|managed resource|minimal use|other minimal/.test(t)) return 'bush';
+    if (/recreation|park|sport|cemeter|turf|grass/.test(t)) return 'grass';
+    return '';
+  }
+  async function getLandUse(box, wkid, cell) {
+    const feats = await queryAll(LANDUSE, { where: '1=1', geometry: envelope(box, wkid, 0), geometryType: 'esriGeometryEnvelope', inSR: wkid, spatialRel: 'esriSpatialRelIntersects', outFields: 'primary_,secondary,tertiary,alum_code', outSR: wkid, geometryPrecision: 2, maxAllowableOffset: Math.max(0.25, (cell || 1) / 2) }, 10);
+    const out = []; for (const f of feats) { const a = f.attributes || {}, k = luType(a), g = ((f.geometry && f.geometry.rings) || []).filter(r => r.length >= 3); if (k && g.length) out.push({ k, src: 'lu', r: 1, t: 'poly', g, what: a.tertiary || a.secondary || a.primary_ || '' }); }
+    return out;
+  }
+  // a Mapbox vector tile (OpenFreeMap's OpenStreetMap tiles), read: its layers, each with its features' tags and geometry in tile units
+  function mvtRead(buf) {
+    const b = new Uint8Array(buf), td = new TextDecoder(), layers = {}; let p = 0;
+    const vi = () => { let r = 0, m = 1, x; do { x = b[p++]; r += (x & 0x7f) * m; m *= 128; } while (x & 0x80); return r; };
+    const skip = w => { if (w === 0) vi(); else if (w === 1) p += 8; else if (w === 2) { const l = vi(); p += l; } else if (w === 5) p += 4; else throw new Error('a vector tile that could not be read'); };
+    const str = () => { const l = vi(), v = td.decode(b.subarray(p, p + l)); p += l; return v; }, packed = () => { const l = vi(), e = p + l, a = []; while (p < e) a.push(vi()); return a; };
+    while (p < b.length) { const k = vi(); if (k >> 3 !== 3 || (k & 7) !== 2) { skip(k & 7); continue; }
+      const end = p + vi(), L = { name: '', extent: 4096, keys: [], vals: [], feats: [] };
+      while (p < end) { const k2 = vi(), f2 = k2 >> 3, w2 = k2 & 7;
+        if (f2 === 1) L.name = str(); else if (f2 === 3) L.keys.push(str()); else if (f2 === 5) L.extent = vi();
+        else if (f2 === 4) { const e = p + vi(); let v = null; while (p < e) { const k3 = vi(), f3 = k3 >> 3; if (f3 === 1) v = str(); else if (f3 === 2) { v = new DataView(b.buffer, b.byteOffset + p, 4).getFloat32(0, true); p += 4; } else if (f3 === 3) { v = new DataView(b.buffer, b.byteOffset + p, 8).getFloat64(0, true); p += 8; } else if (f3 === 4 || f3 === 5) v = vi(); else if (f3 === 6) { const z = vi(); v = z % 2 ? -(z + 1) / 2 : z / 2; } else if (f3 === 7) v = !!vi(); else skip(k3 & 7); } L.vals.push(v); }
+        else if (f2 === 2) { const e = p + vi(), F = { type: 0, tags: [], cmd: [] }; while (p < e) { const k3 = vi(), f3 = k3 >> 3, w3 = k3 & 7; if (f3 === 2 && w3 === 2) F.tags = packed(); else if (f3 === 3) F.type = vi(); else if (f3 === 4 && w3 === 2) F.cmd = packed(); else skip(w3); } L.feats.push(F); }
+        else skip(w2); }
+      layers[L.name] = L; }
+    return layers;
+  }
+  function mvtGeom(cmd) { const out = []; let x = 0, y = 0, cur = null, i = 0; const zz = v => v % 2 ? -(v + 1) / 2 : v / 2;
+    while (i < cmd.length) { const c = cmd[i++], id = c & 7, n = Math.floor(c / 8); if (id === 1 || id === 2) for (let k = 0; k < n; k++) { x += zz(cmd[i++]); y += zz(cmd[i++]); if (id === 1) { cur = [[x, y]]; out.push(cur); } else if (cur) cur.push([x, y]); } } return out; }
+  // OpenStreetMap's surface types: [layer, class] -> a surface type, its rank (laid over the lower) and a width for lines
+  const RW = { motorway: 24, trunk: 20, primary: 16, secondary: 13, tertiary: 11, minor: 8, service: 5, raceway: 10, busway: 8, track: 3, path: 2.2 }, WW = { river: 12, canal: 8, stream: 3, ditch: 1.5, drain: 1.5 };
+  function osmType(lay, tg) {
+    const c = tg.class, sc = tg.subclass || '';
+    if (lay === 'transportation') { if (tg.brunnel === 'tunnel' || tg.brunnel === 'bridge') return null; if (c === 'rail' || c === 'transit') return { k: 'bare', r: 5, w: 4 }; const w = RW[c]; if (!w) return null; const un = tg.surface === 'unpaved';
+      return { k: c === 'path' ? (un ? 'track' : 'path') : c === 'track' || un ? 'track' : 'road', r: 5, w }; }
+    if (lay === 'building') return { k: 'roof', r: 6 };
+    if (lay === 'water') return tg.brunnel === 'tunnel' ? null : { k: 'water', r: 4 };
+    if (lay === 'waterway') { const w = WW[c]; return w && tg.brunnel !== 'tunnel' ? { k: 'water', r: 4, w } : null; }
+    if (lay === 'landcover') { if (c === 'wood') return { k: 'bush', r: 3 }; if (c === 'farmland') return { k: 'crop', r: 3 }; if (c === 'wetland') return { k: sc === 'mangrove' ? 'bush' : 'scrub', r: 3 }; if (c === 'sand' || c === 'rock') return { k: 'bare', r: 3 };
+      if (c === 'grass') return { k: /scrub|heath|shrub|fell/.test(sc) ? 'scrub' : sc === 'farmland' ? 'pasture' : 'grass', r: 3 }; return null; }
+    if (lay === 'landuse') { if (/^(residential|garages|suburb|neighbourhood)$/.test(c)) return { k: 'res', r: 2 }; if (/^(commercial|retail|industrial|railway)$/.test(c)) return { k: 'paved', r: 2 }; if (/^(quarry)$/.test(c)) return { k: 'bare', r: 2 };
+      if (/^(cemetery|pitch|playground|stadium|zoo|theme_park)$/.test(c)) return { k: 'grass', r: 2 }; if (/^(school|university|college|hospital|kindergarten|library)$/.test(c)) return { k: 'res', r: 2 }; if (c === 'dam') return { k: 'water', r: 2 }; return null; }
+    return null;
+  }
+  async function getOsm(box, wkid) {
+    const zone = wkid >= 28300 && wkid < 28400 ? wkid - 28300 : wkid - 7800, Z = 14, n = 2 ** Z, ll = (E, N) => Core.tmInv(E, N, zone);
+    const cs = [ll(box[0], box[1]), ll(box[2], box[1]), ll(box[0], box[3]), ll(box[2], box[3])], lat0 = Math.min(...cs.map(q => q[0])), lat1 = Math.max(...cs.map(q => q[0])), lon0 = Math.min(...cs.map(q => q[1])), lon1 = Math.max(...cs.map(q => q[1]));
+    const tx = lon => Math.floor((lon + 180) / 360 * n), ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
+    const X0 = tx(lon0), X1 = tx(lon1), Y0 = ty(lat1), Y1 = ty(lat0); if ((X1 - X0 + 1) * (Y1 - Y0 + 1) > 64) throw new Error('the area is too big to fetch OpenStreetMap for');
+    const tj = await (await _fetch('https://tiles.openfreemap.org/planet')).json(), tpl = (tj.tiles || [])[0]; if (!tpl) throw new Error('OpenFreeMap gave no tiles');
+    const out = [], tiles = []; for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) tiles.push([x, y]);
+    await Promise.all(tiles.map(async ([x, y]) => { const r = await _fetch(tpl.replace('{z}', Z).replace('{x}', x).replace('{y}', y)); if (r.status === 404 || r.status === 204) return; if (!r.ok) throw new Error('OpenFreeMap tile ' + x + '/' + y + ': HTTP ' + r.status);
+      const T = mvtRead(await r.arrayBuffer());
+      for (const lay of ['landuse', 'landcover', 'water', 'waterway', 'transportation', 'building']) { const L = T[lay]; if (!L) continue; const ext = L.extent || 4096;
+        const toM = q => { const lon = (x + q[0] / ext) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + q[1] / ext) / n))) * 180 / Math.PI, m = Core.tmFwd(lat, lon, zone); return [m[0], m[1]]; };
+        for (const F of L.feats) { const tg = {}; for (let i = 0; i + 1 < F.tags.length; i += 2) tg[L.keys[F.tags[i]]] = L.vals[F.tags[i + 1]]; const ty2 = osmType(lay, tg); if (!ty2) continue;
+          const isLine = F.type === 2, isPoly = F.type === 3; if (!(isLine || isPoly) || (isLine && !ty2.w) || (isPoly && ty2.w && lay !== 'water')) { if (!(isPoly && lay === 'transportation')) continue; }
+          const g = mvtGeom(F.cmd).map(R => R.map(toM)).filter(R => R.length >= (isPoly ? 3 : 2)); if (!g.length) continue;
+          out.push({ k: ty2.k, src: 'osm', r: ty2.r, t: isLine ? 'line' : 'poly', w: isLine ? ty2.w : 0, g }); } } }));
+    return { feats: out, tiles: tiles.length };
+  }
+
   /* ---------- address search */
   function parseAddress(raw) {
     let s = String(raw || '').trim().replace(/\s+/g, ' ');
@@ -467,6 +537,6 @@ function GriddySite(Core) {
     return { net: { pits, pipes: outPipes }, info };
   }
 
-  return { SVC, SW, SWB, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, getBuildings, getDrainage, buildDrainage, lgaAt, swSources, swKind, SW, setFetch(f) { _fetch = f; } };
+  return { getLandUse, getOsm, mvtRead, mvtGeom, luType, osmType, SVC, SW, SWB, parseAddress, findAddresses, suggestAddresses, getSubject, getLots, getContours, getDemSurveys, getDem, demCell, cropGrid, clipPaths, getEpochs, defaultEpoch, getAerial, aerialUrl, contourPicUrl, contourIndex, levelAt, contourGrid, inRing, ringArea, bboxOf, mgaWkid, getBuildings, getDrainage, buildDrainage, lgaAt, swSources, swKind, SW, setFetch(f) { _fetch = f; } };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddySite;

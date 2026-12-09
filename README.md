@@ -218,6 +218,10 @@ brand mark style.
 - **Walls:** a wall shuts the faces between the cells it passes between (a face is shut when
   the line joining the two cell middles crosses the wall), so no path round is left open and
   the wall takes up no room of its own.
+- **Roughness by surface type:** Manning's n for each cell, from the State's land use mapping (QLUMP) under
+  OpenStreetMap's roads, paths, parks, bush, water and buildings, the State's building outlines and any areas
+  imported (DXF/DWG layers, GeoJSON). Laid up to 4 × 4 samples a cell; each cell takes the mean n of its samples,
+  and each face the mean of the cells either side.
 - **Hazard:** H1 to H6 by the combined curves of ARR 2019 Book 6 Chapter 7.
 - **Ground from contours:** from each cell, sixteen lines are looked along both ways to the
   first contour each way; a line that finds two different levels gives a level by proportion,
