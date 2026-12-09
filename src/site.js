@@ -34,8 +34,9 @@ function GriddySite(Core) {
 
   /* ---------- the surface types, for the roughness: the State's land use mapping (QLUMP) under OpenStreetMap's roads, paths, parks, bush, water and buildings */
   const LANDUSE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandUse/MapServer/0';
-  function luType(a) {   // a QLUMP land use (its primary, secondary and tertiary names, ALUM classes) as one of Griddy's surface types
-    const t = [a.tertiary, a.secondary, a.primary_].map(v => String(v || '').toLowerCase()).join(' | ');
+  function luType(a) {   // a QLUMP land use (its primary, secondary and tertiary names, ALUM classes) as one of Griddy's surface types: the most particular name that says
+    for (const v of [a.tertiary, a.secondary, a.primary_]) { const k = luName(String(v || '').toLowerCase()); if (k) return k; } return ''; }
+  function luName(t) {
     if (/marsh|wetland|swamp|mangrove|saltpan|estuar|lake|reservoir|river|channel|aqueduct|water/.test(t)) return /marsh|wetland|swamp|saltpan/.test(t) ? 'scrub' : /mangrove/.test(t) ? 'bush' : 'water';
     if (/residential|farm buildings|rural living/.test(t)) return 'res';
     if (/road|railway|airport|transport|navigation/.test(t)) return /rail/.test(t) ? 'bare' : 'paved';
