@@ -93,6 +93,15 @@ svg{display:block}
 .gLays{display:flex;flex-direction:column;gap:5px;margin:6px 0 4px}
 .gLay{display:flex;align-items:center;gap:8px;padding:6px 7px;border:1px solid var(--c4);border-radius:6px;background:var(--c1,#1d1d1d)}
 .gLay.off{opacity:.55}
+.xRow{display:flex;align-items:center;gap:8px;padding:7px 8px;margin:0 0 5px;border:1px solid var(--c4);border-radius:6px;background:var(--c1,#1d1d1d)}
+.xRow .xTx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.xRow .xTx b{font-size:12.5px}
+.xRow .xTx small{font-size:11px;color:var(--t2);line-height:1.3}
+.xRow .xTx .xWhy{color:var(--warn)}
+.xRow.off .xTx b,.xRow.off .xTx small:not(.xWhy){opacity:.55}
+.xRow .xBt{flex:none;display:flex;flex-direction:column;gap:3px;align-items:stretch}
+.xRow .xBt .btn{white-space:nowrap;justify-content:center}
+#xAll{margin-top:4px}#xAll:disabled{opacity:.5;cursor:default}
 .gLay.base{border-style:dashed;background:transparent}
 .gLay .gOn{flex:none;width:18px;display:grid;place-items:center}
 .gLay .gTx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -653,7 +662,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 45 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 46 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -3553,7 +3562,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 45;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 46;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -4085,7 +4094,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
     const site = S.site; if (site && site.poly) ring(site.poly, '#ffffff', 1.6, [8 * dpr, 5 * dpr]); if (site && site.subj) for (const Rg of site.subj.rings) ring(Rg, '#ffd84a', 2.2);
     const m = clamp(Math.pow(10, Math.floor(Math.log10(120 / RM.k))), 1, 5000), len = (120 / RM.k >= 5 * m ? 5 : 120 / RM.k >= 2 * m ? 2 : 1) * m, px = len * k; x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(10 * dpr, Hd - 34 * dpr, px + 16 * dpr, 24 * dpr); x.fillStyle = '#fff'; x.fillRect(18 * dpr, Hd - 20 * dpr, px, 3 * dpr); x.font = (11 * dpr) + 'px Helvetica,Arial,sans-serif'; x.fillText(fN(len, 0) + ' m', 18 * dpr, Hd - 24 * dpr);
   }
-  function rmSave() { const cv = $('rmCv'); if (!cv) return; cv.toBlob(b => { if (!b) return; const a = el('a', { href: URL.createObjectURL(b), download: (baseName() || 'griddy') + ' surface types.png' }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }, 'image/png'); }
+  function rmSave() { const cv = $('rmCv'); if (!cv) return; cv.toBlob(b => { if (b) download(b, baseName() + '_surface_types_' + TAG + '.png'); }, 'image/png'); }
   addEventListener('resize', () => { if (RM.on) rmDraw(); }); addEventListener('keydown', e => { if (RM.on && e.key === 'Escape') { e.stopPropagation(); rmClose(); } }, true);
   /* ---------- report figures: depth, velocity, depth × velocity and flood level impact, drawn as in a flood report (PBG 24208-RPT-CV-002: TUFLOW results styled in QGIS):
      the classes and colours of those figures, multiplied over the aerial, the legend in a white box at the top left, the site lot in red, the pipes as green dashes, the property boundaries in black */
@@ -5125,12 +5134,13 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 
   /* ================================================================ export */
   const STAMP = 'Griddy ' + VERSION + ' · iteration ' + ITER, TAG = 'Griddy_' + VERSION + '_i' + ITER;   // on every export: in the content where the format has room, otherwise in the file name
-  const download = (blob, name) => { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+  let CAP = null;   // while Save everything runs, each file lands here instead of being downloaded
+  const download = (blob, name) => { if (CAP) { CAP.push({ name, blob }); return; } const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
   const baseName = () => (S.srcName || 'griddy').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'griddy';
   const evName = e => (e.name + '_' + e.sub.split(' · ')[0]).replace(/[^A-Za-z0-9.]+/g, '_').replace(/^_|_$/g, '');
   /* ---------- export for HEC-RAS (6.x): the terrain, the land cover, the pipe network, the 2D flow area and the rainfall, as GeoTIFFs, shapefiles and CSVs in the model's MGA zone,
      so a HEC-RAS 2D model can be built to match this one and check it */
-  const HX = { on: false, dT: null, dL: null, modelled: true };
+  const HX = { on: false, dT: null, dL: null, modelled: true }; let HX_RAW = null;
   const hxEpsg = () => { const w = surfWkid() || S.epsg; return (w >= 7846 && w <= 7859) || (w >= 28346 && w <= 28359) ? w : 0; };
   const HX_MAXPX = 4e7, HX_WALL = 2.0;
   // the resolutions offered: the ground's own, 0.5, 1 and 2 m and the model's cells, none finer than the ground and none too big
@@ -5249,7 +5259,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
         parts.push('rainfall: the selected storm as a hyetograph (time, incremental and cumulative depth, intensity), every storm event in one table, and every ARR pattern of the ensemble durations at the selected AEP in one table, as rain falls before losses. In HEC-RAS: Unsteady Flow Data, a Precipitation/Evapotranspiration boundary on the 2D area, paste the incremental depths.' + (E.length ? ' ensemble_peaks: for each ARR pattern, the peak flow at each flow gauge and the peak depth at each probe, with the mean, the median, the run above the median and the critical duration (the highest median).' : '')); }
       if (!files.length) { busy(''); return setStatus('Nothing to export.', 'warn'); }
       files.push({ name: (all ? '' : '') + 'README.txt', data: hxReadme(parts) });
-      const nm = baseName() + '_HEC-RAS_' + (all ? 'all' : what) + '_' + TAG + '.zip'; download(new Blob([Core.zipFiles(files)], { type: 'application/zip' }), nm); setStatus('Saved ' + nm + ': ' + files.length + ' files for HEC-RAS (see README.txt inside).');
+      if (HX_RAW) { HX_RAW.push(...files); busy(''); return; } const nm = baseName() + '_HEC-RAS_' + (all ? 'all' : what) + '_' + TAG + '.zip'; download(new Blob([Core.zipFiles(files)], { type: 'application/zip' }), nm); setStatus('Saved ' + nm + ': ' + files.length + ' files for HEC-RAS (see README.txt inside).');
     } catch (err) { setStatus('The HEC-RAS export failed: ' + (err && err.message || err), 'err'); }
     busy('');
   }
@@ -5933,9 +5943,46 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   }
   async function saveRainReport() { busy('Putting the rainfall report together…'); let html; try { html = await rainReportHtml(); } catch (e) { busy(''); return setStatus('The rainfall report could not be made: ' + (e && e.message || e), 'err'); } busy(''); download(new Blob([html], { type: 'text/html' }), (S.sg ? baseName() : 'Griddy') + '_rainfall_' + TAG + '.html'); setStatus('The rainfall report was saved as a web page: open it in a browser to read or print it.'); }
 
+  // every output of the tool in one zip, in folders: the reports, the flood maps, the results of each storm, the HEC-RAS files and the project
+  const XA = { busy: false };
+  async function exportAll() {
+    if (!S.sg) return setStatus('Make a simulation area first: there is nothing to export yet.', 'warn'); if (XA.busy) return; XA.busy = true; uiPane();
+    const out = [], keep = S.cur, log = [], wait = ms => new Promise(r => setTimeout(r, ms));
+    const take = async (folder, label, fn) => { busy('Saving everything: ' + label + '…'); await tickUI(); const n0 = CAP.length; let p = null; try { p = fn(); if (p && p.then) await p; } catch (err) { log.push(label + ': ' + (err && err.message || err)); }
+      const t0 = performance.now(), lim = p && p.then ? 600 : 60000; while (CAP.length === n0 && performance.now() - t0 < lim) await wait(100);
+      const got = CAP.splice(n0); if (!got.length) log.push(label + ': not made'); for (const f of got) out.push({ name: folder + '/' + f.name, blob: f.blob }); };
+    CAP = [];
+    try {
+      await take('1_reports', 'the rainfall report', saveRainReport); await take('1_reports', 'the data sources report', saveReport);
+      for (let i = 0; i < S.events.length; i++) if (impactReady(S.events[i])) { S.cur = i; await take('1_reports', 'the before and after report, ' + S.events[i].name, impactReport); }
+      S.cur = keep;
+      if (rfEvents().length) { const opened = !RF.on; if (opened) rfOpen(); await tickUI(); await take('2_flood_maps', 'the report figures', rfSaveAll); if (opened) rfClose(); }
+      { const e = cur(); if (e && e.res && e.res.status === 'done') await take('2_flood_maps', 'the heat map sheet', hmSave); }
+      if (S.rough && S.rough.feats.length) { const opened = !RM.on; if (opened) rmOpen(); await wait(700); rmDraw(); await take('2_flood_maps', 'the map of the surface types', rmSave); if (opened) rmClose(); }
+      for (let i = 0; i < S.events.length; i++) { const e = S.events[i], r = e.res; if (!r || !r.stats) continue; S.cur = i; const f = '3_results/' + evName(e);
+        await take(f, 'the results of ' + e.name, exportCsv); if (r.maxH) await take(f, 'the maximum depth grid of ' + e.name, exportAsc); if (S.gauges.length) await take(f, 'the hydrographs of ' + e.name, exportGauges);
+        const c = ensSummary(e) && ensCsv(e); if (c) out.push({ name: f + '/' + baseName() + '_' + evName(e) + '_ensemble_peaks_' + TAG + '.csv', blob: new Blob([c]) }); }
+      S.cur = keep; await take('3_results', 'a picture of the view', exportPng);
+      if (hxEpsg()) { busy('Saving everything: the HEC-RAS files…'); HX_RAW = []; try { await hxSave('all'); for (const f of HX_RAW) out.push({ name: '4_HEC-RAS/' + f.name, blob: new Blob([f.data]) }); } finally { HX_RAW = null; } }
+      else log.push('HEC-RAS: the model has no MGA zone');
+      busy('Saving everything: the project…'); await tickUI(); { const R = await projectBlob(); out.push({ name: '5_project/' + (PJ.name || baseName()) + '.griddy', blob: R.blob }); }
+      const readme = ['Griddy: every output of the model', STAMP + ', saved ' + new Date().toLocaleString('en-AU'), 'Site: ' + (S.srcName || ''), '',
+        '1_reports      the rainfall report and the data sources report (web pages: open in a browser to read or print), and the before and after report (A3 PDF) for each storm run with its works',
+        '2_flood_maps   the report figures (depth, velocity, hazard D x V and afflux, A4 PDF, framed as in the figure window), the heat map sheet of the selected storm (A3 picture) and the map of the surface types',
+        '3_results      for each storm run: the results (CSV), the maximum depth grid (ESRI ASCII grid), the flow gauge hydrographs (CSV) and the ARR ensemble peaks (CSV); and a picture of the view',
+        '4_HEC-RAS      terrain, land cover (14 types and 4 types), the pit and pipe network, the 2D flow area and the rainfall, in MGA (see the README inside)',
+        '5_project      the Griddy project: open it in Griddy to carry on where you left off', '', 'Files (' + out.length + '):'].concat(out.map(f => '  ' + f.name), log.length ? ['', 'Not included:'].concat(log.map(t => '  ' + t)) : []).join('\r\n') + '\r\n';
+      busy('Saving everything: packing ' + out.length + ' files…'); await tickUI();
+      const files = [{ name: 'README.txt', data: readme }]; for (const f of out) files.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
+      CAP = null; const nm = baseName() + '_all_outputs_' + TAG + '.zip'; download(new Blob([Core.zipFiles(files)], { type: 'application/zip' }), nm);
+      setStatus('Saved ' + nm + ': ' + out.length + ' files in folders, with a README.' + (log.length ? ' Not included: ' + log.join('; ') + '.' : ''));
+    } catch (err) { setStatus('Save everything failed: ' + (err && err.message || err), 'err'); }
+    finally { CAP = null; HX_RAW = null; S.cur = keep; XA.busy = false; busy(''); uiAll(); }
+  }
+
   /* ================================================================ interface: rail and panes */
-  const IC = { earth: '<path d="M2.500 17.500h4.500l3-6h5l3 6h3.500"/><path d="M2.500 20.500h19"/><path d="M12.500 3.500v4M10.500 5.500l2 2 2-2"/>', surface: '<path d="M2.5 17 9 8.5l4 5 3-3.5 5.5 7z"/><path d="M2.5 20.5h19"/>', network: '<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="15" y="14" width="6" height="6" rx="1"/><path d="M6 10v4a3 3 0 003 3h6"/>', rain: '<path d="M7 15a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 15"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>', model: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>', results: '<path d="M4 20V4M4 20h16"/><path d="M7.5 16l4-5 3 2.5 4.5-7"/>', maps: '<rect x="3" y="4" width="13" height="16" rx="1"/><path d="M3 10c3-2 5 2 8 0s3-1 5-1M3 15c3-2 5 2 8 0s3-1 5-1"/><path d="M19 5h2M19 9h2M19 13h2M19 17h2"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>', sources: '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6"/><path d="M4.5 12v6c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-6"/>', view: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>' };
-  const PANES = [['surface', 'Surface'], ['earth', 'Earthworks'], ['network', 'Network'], ['rain', 'Rainfall'], ['model', 'Model'], ['results', 'Results'], ['maps', 'Heat maps'], ['sources', 'Sources'], null, ['about', 'About']];
+  const IC = { exports: '<path d="M4 14v5a1 1 0 001 1h14a1 1 0 001-1v-5"/><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/>', earth: '<path d="M2.500 17.500h4.500l3-6h5l3 6h3.500"/><path d="M2.500 20.500h19"/><path d="M12.500 3.500v4M10.500 5.500l2 2 2-2"/>', surface: '<path d="M2.5 17 9 8.5l4 5 3-3.5 5.5 7z"/><path d="M2.5 20.5h19"/>', network: '<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="15" y="14" width="6" height="6" rx="1"/><path d="M6 10v4a3 3 0 003 3h6"/>', rain: '<path d="M7 15a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 15"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3"/>', model: '<path d="M4 7h10M18 7h2M4 12h3M11 12h9M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="17" r="2"/>', results: '<path d="M4 20V4M4 20h16"/><path d="M7.5 16l4-5 3 2.5 4.5-7"/>', maps: '<rect x="3" y="4" width="13" height="16" rx="1"/><path d="M3 10c3-2 5 2 8 0s3-1 5-1M3 15c3-2 5 2 8 0s3-1 5-1"/><path d="M19 5h2M19 9h2M19 13h2M19 17h2"/>', about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>', sources: '<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6"/><path d="M4.5 12v6c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3v-6"/>', view: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>' };
+  const PANES = [['surface', 'Surface'], ['earth', 'Earthworks'], ['network', 'Network'], ['rain', 'Rainfall'], ['model', 'Model'], ['results', 'Results'], ['maps', 'Heat maps'], ['exports', 'Exports'], ['sources', 'Sources'], null, ['about', 'About']];
   function buildRail() { const rail = $('wsRail'), tabs = $('wsTabs'); rail.textContent = ''; tabs.textContent = '';
     for (const p of PANES) { if (!p) { rail.append(el('span', { class: 'wsRsp' }), el('span', { class: 'wsRsep' })); continue; } rail.append(el('button', { type: 'button', class: 'ib', 'data-p': p[0], title: p[1], html: svg(IC[p[0]]) + '<span class="rl">' + p[1] + '</span>', onclick: () => openPane(p[0]) })); tabs.append(el('button', { type: 'button', 'data-p': p[0], text: p[1], onclick: () => openPane(p[0]) })); }
     tabs.append(el('button', { type: 'button', 'data-p': 'view', text: 'View', onclick: () => openPane('view') })); }
@@ -6192,6 +6239,32 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
       } else b.append(el('p', { class: 'hint', style: 'margin-top:0', text: 'Run the storm, and its critical times are listed here: peak rainfall, fastest flow, peak D × V, most water on the surface, deepest water, the end of the rain, the end of the run, and the maximum over the storm.' }));
       b.append(sub('On the maps'), el('div', { class: 'grid' }, [el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: HM.shade, onchange: ev => { HM.shade = ev.target.checked; redo(); } }), 'Ground shading, contours']), el('label', { class: 'chk' }, [el('input', { type: 'checkbox', checked: HM.net, onchange: ev => { HM.net = ev.target.checked; redo(); } }), 'Pits and pipes'])]));
     },
+    exports(b) {
+      const e = cur(), r = e && e.res, done = !!(r && r.status === 'done'), sg = S.sg, rfL = sg ? rfEvents() : [], ens = sg && ensSummary(e), epsg = sg && hxEpsg(), noSg = 'Make a simulation area first', noRun = 'Run the storm first';
+      const row = (title, what, why, btns) => el('div', { class: 'xRow' + (why ? ' off' : '') }, [el('div', { class: 'xTx' }, [el('b', { text: title }), el('small', { text: what }), why ? el('small', { class: 'xWhy', text: why }) : '']),
+        el('div', { class: 'xBt' }, btns.map(o => el('button', { type: 'button', class: 'btn small' + (o[2] ? ' primary' : ''), id: o[3] || null, html: (o[2] === 0 ? '' : svg(DL)) + '<span>' + o[0] + '</span>', disabled: !!why, onclick: o[1] })))]);
+      b.append(sub('Everything at once'), el('p', { class: 'stIntro', text: 'Every output of Griddy in one place. A greyed row says what to do first. File names carry the site, the storm and ' + STAMP + '.' }),
+        big(DL, XA.busy ? 'Saving everything…' : 'Save everything (.zip)', sg ? 'Every output that can be made now, in folders: reports, flood maps, the results of every storm run, the HEC-RAS files and the project, with a README' : noSg + ': then every output can be saved in one zip', exportAll));
+      { const bt = b.lastChild; bt.id = 'xAll'; if (!sg || XA.busy) bt.disabled = true; }
+      b.append(sub('Reports'),
+        row('Rainfall report', 'The IFD table, the ARR patterns and losses, the storms and where each came from (.html, prints to PDF)', '', [['Save', saveRainReport, 0, 'xRain']]),
+        row('Data sources and model report', 'What the model is built from, the methods and every setting (.html, or print it to PDF)', sg ? '' : noSg, [['Save', saveReport, 0, 'xSrc'], ['Print', printReport, 0]]),
+        row('Before and after report', 'A summary, then water level, depth, velocity and D × V before, after and the change (A3 .pdf)', !sg ? noSg : impactReady(e) ? '' : 'Run the storm with the earthworks or check dams switched on, and without, first', [['Save', impactReport, 0, 'xImp']]));
+      b.append(sub('Flood maps'),
+        row('Report figures: depth, velocity, hazard, afflux', 'In the classes and colours of a TUFLOW flood report, for every storm run; afflux where a before and after was run (A4 .pdf, or one figure as .png)', !sg ? noSg : rfL.length ? '' : noRun, [['Open', rfOpen, 0, 'xRfOpen'], ['Save all (.pdf)', async () => { const o = !RF.on; if (o) rfOpen(); await tickUI(); await rfSaveAll(); if (o) rfClose(); }, 1, 'xRf']]),
+        row('Heat map sheet', 'The selected storm at its critical times, in the bands set under Heat maps (A3 .png)', !sg ? noSg : done ? '' : noRun, [['Save', hmSave, 0, 'xHm']]),
+        row('Map of the surface types', 'Each roughness type hatched over the aerial, to check the land cover (.png)', !sg ? noSg : S.rough && S.rough.feats.length ? '' : 'Fetch the surface types first (Model pane)', [['Open', rmOpen, 0, 'xRm']]));
+      b.append(sub('Results' + (e ? ': ' + e.name : '')),
+        row('Results summary', 'Volume balance, peaks and every setting of the run (.csv)', !sg ? noSg : r && r.stats ? '' : noRun, [['Save', exportCsv, 0, 'xCsv']]),
+        row('Maximum depth grid', 'The deepest water in each cell over the storm (ESRI ASCII grid .asc)', !sg ? noSg : r && r.maxH ? '' : noRun, [['Save', exportAsc, 0, 'xAsc']]),
+        row('Flow gauge hydrographs', 'Flow through each gauge line over time (.csv)', !sg ? noSg : !S.gauges.length ? 'Draw a flow gauge first' : r && r.stats ? '' : noRun, [['Save', exportGauges, 0, 'xGauge']]),
+        row('ARR ensemble peaks', 'Mean, median and critical peak at each gauge and probe for each duration (.csv)', !sg ? noSg : ens && ens.length ? '' : 'Run the ARR ensemble first (Rainfall pane)', [['Save', () => { const c = ensCsv(cur()); if (c) download(new Blob([c], { type: 'text/csv' }), baseName() + '_' + evName(cur()) + '_ensemble_peaks_' + TAG + '.csv'); }, 0, 'xEns']]),
+        row('Picture of the view', 'The 3D or plan view as it is on screen, with the storm and time along the bottom (.png)', sg ? '' : noSg, [['Save', exportPng, 0, 'xPng']]));
+      b.append(sub('HEC-RAS'),
+        row('Model inputs for HEC-RAS', 'Terrain, land cover in 14 types and in 4, pits and pipes as 3D shapefiles, the 2D flow area and the rainfall, all in MGA (.zip)', !sg ? noSg : epsg ? '' : 'The model has no MGA zone: import the surface with its coordinate system, or search a site', [['Choose…', hxOpen, 0, 'xHxOpen'], ['Save all (.zip)', () => hxSave('all'), 1, 'xHx']]));
+      b.append(sub('Project'),
+        row('Griddy project', 'The model, its settings and the finished runs, to open again in Griddy (.griddy)', sg ? '' : noSg, [['Save', () => saveProject(false), 0, 'xPj'], ['Save as…', () => saveProject(true), 0]]));
+    },
     about(b) {
       const a = el('div', { class: 'about' }); b.append(a);
       a.innerHTML = '<div class="abHd"><span class="gwMark">' + $('wsBrand').querySelector('.gwMark').innerHTML + '</span><b>GRID<i>DY</i></b></div>'
@@ -6380,7 +6453,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
   /* ================================================================ menus */
   let pop = null; const closeMenu = () => { if (pop) { pop.remove(); pop = null; document.querySelectorAll('#wsMenu .wsMb').forEach(b => b.classList.remove('open')); } };
   const MENUS = {
-    file: () => [['Open a project…', 'Ctrl+O', openProjectClick], ['Export for HEC-RAS…', '', hxOpen], ['Save the project', 'Ctrl+S', () => saveProject(false)], ['Save the project as…', '', () => saveProject(true)], null, ['A new simulation area on the map…', 'search an address, draw', openSearch], ['Import a surface, or a Sandpit or Groundwork project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Draw pits, pipes or a culvert…', '', () => openPaneForce('network')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], ['Get the IFD for a location…', 'ARR Data Hub', () => { openPaneForce('rain'); const i = $('hubLat'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
+    file: () => [['Open a project…', 'Ctrl+O', openProjectClick], ['Exports…', 'every output in one place', () => openPaneForce('exports')], ['Save everything (.zip)', '', exportAll], ['Export for HEC-RAS…', '', hxOpen], ['Save the project', 'Ctrl+S', () => saveProject(false)], ['Save the project as…', '', () => saveProject(true)], null, ['A new simulation area on the map…', 'search an address, draw', openSearch], ['Import a surface, or a Sandpit or Groundwork project…', '', () => pickFiles('surface')], ['Import a pit and pipe network…', '', () => pickFiles('net')], ['Draw pits, pipes or a culvert…', '', () => openPaneForce('network')], ['Import rainfall…', 'IFD table, ARR patterns or a storm', () => pickFiles('rain')], ['Get the IFD for a location…', 'ARR Data Hub', () => { openPaneForce('rain'); const i = $('hubLat'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } }], null, ['Load the demonstration catchment', '', loadDemo], null, ['Save the maximum depth grid (.asc)', '', exportAsc], ['Save the results (.csv)', '', exportCsv], ['Save a picture of the view (.png)', '', exportPng], ['Save the heat map sheet (.png)', '', hmSave]],
     view: () => [['3D', 'V', () => viewClick('3d')], ['Plan', 'V', () => viewClick('plan')], ['Heat maps at the critical times', 'H', () => viewClick('maps')], ['Fit the surface', 'F', () => viewClick('fit')], ['North up', '', () => viewClick('north')], ['Report figures: depth, velocity, hazard, afflux…', '', rfOpen], ['Map of the surface types…', 'roughness', rmOpen], null, [(O.water ? '✓ ' : '') + 'Water', '', () => viewClick('water')], [(O.flow ? '✓ ' : '') + 'Flow tracers', '', () => viewClick('flow')], [(O.rain ? '✓ ' : '') + 'Falling rain', '', () => viewClick('rain')], [(O.net ? '✓ ' : '') + 'Pits and pipes', '', () => viewClick('net')], [(O.max ? '✓ ' : '') + 'Maximum over the storm', 'M', () => { O.max = !O.max; DISP.dirty = true; uiTools(); }]],
     sim: () => [['Run, pause or resume this storm', 'Space', runClick], ['Run every storm event', '', runAll], ['Clear the results of this storm', '', resetClick], ['Clear all results', '', () => { clearResults(); setStatus('All results cleared.'); uiAll(); }], null, ['Add a storm event', '', addEventClick], ['Draw a flow gauge', '', () => wallStart('gauge')], null, ['Graphics card settings…', '', () => { openPaneForce('model'); const q = $('gpuSec'); if (q) q.scrollIntoView({ block: 'start' }); }]],
     help: () => [['How Griddy works, and its limits', '', () => openPaneForce('about')], ['Keys and mouse', '', () => openPaneForce('about')]]
@@ -6442,7 +6515,7 @@ tr{break-inside:avoid}@media screen{body{padding:12mm 6mm}}`;
     window.addEventListener('resize', () => { View.V.dirty = true; labelsDirty = true; uiHud(true); drawProbe(); }); phone.addEventListener('change', () => { document.body.classList.remove('drawer'); if (S.pane === 'view') S.pane = 'surface'; uiAll(); });
     $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); setStatus('The 3D view was lost (the graphics driver reset). Reload the page to carry on.', 'err'); });
     uiAll(); requestAnimationFrame(loop);
-    window.Griddy = { HX, hxOpen, hxClose, hxSave, hxTerrain, hxLand, hxNet, hxArea, hxRainFiles, ensSummary, ensCsv, roughFeats, ENS, ensStart, ensStop, ensDurs, rfOpen, rfClose, rfDraw, RF, RFQ, rfField, rfPaint, rfSave, rfSaveAll, roughFi, fiShare, refreshStorm, runClick, smBuild, openSearch, loadSite, rmOpen, rmClose, RM, roughN, fetchRough, roughStats, OV, HMP, smAskYes, smAskNo, mapLayers, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
+    window.Griddy = { exportAll, XA,  HX, hxOpen, hxClose, hxSave, hxTerrain, hxLand, hxNet, hxArea, hxRainFiles, ensSummary, ensCsv, roughFeats, ENS, ensStart, ensStop, ensDurs, rfOpen, rfClose, rfDraw, RF, RFQ, rfField, rfPaint, rfSave, rfSaveAll, roughFi, fiShare, refreshStorm, runClick, smBuild, openSearch, loadSite, rmOpen, rmClose, RM, roughN, fetchRough, roughStats, OV, HMP, smAskYes, smAskNo, mapLayers, heroFly, heroPickAt, heroMapInit, smCatchment, askRain, uiGrid, cellChoice, surfOutline, layerMove, layerToggle, layerRemove, composeGround, groundLayers, importFaces, dwgToDxf, loadDwg, importAerial, composeAerial, dropAerial, handleFiles, WF, takeSurface, mergeSurface, unmergeSurface, askChoice, setIfd, evMenu, evMenuClose, EVM, S, View, Core, Maps, Site, HM, SM, WD, LS, BE, BM, PM, HV, NM, setHv, netAt, hover, bldEdit, padAt, padMenu, padEdit, ctxAt, beDone, beCancel, openLong, closeLong, hglOf, reachOf, addPad, earthChanged, padStart, runImpact, impactStats, impactFields, impactReport, setDesign, fromGroundwork, fetchCouncil, fetchBuildings, autoSite, dressGrid, addWall, removeWall, wallStart, addDam, damStart, viewClick, turnPipe, putBack, undoMove, MV, setLayer, layerOn, uiLayers, uiAll, prepNetwork, clearResults, NW, NWK, newPit, newPipe, addCulvert, removePit, removePipe, editPit, editPipe, addGauge, removeGauge, gaugeSeries, gaugeCfg, gaugePipes, GA, exportGauges, projectBlob, readProject, openProject, openProjectFile, saveProject, PJ, setUseGpu, gpuInfo, PREF, sourceList, reportHtml, printReport, saveReport, autoDx, setGpuHere: v => { gpuHere = v; }, netMenu, setInvert, resetInvert, drawPitFx, padBalance, padStartLevel, addBld, bldStart, bldAt, bldMenu, bldMenuClose, bldEdit, bldChange, BM, BE, beHandles, beDone, beCancel, beRemove, ctxAt, replay, maxCells, wallFinish, wallClick, setNetwork, loadSite, smOpen, smClose, smBuild, buildArea, RUN, DISP, loadDemo, startRun, runAll, selectEvent, handleFiles, hmSet, hmSave };   // for the console, and for testing
     fromGroundwork(); window.addEventListener('hashchange', () => { if (/[#&]gw=/.test(location.hash)) fromGroundwork(); });   // a simulation area sent from Groundwork or Sandpit
   }
   init();
