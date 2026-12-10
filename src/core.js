@@ -218,6 +218,33 @@ function GriddyCoreFactory() {
     if (P.length < 3) return P; const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
     while (st.length) { const [a, b] = st.pop(); let md = 0, mi = -1; const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); for (let i = a + 1; i < b; i++) { const d = L > 1e-12 ? Math.abs((P[i][0] - A[0]) * dy - (P[i][1] - A[1]) * dx) / L : Math.hypot(P[i][0] - A[0], P[i][1] - A[1]); if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
     return P.filter((_, i) => keep[i]); }
+  // a stair-stepped outline (cells, a raster catchment) made smooth for a mesh generator such as HEC-RAS's: Douglas-Peucker at tol, then corners rounded
+  // (Chaikin, 3 passes), then thinned. Kept only if the ring stays simple; otherwise tried again at a smaller tol. Returns a closed ring, clockwise.
+  function ringArea2(R) { let a = 0; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+  function ringSimple(R) {   // no two edges cross or touch except neighbours (R open: last point not repeated)
+    const n = R.length; if (n < 3) return false; const X = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const bb = []; for (let i = 0; i < n; i++) { const a = R[i], b = R[(i + 1) % n]; bb.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]); }
+    const ord = [...Array(n).keys()].sort((i, j) => bb[i][0] - bb[j][0]);
+    for (let u = 0; u < n; u++) { const i = ord[u]; for (let v = u + 1; v < n; v++) { const j = ord[v]; if (bb[j][0] > bb[i][2]) break; if (bb[j][1] > bb[i][3] || bb[j][3] < bb[i][1]) continue; if (Math.abs(i - j) <= 1 || Math.abs(i - j) === n - 1) continue;
+      const a = R[i], b = R[(i + 1) % n], c = R[j], d = R[(j + 1) % n], d1 = X(c, d, a), d2 = X(c, d, b), d3 = X(a, b, c), d4 = X(a, b, d);
+      if (((d1 > 0) !== (d2 > 0) || d1 === 0 || d2 === 0) && ((d3 > 0) !== (d4 > 0) || d3 === 0 || d4 === 0)) { const on = (p, q, r) => Math.min(p[0], q[0]) - 1e-9 <= r[0] && r[0] <= Math.max(p[0], q[0]) + 1e-9 && Math.min(p[1], q[1]) - 1e-9 <= r[1] && r[1] <= Math.max(p[1], q[1]) + 1e-9;
+        if ((d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0) && d1 && d2 && d3 && d4) return false; if ((!d1 && on(c, d, a)) || (!d2 && on(c, d, b)) || (!d3 && on(a, b, c)) || (!d4 && on(a, b, d))) return false; } } }
+    return true;
+  }
+  function smoothRing(R0, tol) {
+    let R = R0.map(p => [+p[0], +p[1]]); if (R.length > 1 && R[0][0] === R[R.length - 1][0] && R[0][1] === R[R.length - 1][1]) R.pop();
+    const cw = r => { if (ringArea2(r) > 0) r.reverse(); r.push(r[0].slice()); return r; };
+    const dedup = r => r.filter((p, i) => { const q = r[(i + r.length - 1) % r.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-6; });
+    R = dedup(R); if (R.length < 4 || !(tol > 0)) return { ring: cw(R), tol: 0, smoothed: false };
+    for (let t = tol; t >= tol / 8; t /= 2) {
+      let S = simplifyRing(R.concat([R[0]]), t); if (S.length > 1 && S[0][0] === S[S.length - 1][0] && S[0][1] === S[S.length - 1][1]) S.pop(); S = dedup(S); if (S.length < 3) continue;
+      { const o = []; for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.ceil(L / t)); for (let q = 0; q < k; q++) o.push([a[0] + (b[0] - a[0]) * q / k, a[1] + (b[1] - a[1]) * q / k]); } S = o; }   // (points every tol along the edges: the corners round over about tol, not a share of a long edge)
+      for (let it = 0; it < 3; it++) { const o = []; for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length]; o.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]); } S = o; }
+      let T = simplifyRing(S.concat([S[0]]), t * 0.05); if (T.length > 1 && T[0][0] === T[T.length - 1][0] && T[0][1] === T[T.length - 1][1]) T.pop(); T = dedup(T);
+      if (T.length >= 4 && ringSimple(T) && Math.abs(ringArea2(T)) > 0.5 * Math.abs(ringArea2(R))) return { ring: cw(T.map(p => [+p[0].toFixed(3), +p[1].toFixed(3)])), tol: t, smoothed: true };
+    }
+    return { ring: cw(R), tol: 0, smoothed: false };
+  }
   function simplifyRing(R, tol) {   // Douglas-Peucker round a closed ring
     if (R.length < 5) return R; const dp = (P) => { const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1; const st = [[0, P.length - 1]];
       while (st.length) { const [a, b] = st.pop(); let md = 0, mi = -1; const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-12; for (let i = a + 1; i < b; i++) { const d = Math.abs((P[i][0] - A[0]) * dy - (P[i][1] - A[1]) * dx) / L; if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; st.push([a, mi], [mi, b]); } }
@@ -1658,7 +1685,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { writeGeoTiff, prjMGA, writeShapefile, zipFiles, crc32, maskPolys, subgrid, sgEta, sgDepth, sgK, faceLevels, mergeFaces, lowEdge, G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrEnvelope, arrMedianPattern, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { smoothRing, ringSimple, ringArea2, writeGeoTiff, prjMGA, writeShapefile, zipFiles, crc32, maskPolys, subgrid, sgEta, sgDepth, sgK, faceLevels, mergeFaces, lowEdge, G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrEnvelope, arrMedianPattern, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
