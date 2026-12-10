@@ -245,7 +245,11 @@ function GriddyView(canvas, Core) {
       slab([X - sx * half, Y - sy * half], [X + sx * half, Y + sy * half], 0.25, z0, zt, zt, C_PIT);   // (the wall, its face at the end of the barrel)
       for (const sg2 of [-1, 1]) { const a = [X + sx * half * sg2, Y + sy * half * sg2], d = [(ux + sx * sg2) / Math.SQRT2, (uy + sy * sg2) / Math.SQRT2]; slab(a, [a[0] + d[0] * Lw, a[1] + d[1] * Lw], 0.2, z0, zt, zw, C_PIT); }
       return true; };
-    for (const p of np.pits) { const zt = (p.zs === p.zs ? p.zs : p.sl) + 0.04, start = F.length / 10; if (p.type === 'HW' && headwall(p)) { pr.push([start, F.length / 10 - start]); continue; } if (p.type !== 'ND') prism(lx(p.x), ly(p.y), Math.min(p.il - 0.15, zt - 0.4), zt, Math.max(0.45, p.plan[0] / 2), Math.max(0.45, p.plan[1] / 2), !!p.plan[2], C_PIT, p.inlet ? C_TOP : C_PIT); pr.push([start, F.length / 10 - start]); }
+    for (const p of np.pits) { const zt = (p.zs === p.zs ? p.zs : p.sl) + 0.04, start = F.length / 10; if (p.type === 'HW' && headwall(p)) { pr.push([start, F.length / 10 - start]); continue; } if (p.type !== 'ND') { const hx = Math.max(0.45, p.plan[0] / 2), hy = Math.max(0.45, p.plan[1] / 2), k = p.n || 1;
+        // several pits side by side: in a row across the pipe leaving them (or coming in), 0.3 m apart
+        let ux = 1, uy = 0; const o = p.out >= 0 ? np.pipes[p.out] : p.inn && p.inn.length ? np.pipes[p.inn[0]] : null; if (o) { const a = np.pits[o.us], b = np.pits[o.ds], L = Math.hypot(b.x - a.x, b.y - a.y); if (L > 0) { ux = -(b.y - a.y) / L; uy = (b.x - a.x) / L; } }
+        const step = 2 * (Math.abs(ux) * hx + Math.abs(uy) * hy) + 0.3;
+        for (let j = 0; j < k; j++) { const t = (j - (k - 1) / 2) * step; prism(lx(p.x + ux * t), ly(p.y + uy * t), Math.min(p.il - 0.15, zt - 0.4), zt, hx, hy, !!p.plan[2], C_PIT, p.inlet ? C_TOP : C_PIT); } } pr.push([start, F.length / 10 - start]); }
     V.net = flatMesh(new Float32Array(F), true); V.net.ranges = ranges; V.net.pr = pr; V.dirty = true;
   }
   function setNetState(ns) {   // colour the pipes by how full they are running, and the pits that are surcharging
