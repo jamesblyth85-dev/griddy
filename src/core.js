@@ -328,6 +328,76 @@ function GriddyCoreFactory() {
   function sgDepth(p, o, e) { let d = 0; for (let k = 0; k < 4; k++) { const v = e - p[o + k]; if (v > 0) d += v; } return 0.25 * d; }
   // and its conveyance: the mean of the four depths to the 5/3 (so a deep channel across part of the face carries what it would on its own)
   function sgK(p, o, e) { let k5 = 0; for (let k = 0; k < 4; k++) { const v = e - p[o + k]; if (v > 0) k5 += v * Math.cbrt(v * v); } return 0.25 * k5; }
+  /* ---------- writers for GIS files (for HEC-RAS and QGIS): GeoTIFF, ESRI shapefile, the .prj for MGA, and a plain zip */
+  // a GeoTIFF of one band: rows given south to north (as the grids are kept), written north to south; type 'f32' (Float32) or 'u8'; x0, y0 the south-west corner of the south-west pixel
+  function writeGeoTiff(W, H, data, type, x0, y0, px, epsg, nodata) {
+    const bps = type === 'u8' ? 8 : 32, bpp = bps / 8, rowB = W * bpp, rps = Math.max(1, Math.min(H, Math.floor(262144 / rowB))), ns = Math.ceil(H / rps), nd = String(nodata) + '\0';
+    const keys = [1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, epsg];
+    const tags = [[256, 4, [W]], [257, 4, [H]], [258, 3, [bps]], [259, 3, [1]], [262, 3, [1]], [273, 4, new Array(ns).fill(0)], [277, 3, [1]], [278, 4, [rps]], [279, 4, Array.from({ length: ns }, (_, i) => Math.min(rps, H - i * rps) * rowB)],
+      [284, 3, [1]], [339, 3, [type === 'u8' ? 1 : 3]], [33550, 12, [px, px, 0]], [33922, 12, [0, 0, 0, x0, y0 + H * px, 0]], [34735, 3, keys], [42113, 2, nd]];
+    const sz = t => t === 3 ? 2 : t === 4 ? 4 : t === 12 ? 8 : 1, cnt = v => typeof v === 'string' ? v.length : v.length;
+    let off = 8, ifdLen = 2 + tags.length * 12 + 4; const ifdOff = off; off += ifdLen; const ext = [];
+    for (const t of tags) { const n = cnt(t[2]) * sz(t[1]); if (n > 4) { if (off % 2) off++; t.off = off; off += n; } }
+    if (off % 2) off++; const dataOff = off, total = dataOff + rowB * H, buf = new ArrayBuffer(total), dv = new DataView(buf), u8 = new Uint8Array(buf);
+    tags[5][2] = Array.from({ length: ns }, (_, i) => dataOff + i * rps * rowB);
+    u8[0] = 0x49; u8[1] = 0x49; dv.setUint16(2, 42, true); dv.setUint32(4, ifdOff, true); dv.setUint16(ifdOff, tags.length, true);
+    const put = (o, t, v) => { if (typeof v === 'string') { for (let i = 0; i < v.length; i++) u8[o + i] = v.charCodeAt(i); return; } v.forEach((x, i) => { if (t === 3) dv.setUint16(o + 2 * i, x, true); else if (t === 4) dv.setUint32(o + 4 * i, x, true); else dv.setFloat64(o + 8 * i, x, true); }); };
+    tags.forEach((t, i) => { const o = ifdOff + 2 + i * 12, n = cnt(t[2]); dv.setUint16(o, t[0], true); dv.setUint16(o + 2, t[1], true); dv.setUint32(o + 4, n, true); if (t.off) { dv.setUint32(o + 8, t.off, true); put(t.off, t[1], t[2]); } else put(o + 8, t[1], t[2]); });
+    dv.setUint32(ifdOff + 2 + tags.length * 12, 0, true);
+    for (let r = 0; r < H; r++) { const j = H - 1 - r, o = dataOff + r * rowB; if (bps === 8) u8.set(data.subarray(j * W, j * W + W), o); else for (let i = 0; i < W; i++) dv.setFloat32(o + 4 * i, data[j * W + i], true); }
+    return u8;
+  }
+  // the .prj of an MGA zone (GDA2020 7846–7859, GDA94 28346–28359), as ESRI writes it
+  function prjMGA(epsg) { const g20 = epsg >= 7800 && epsg < 7900, z = g20 ? epsg - 7800 : epsg - 28300, cm = 6 * z - 183, gn = g20 ? 'GDA2020' : 'GDA_1994';
+    return 'PROJCS["' + gn + '_MGA_Zone_' + z + '",GEOGCS["GCS_' + gn + '",DATUM["D_' + gn + '",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",10000000.0],PARAMETER["Central_Meridian",' + cm.toFixed(1) + '],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]'; }
+  // an ESRI shapefile: kind 'pointz', 'polylinez', 'polyline' or 'polygon'; each record { parts: [[[x, y, z], …], …], attrs: {…} }; fields [[name (≤ 10), 'C'|'N', width, decimals]]
+  function writeShapefile(kind, recs, fields) {
+    const T = { pointz: 11, polylinez: 13, polyline: 3, polygon: 5 }[kind], hasZ = T === 11 || T === 13, B = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity];
+    const bodies = recs.map(r => { const pts = [].concat(...r.parts); let b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity]; for (const p of pts) { b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1]), Math.min(b[4], p[2] || 0), Math.max(b[5], p[2] || 0)]; }
+      B[0] = Math.min(B[0], b[0]); B[1] = Math.min(B[1], b[1]); B[2] = Math.max(B[2], b[2]); B[3] = Math.max(B[3], b[3]); B[4] = Math.min(B[4], b[4]); B[5] = Math.max(B[5], b[5]);
+      let n; if (T === 11) n = 4 + 32; else { const np = pts.length, nparts = r.parts.length; n = 4 + 32 + 8 + 4 * nparts + 16 * np + (hasZ ? 16 + 8 * np + 16 + 8 * np : 0); }
+      const u = new Uint8Array(n), d = new DataView(u.buffer); d.setInt32(0, T, true);
+      if (T === 11) { const p = pts[0]; d.setFloat64(4, p[0], true); d.setFloat64(12, p[1], true); d.setFloat64(20, p[2] || 0, true); d.setFloat64(28, 0, true); return u; }
+      [b[0], b[1], b[2], b[3]].forEach((v, i) => d.setFloat64(4 + 8 * i, v, true)); d.setInt32(36, r.parts.length, true); d.setInt32(40, pts.length, true); let o = 44, s = 0;
+      for (const P of r.parts) { d.setInt32(o, s, true); o += 4; s += P.length; } for (const p of pts) { d.setFloat64(o, p[0], true); d.setFloat64(o + 8, p[1], true); o += 16; }
+      if (hasZ) { d.setFloat64(o, b[4], true); d.setFloat64(o + 8, b[5], true); o += 16; for (const p of pts) { d.setFloat64(o, p[2] || 0, true); o += 8; } d.setFloat64(o, 0, true); d.setFloat64(o + 8, 0, true); o += 16; for (let i = 0; i < pts.length; i++) { d.setFloat64(o, 0, true); o += 8; } }
+      return u; });
+    const hdr = (len) => { const u = new Uint8Array(100), d = new DataView(u.buffer); d.setInt32(0, 9994, false); d.setInt32(24, len / 2, false); d.setInt32(28, 1000, true); d.setInt32(32, T, true); const bb = recs.length ? B : [0, 0, 0, 0, 0, 0]; [bb[0], bb[1], bb[2], bb[3], hasZ ? bb[4] : 0, hasZ ? bb[5] : 0, 0, 0].forEach((v, i) => d.setFloat64(36 + 8 * i, v, true)); return u; };
+    const shpLen = 100 + bodies.reduce((a, u) => a + 8 + u.length, 0), shp = new Uint8Array(shpLen), shx = new Uint8Array(100 + 8 * recs.length), dx = new DataView(shx.buffer), ds = new DataView(shp.buffer);
+    shp.set(hdr(shpLen), 0); shx.set(hdr(shx.length), 0); let o = 100;
+    bodies.forEach((u, i) => { ds.setInt32(o, i + 1, false); ds.setInt32(o + 4, u.length / 2, false); shp.set(u, o + 8); dx.setInt32(100 + 8 * i, o / 2, false); dx.setInt32(104 + 8 * i, u.length / 2, false); o += 8 + u.length; });
+    // the attributes (dBASE III)
+    const F = fields.map(f => ({ n: f[0].slice(0, 10), t: f[1], w: f[2], dec: f[3] || 0 })), recLen = 1 + F.reduce((a, f) => a + f.w, 0), hl = 32 + 32 * F.length + 1, dbf = new Uint8Array(hl + recLen * recs.length + 1), dd = new DataView(dbf.buffer), now = new Date();
+    dbf[0] = 3; dbf[1] = now.getFullYear() - 1900; dbf[2] = now.getMonth() + 1; dbf[3] = now.getDate(); dd.setUint32(4, recs.length, true); dd.setUint16(8, hl, true); dd.setUint16(10, recLen, true); dbf[29] = 0x57;
+    F.forEach((f, i) => { const o2 = 32 + 32 * i; for (let k = 0; k < f.n.length; k++) dbf[o2 + k] = f.n.charCodeAt(k); dbf[o2 + 11] = f.t.charCodeAt(0); dbf[o2 + 16] = f.w; dbf[o2 + 17] = f.dec; }); dbf[hl - 1] = 0x0d;
+    recs.forEach((r, i) => { let o2 = hl + i * recLen; dbf[o2++] = 0x20; for (const f of F) { let v = r.attrs[f.n]; let s2;
+        if (f.t === 'N') { s2 = v == null || !isFinite(v) ? '' : (+v).toFixed(f.dec); if (s2.length > f.w) s2 = s2.slice(0, f.w); s2 = s2.padStart(f.w, ' '); } else { s2 = String(v == null ? '' : v).replace(/[^\x20-\x7e]/g, '?').slice(0, f.w).padEnd(f.w, ' '); }
+        for (let k = 0; k < f.w; k++) dbf[o2 + k] = s2.charCodeAt(k); o2 += f.w; } });
+    dbf[dbf.length - 1] = 0x1a; return { shp, shx, dbf };
+  }
+  // a zip of the files, stored (no compression): [{ name, data: Uint8Array | string }]
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u => { let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function zipFiles(files) {
+    const enc = s => typeof s === 'string' ? new TextEncoder().encode(s) : s, L = files.map(f => ({ name: new TextEncoder().encode(f.name), data: enc(f.data) })), parts = [], cen = []; let off = 0;
+    const d0 = new Date(), dt = ((d0.getHours() << 11) | (d0.getMinutes() << 5) | (d0.getSeconds() >> 1)), dd = (((d0.getFullYear() - 1980) << 9) | ((d0.getMonth() + 1) << 5) | d0.getDate());
+    for (const f of L) { const c = crc32(f.data), h = new Uint8Array(30 + f.name.length), v = new DataView(h.buffer);
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true); v.setUint16(10, dt, true); v.setUint16(12, dd, true); v.setUint32(14, c, true); v.setUint32(18, f.data.length, true); v.setUint32(22, f.data.length, true); v.setUint16(26, f.name.length, true); h.set(f.name, 30);
+      const ce = new Uint8Array(46 + f.name.length), w = new DataView(ce.buffer); w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true); w.setUint16(6, 20, true); w.setUint16(8, 0x0800, true); w.setUint16(12, dt, true); w.setUint16(14, dd, true); w.setUint32(16, c, true); w.setUint32(20, f.data.length, true); w.setUint32(24, f.data.length, true); w.setUint16(28, f.name.length, true); w.setUint32(42, off, true); ce.set(f.name, 46);
+      parts.push(h, f.data); cen.push(ce); off += h.length + f.data.length; }
+    const cs = cen.reduce((a, u) => a + u.length, 0), end = new Uint8Array(22), e = new DataView(end.buffer); e.setUint32(0, 0x06054b50, true); e.setUint16(8, L.length, true); e.setUint16(10, L.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    const out = new Uint8Array(off + cs + 22); let o = 0; for (const u of parts.concat(cen, [end])) { out.set(u, o); o += u.length; } return out;
+  }
+  // rings of a mask (cells set to 1) as map coordinates, outer rings clockwise and holes anticlockwise (as shapefiles want); sg gives the grid
+  function maskPolys(M, W, H, x0, y0, dx) {
+    const R = maskRings(M, W, H).map(r => r.map(q => [x0 + (q[0] - 0.5) * dx, y0 + (q[1] - 0.5) * dx])), area = r => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+    if (!R.length) return []; const big = R.reduce((b, r) => Math.abs(area(r)) > Math.abs(area(b)) ? r : b, R[0]), flip = area(big) > 0;   // (the largest is an outer ring: make it clockwise, and every ring with it)
+    // a ring that passes through the same corner twice (cells touching only at a corner) is split there into rings that do not touch themselves, as GIS wants them
+    const split = r => { const pts = r.slice(); if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop(); const out = [], st = [], at = new Map(), k = p => p[0].toFixed(4) + ',' + p[1].toFixed(4);
+      for (const p of pts) { const kk = k(p); if (at.has(kk)) { const i = at.get(kk), loop = st.splice(i + 1); for (const q of loop) at.delete(k(q)); out.push([p].concat(loop)); } else { at.set(kk, st.length); st.push(p); } }
+      if (st.length >= 3) out.push(st); return out.filter(q => q.length >= 3); };
+    return [].concat(...R.map(r => split(flip ? r.slice().reverse() : r.slice()))).map(o => { o.push(o[0].slice()); return o; });
+  }
   // the crests the solver sees on the faces: the higher of a check dam's crest and the ground's own (either may be missing)
   function mergeFaces(a, b) { if (!a) return b || null; if (!b) return a; const o = new Float32Array(a.length); for (let k = 0; k < a.length; k++) o[k] = a[k] > b[k] ? a[k] : b[k]; return o; }
   // the edge cells that let water out, for an outflow boundary on the low part of the edge only: every edge cell whose ground is within tol of the lowest edge cell
@@ -1587,7 +1657,7 @@ function GriddyCoreFactory() {
     return { grid, net: normNet({ pits, pipes }) };
   }
 
-  return { subgrid, sgEta, sgDepth, sgK, faceLevels, mergeFaces, lowEdge, G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrEnvelope, arrMedianPattern, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
+  return { writeGeoTiff, prjMGA, writeShapefile, zipFiles, crc32, maskPolys, subgrid, sgEta, sgDepth, sgK, faceLevels, mergeFaces, lowEdge, G, gridStats, gridAt, surfAsciiGrid, surfXYZ, surfGeoTiff, surfLandXml, surfDxfFaces, tinToGrid, autoCell, niceCell, makeSimGrid, padSurface, roughRaster, roughCells, isoLines, simplifyLine, mergeSurfaces, gda94to20, crsConv, crsOfEpsg, crsName, crsSame, gridReproject, gridToGround, ovToGround, ovToLocal, ovSolve, ovIcp, ovClean, ovAreaS, ovCentroid, dxfRings, ringIoU, fitBoundary, tiffInfo, worldFile, flowDirs, flowAcc, upstreamOf, maskRings, simplifyRing, tmFwd, GpuSim, makeSim, gpuContext, gpuKind, cpuRate, raiseBuildings, underFaces, wallFaces, damFaces, gaugeFaces, earclip, padLevels, polyArea, applyPads, applySurface, BRIS_IFD, STD_AEPS, aepLabel, durLabel, ifdParse, ifdI, ifdDepth, arrIfdUrl, arrIfdFetch, arrGet, ARR_RAIN_LAYERS, arrRainExtras, preburstRatio, unzip, arrPatternsFromZip, tmFwd, AUS_OUTLINE, arrIfdTables, arrEnvelope, arrMedianPattern, arrIfdTable, arrIfdNote, arrIfdAt, tmInv, parseArrPatterns, arrBand, parseHyetograph, makeStorm,
     PIT_TYPES, PIPE_N, normNet, parseProject, parseLandXmlPipes, inletGeom, pitPlan, prepNet, hazClass, Sim, workerMain, demoSite };
 }
 if (typeof module === 'object' && module.exports) module.exports = GriddyCoreFactory;
