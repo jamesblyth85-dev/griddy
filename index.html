@@ -585,9 +585,48 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
   #hmPick{right:8px;left:8px;bottom:40px}
   #hero h1{font-size:20px}
 }
+.lock{position:fixed;inset:0;z-index:2147483647;background:#000;display:flex;align-items:center;justify-content:center}
+.lock[hidden]{display:none}
+.lockBox{display:flex;flex-direction:column;align-items:center;gap:12px;padding:26px 28px;border:1px solid #333;border-radius:10px;background:#0c0c0c;min-width:260px}
+.lockBox b{font:600 15px var(--font);color:#e6e6e6;letter-spacing:.04em}
+.lockBox input{width:180px;padding:9px 10px;font:20px var(--font);text-align:center;letter-spacing:.35em;color:#f2f2f2;background:#161616;border:1px solid #444;border-radius:6px;outline:none}
+.lockBox input:focus{border-color:#a4532c}
+.lockBox button{width:180px;padding:8px 0;font:600 14px var(--font);color:#fff;background:#a4532c;border:0;border-radius:6px;cursor:pointer}
+.lockBox .lockMsg{min-height:16px;font:13px var(--font);color:#ffb3b3}
+.lockBox.shake{animation:lockShake .3s}
+@keyframes lockShake{0%,100%{transform:none}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+html.locked body>*:not(#lock){visibility:hidden}
 </style>
 </head>
 <body>
+<!-- the lock screen: a black page with a password box, until the right password is entered (kept for this browser tab, so a reload does not ask again).
+     It keeps the page from casual view only: the page itself is public, so this is not security. -->
+<div id="lock" class="lock" role="dialog" aria-modal="true" aria-label="Password">
+  <form class="lockBox" id="lockForm" autocomplete="off">
+    <b>Password</b>
+    <input type="password" id="lockPw" inputmode="numeric" autocomplete="off" aria-label="Password" autofocus>
+    <button type="submit" id="lockGo">Enter</button>
+    <div class="lockMsg" id="lockMsg"></div>
+  </form>
+</div>
+<script>
+(function () {
+  var KEY = 'griddyUnlocked', H = 'ec7a80bb541a726edfee7be9c63549328556918d2559039daf86c955e053c1f7', box = document.getElementById('lock'), f = document.getElementById('lockForm'), pw = document.getElementById('lockPw'), msg = document.getElementById('lockMsg');
+  var ok = false; try { ok = sessionStorage.getItem(KEY) === H; } catch (e) {}
+  if (ok) { box.hidden = true; return; }
+  document.documentElement.classList.add('locked');
+  var fnv = function (t) { var h = 0x811c9dc5; for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16); };
+  var hash = function (t) { t = 'griddy:' + t; if (window.crypto && crypto.subtle && window.TextEncoder) return crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)).then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }); return Promise.resolve(fnv(t) === '794249e6' ? H : ''); };
+  var unlock = function () { try { sessionStorage.setItem(KEY, H); } catch (e) {} box.hidden = true; document.documentElement.classList.remove('locked'); window.dispatchEvent(new Event('griddy-unlocked')); };
+  var focus = function () { if (!box.hidden) try { pw.focus({ preventScroll: true }); } catch (e) { pw.focus(); } };
+  f.addEventListener('submit', function (e) { e.preventDefault(); var v = pw.value.trim(); hash(v).then(function (h) { if (h === H) unlock(); else { msg.textContent = v ? 'Wrong password' : 'Enter the password'; pw.value = ''; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); focus(); } }); });
+  ['keydown', 'keyup', 'keypress'].forEach(function (k) { box.addEventListener(k, function (e) { e.stopPropagation(); }); });   // (keys typed here never reach Griddy's shortcuts)
+  window.addEventListener('keydown', function (e) { if (!box.hidden && !box.contains(e.target)) { e.stopPropagation(); e.preventDefault(); focus(); } }, true);   // (nor keys typed anywhere else while it is locked)
+  box.addEventListener('mousedown', function (e) { if (e.target !== pw && e.target.id !== 'lockGo') { e.preventDefault(); focus(); } });
+  window.addEventListener('load', function () { setTimeout(focus, 0); setTimeout(focus, 600); }); focus();
+  document.addEventListener('focusin', function (e) { if (!box.hidden && !box.contains(e.target)) setTimeout(focus, 0); });
+})();
+</script>
 <div id="ws">
   <div id="wsMenu" role="menubar">
     <button class="wsMb" type="button" data-menu="file">File</button><button class="wsMb" type="button" data-menu="view">View</button><button class="wsMb" type="button" data-menu="sim">Simulation</button><button class="wsMb" type="button" data-menu="help">Help</button>
@@ -662,7 +701,7 @@ body.dropping #wsCanvas::after{content:'Drop a surface, a Sandpit or Groundwork 
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 49 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 50 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -3594,7 +3633,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 49;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 50;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
