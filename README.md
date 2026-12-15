@@ -188,6 +188,11 @@ brand mark style.
   the storm, in hard colour bands with the legend down the side, on a sheet you can save.
 - **Exports:** maximum depth grid (.asc), results (.csv), a picture of the view and the heat map
   sheet (.png). Each carries the version and iteration.
+- **Flood drawing for CAD (.dwg):** the edge of the water and a line at each depth band of the
+  deepest water, the ground contours at their levels, and the pits, pipes, buildings and works,
+  each on its own layer, in the surface's coordinates (AutoCAD 2018 format, written in the page).
+- **Civil 3D surfaces:** a DWG from Civil 3D keeps its surfaces as Civil 3D objects, not 3D faces.
+  They are read from the drawing and listed, to choose the one to bring in as the ground or the design.
 
 ## How it works
 

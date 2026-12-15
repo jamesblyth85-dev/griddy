@@ -3,6 +3,8 @@ Griddy v1.0 - developed by James Blyth using Claude.
 Third-party components bundled in index.html:
 - LibreDWG / libredwg-web (DWG reading) - GNU General Public License v3 (https://www.gnu.org/licenses/gpl-3.0.html)
   Source: https://github.com/mlightcad/libredwg-web and https://www.gnu.org/software/libredwg/
+- acadrust (DWG writing for the flood drawing, Civil 3D surface reading), as WebAssembly - Mozilla Public License 2.0
+  Source: https://github.com/hakanaktt/acadrust (commit 48df4368); its loader is src/vendor_dwgkit.html.
 
 Map and GIS data are fetched live from their publishers (Queensland Government, councils, the ARR Data Hub)
 and remain under their own licences and attribution requirements.
