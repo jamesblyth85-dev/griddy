@@ -1792,7 +1792,7 @@
   // It is written as a small DXF and turned into a DWG (AutoCAD 2018 format) in the page.
   function floodDxf() {
     const e = cur(), r = e && e.res, sg = S.sg, W = sg.W, H = sg.H, N = W * H, dx = sg.dx, n3 = v => String(Math.round(v * 1000) / 1000), ents = [], layers = new Map(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, zLo = 0, zHi = 0;
-    const asc = s => String(s).replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')), lay = (name, col) => { if (!layers.has(name)) layers.set(name, col); return name; };
+    const asc = s => String(s).replace(/[\r\n]+/g, ' ').replace(/\s*[\u00b7\u2022]\s*/g, ' - ').replace(/[\u2013\u2014]/g, '-').replace(/\u00d7/g, 'x').replace(/\u00b2/g, '2').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')), lay = (name, col) => { if (!layers.has(name)) layers.set(name, col); return name; };
     const see = p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; };
     const pl = (layer, pts, closed, elev) => { if (closed && pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-6) pts = pts.slice(0, -1); if (pts.length < 2) return 0; ents.push('0', 'LWPOLYLINE', '8', layer, '90', String(pts.length), '70', closed ? '1' : '0', '38', n3(elev || 0)); for (const p of pts) { ents.push('10', n3(p[0]), '20', n3(p[1])); see(p); } return 1; };
     const text = (layer, x, y, h, s) => ents.push('0', 'TEXT', '8', layer, '10', n3(x), '20', n3(y), '30', '0', '40', n3(h), '1', asc(s));

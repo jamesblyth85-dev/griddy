@@ -701,7 +701,7 @@ html.locked body>*:not(#lock){visibility:hidden}
       <div class="wsTg" id="probeBox"><div class="wsTt">Depth at a point</div><div id="probe"><p class="mhint" style="margin:0">Click the map to plot the depth there over the storm. Up to three points.</p></div></div>
     </aside>
   </div>
-  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 52 &middot; Created by James Blyth using Claude.</span></div>
+  <div id="wsStatus"><div id="status">Ready.</div><span class="wsSep"></span><span id="wsXY"></span><span class="wsSep"></span><span id="wsFoot">Griddy v1.0 &middot; iteration 53 &middot; Created by James Blyth using Claude.</span></div>
 </div>
 <div id="siteMap" hidden>
   <div id="smBar">
@@ -844,24 +844,49 @@ html.locked body>*:not(#lock){visibility:hidden}
     return log;
   }
 
-  /** A DXF that does not say whether it is metric (R12 and other minimal DXFs do not) is given $MEASUREMENT before it is
-   *  converted: metric, unless its $INSUNITS are inches, feet, miles or yards. Without the variable the DWG would say
-   *  imperial (which only chooses the linetype and hatch pattern files a CAD program offers). A DXF that says is not touched. */
+  /** The extents of a text DXF's model space, from the points of the entities in its ENTITIES section (first points of every
+   *  entity, the other corners of lines, faces and solids). [minx, miny, minz, maxx, maxy, maxz], or null when it has none. */
+  function dxfExtents(txt) {
+    const m = /(^|\n)[ \t]*2[ \t]*\r?\n[ \t]*ENTITIES[ \t]*\r?\n/.exec(txt); if (!m) return null;
+    let pos = m.index + m[0].length, type = '', paper = false, n = 0; const X = [NaN, NaN, NaN, NaN], Y = [NaN, NaN, NaN, NaN], Z = [0, 0, 0, 0], E = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    const line = () => { let e = txt.indexOf('\n', pos); if (e < 0) e = txt.length; const l = txt.slice(pos, e); pos = e + 1; return l; };
+    const flush = () => {
+      if (!paper && type !== 'POLYLINE') {   // (an old-style POLYLINE's own point is a placeholder at 0,0: its VERTEX entities carry the places)
+        const k1 = type === 'LINE' || type === '3DFACE' || type === 'SOLID' || type === 'TRACE' ? 4 : 1;
+        for (let k = 0; k < k1; k++) { const x = X[k], y = Y[k], z = Z[k]; if (x === x && y === y && isFinite(x) && isFinite(y)) { n++; if (x < E[0]) E[0] = x; if (x > E[3]) E[3] = x; if (y < E[1]) E[1] = y; if (y > E[4]) E[4] = y; if (z === z && isFinite(z)) { if (z < E[2]) E[2] = z; if (z > E[5]) E[5] = z; } } } }
+      for (let k = 0; k < 4; k++) { X[k] = NaN; Y[k] = NaN; Z[k] = 0; } paper = false;
+    };
+    while (pos < txt.length) {
+      const c = parseInt(line(), 10), v = line();
+      if (c === 0) { flush(); type = v.trim(); if (type === 'ENDSEC' || type === 'EOF') break; }
+      else if (c >= 10 && c <= 13) X[c - 10] = parseFloat(v); else if (c >= 20 && c <= 23) Y[c - 20] = parseFloat(v); else if (c >= 30 && c <= 33) Z[c - 30] = parseFloat(v);
+      else if (c === 67 && parseInt(v, 10) === 1) paper = true;
+    }
+    if (!n) return null; if (!(E[5] >= E[2])) { E[2] = 0; E[5] = 0; }
+    // a drawing that is one straight line in plan (a section cut running due east) has no height to fit a view to: give it a little
+    const w = E[3] - E[0], hh = E[4] - E[1], pad = Math.max(w, hh) * 0.05 || 1; if (w < pad * 0.01) { E[0] -= pad; E[3] += pad; } if (hh < pad * 0.01) { E[1] -= pad; E[4] += pad; }
+    return E;
+  }
+
+  /** What a minimal DXF (R12, or one written by hand) leaves out of its header is put in before it is converted; a DXF that says
+   *  is not touched. $MEASUREMENT: metric, unless its $INSUNITS are inches, feet, miles or yards (without it the DWG would say
+   *  imperial, which only chooses the linetype and hatch pattern files a CAD program offers). $EXTMIN and $EXTMAX: worked out
+   *  from its entities, so the DWG opens showing the drawing, not an empty corner near 0,0. */
   function withMeasurement(input) {
     const isStr = typeof input === 'string';
     const bytes = isStr ? null : input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : null;
     if (!isStr && !bytes) return input;
-    const head = isStr ? input.slice(0, 1 << 20) : new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 1 << 20)));   // (latin1: one character a byte, so positions match)
+    const latin = b => { let t = ''; const D = new TextDecoder('latin1'); for (let i = 0; i < b.length; i += 1 << 24) t += D.decode(b.subarray(i, Math.min(b.length, i + (1 << 24)))); return t; };   // (latin1: one character a byte, so positions match)
+    const head = isStr ? input.slice(0, 1 << 20) : latin(bytes.subarray(0, Math.min(bytes.length, 1 << 20)));
     if (!/^\s*(999\s*\r?\n[^\n]*\n\s*)*0\s*\r?\n\s*SECTION\s*\r?\n/.test(head)) return input;   // not a text DXF
-    const eol = /\r\n/.test(head.slice(0, 200)) ? '\r\n' : '\n';
+    const eol = /\r\n/.test(head.slice(0, 200)) ? '\r\n' : '\n', J = a => a.join(eol) + eol;
     const h = /(^|\n)[ \t]*0[ \t]*\r?\n[ \t]*SECTION[ \t]*\r?\n[ \t]*2[ \t]*\r?\n[ \t]*HEADER[ \t]*\r?\n/.exec(head);
-    let at, add;
-    if (h) {
-      const from = h.index + h[0].length, e = /\n[ \t]*0[ \t]*\r?\n[ \t]*ENDSEC/.exec(head.slice(from)), hdr = e ? head.slice(from, from + e.index + 1) : head.slice(from);
-      if (/\$MEASUREMENT/.test(hdr)) return input;
-      const u = /\$INSUNITS[ \t]*\r?\n[ \t]*70[ \t]*\r?\n[ \t]*(\d+)/.exec(hdr), imperial = u && [1, 2, 3, 8, 9, 10, 21, 22, 23, 24].indexOf(+u[1]) >= 0;
-      at = from; add = '9' + eol + '$MEASUREMENT' + eol + '70' + eol + (imperial ? '0' : '1') + eol;
-    } else { at = 0; add = '0' + eol + 'SECTION' + eol + '2' + eol + 'HEADER' + eol + '9' + eol + '$MEASUREMENT' + eol + '70' + eol + '1' + eol + '0' + eol + 'ENDSEC' + eol; }
+    let at = 0, hdr = '', add = '';
+    if (h) { at = h.index + h[0].length; const e = /\n[ \t]*0[ \t]*\r?\n[ \t]*ENDSEC/.exec(head.slice(at)); hdr = e ? head.slice(at, at + e.index + 1) : head.slice(at); }
+    if (!/\$MEASUREMENT/.test(hdr)) { const u = /\$INSUNITS[ \t]*\r?\n[ \t]*70[ \t]*\r?\n[ \t]*(\d+)/.exec(hdr), imperial = u && [1, 2, 3, 8, 9, 10, 21, 22, 23, 24].indexOf(+u[1]) >= 0; add += J(['9', '$MEASUREMENT', '70', imperial ? '0' : '1']); }
+    if (!/\$EXTMIN/.test(hdr)) { const E = dxfExtents(isStr ? input : latin(bytes)); if (E) add += J(['9', '$EXTMIN', '10', String(E[0]), '20', String(E[1]), '30', String(E[2]), '9', '$EXTMAX', '10', String(E[3]), '20', String(E[4]), '30', String(E[5])]); }
+    if (!add) return input;
+    if (!h) add = J(['0', 'SECTION', '2', 'HEADER']) + add + J(['0', 'ENDSEC']);
     if (isStr) return input.slice(0, at) + add + input.slice(at);
     const out = new Uint8Array(bytes.length + add.length); out.set(bytes.subarray(0, at), 0); for (let i = 0; i < add.length; i++) out[at + i] = add.charCodeAt(i); out.set(bytes.subarray(at), at + add.length);
     return out;
@@ -4006,7 +4031,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
 /* Griddy app: the workspace round the view – storm events, running the simulation, panels, charts, import and export. */
 (function () {
   'use strict';
-  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 52;
+  const Core = GriddyCoreFactory(), Maps = GriddyMaps(), Site = GriddySite(Core), VERSION = 'v1.0', ITER = 53;
   const $ = id => document.getElementById(id);
   const el = (tag, a, kids) => { const e = document.createElement(tag); if (a) for (const k in a) { const v = a[k]; if (v == null || v === false) continue; if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v; else if (k === 'class') e.className = v; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } if (kids != null) for (const c of [].concat(kids)) if (c != null) e.append(c); return e; };
   const svg = (d, o) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + ((o && o.w) || 1.7) + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -5797,7 +5822,7 @@ if (typeof module === 'object' && module.exports) module.exports = GriddySite;
   // It is written as a small DXF and turned into a DWG (AutoCAD 2018 format) in the page.
   function floodDxf() {
     const e = cur(), r = e && e.res, sg = S.sg, W = sg.W, H = sg.H, N = W * H, dx = sg.dx, n3 = v => String(Math.round(v * 1000) / 1000), ents = [], layers = new Map(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, zLo = 0, zHi = 0;
-    const asc = s => String(s).replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')), lay = (name, col) => { if (!layers.has(name)) layers.set(name, col); return name; };
+    const asc = s => String(s).replace(/[\r\n]+/g, ' ').replace(/\s*[\u00b7\u2022]\s*/g, ' - ').replace(/[\u2013\u2014]/g, '-').replace(/\u00d7/g, 'x').replace(/\u00b2/g, '2').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')), lay = (name, col) => { if (!layers.has(name)) layers.set(name, col); return name; };
     const see = p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; };
     const pl = (layer, pts, closed, elev) => { if (closed && pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-6) pts = pts.slice(0, -1); if (pts.length < 2) return 0; ents.push('0', 'LWPOLYLINE', '8', layer, '90', String(pts.length), '70', closed ? '1' : '0', '38', n3(elev || 0)); for (const p of pts) { ents.push('10', n3(p[0]), '20', n3(p[1])); see(p); } return 1; };
     const text = (layer, x, y, h, s) => ents.push('0', 'TEXT', '8', layer, '10', n3(x), '20', n3(y), '30', '0', '40', n3(h), '1', asc(s));
